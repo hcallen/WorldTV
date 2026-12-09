@@ -43,6 +43,8 @@ final class I18nAsia {
         a("OK  ·  play, then full screen", "OK  ·  播放，再按全屏", "OK  ·  再生、もう一度で全画面", "OK  ·  재생, 한 번 더 누르면 전체 화면", "OK  ·  चलाएं, फिर फ़ुल स्क्रीन", "OK  ·  phát, rồi toàn màn hình", "OK  ·  เล่น แล้วเต็มจอ", "OK  ·  putar, lalu layar penuh");
         a("Hold ↑  ·  jump to the TV / Radio switch", "按住 ↑  ·  跳到电视 / 电台切换", "↑ 長押し  ·  テレビ / ラジオ切替へ", "↑ 길게 누르기  ·  TV / 라디오 전환으로 이동", "↑ दबाए रखें  ·  टीवी / रेडियो स्विच पर जाएं", "Giữ ↑  ·  đến nút chuyển TV / Radio", "กด ↑ ค้าง  ·  ไปที่สวิตช์ทีวี / วิทยุ", "Tahan ↑  ·  ke pengalih TV / Radio");
         a("Hold OK  ·  add / remove favorite", "按住 OK  ·  添加 / 移除收藏", "OK 長押し  ·  お気に入りに追加 / 削除", "OK 길게 누르기  ·  즐겨찾기 추가 / 삭제", "OK दबाए रखें  ·  पसंदीदा जोड़ें / हटाएं", "Giữ OK  ·  thêm / bỏ yêu thích", "กด OK ค้าง  ·  เพิ่ม / ลบรายการโปรด", "Tahan OK  ·  tambah / hapus favorit");
+        a("→  ·  full screen", "→  ·  全屏", "→  ·  全画面", "→  ·  전체 화면", "→  ·  फ़ुल स्क्रीन", "→  ·  toàn màn hình", "→  ·  เต็มจอ", "→  ·  layar penuh");
+        a("←  menu", "←  菜单", "←  メニュー", "←  메뉴", "←  मेनू", "←  menu", "←  เมนู", "←  menu");
         a("↑ ↓ in full screen  ·  change channel", "全屏时 ↑ ↓  ·  换台", "全画面で ↑ ↓  ·  チャンネル切替", "전체 화면에서 ↑ ↓  ·  채널 변경", "फ़ुल स्क्रीन में ↑ ↓  ·  चैनल बदलें", "↑ ↓ khi toàn màn hình  ·  đổi kênh", "↑ ↓ ขณะเต็มจอ  ·  เปลี่ยนช่อง", "↑ ↓ di layar penuh  ·  ganti saluran");
         a("Country", "国家/地区", "国", "국가", "देश", "Quốc gia", "ประเทศ", "Negara");
         a("OK to open", "按 OK 打开", "OK で開く", "OK로 열기", "खोलने के लिए OK", "OK để mở", "กด OK เพื่อเปิด", "OK untuk membuka");

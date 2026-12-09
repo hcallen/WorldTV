@@ -138,8 +138,6 @@ public class MainActivity extends Activity {
     private TextView middleCount;
     private LinearLayout leftPane, midPane, rightPane;
     private boolean leftCollapsed;
-    private Group holdStartGroup;
-    private long ignoreMenuSelectUntil;
     private TextView modeTv, modeRadio, searchButton, globeButton, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, statusText, infoName, infoMeta, infoHint;
     private EditText searchBox;
     private FrameLayout globeOverlay;
@@ -153,9 +151,9 @@ public class MainActivity extends Activity {
     private GroupAdapter groupAdapter;
     private ChannelAdapter channelAdapter;
 
-    private final Runnable hideInfo = () -> infoBar.setVisibility(View.GONE);
+    private final Runnable hideInfo = () -> setInfoVisible(false);
     private final Runnable stallCheck = () -> failover();
-    private Runnable pendingGroup, pendingSearch;
+    private Runnable pendingSearch;
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -388,8 +386,8 @@ public class MainActivity extends Activity {
         nowMeta.setMaxLines(3);
         right.addView(nowMeta);
         hintsView = text(14, MUTED, false);
-        hintsView.setLineSpacing(dp(5), 1f);
-        hintsView.setPadding(0, dp(22), 0, 0);
+        hintsView.setLineSpacing(dp(3), 1f);
+        hintsView.setPadding(0, dp(18), 0, 0);
         right.addView(hintsView);
         // The data sources and disclaimer are on the Settings page; here they would run off the bottom.
         browse.addView(right, new LinearLayout.LayoutParams(dp(320), MATCH));
@@ -452,7 +450,7 @@ public class MainActivity extends Activity {
         infoBar.addView(infoName);
         infoBar.addView(infoMeta);
         infoBar.addView(infoHint);
-        infoBar.setVisibility(View.GONE);
+        setInfoVisible(false);
         root.addView(infoBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
 
         // Behaviour
@@ -461,18 +459,7 @@ public class MainActivity extends Activity {
         searchButton.setOnClickListener(v -> openSearch());
         globeButton.setOnClickListener(v -> showGlobe());
 
-        leftList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                // Only the user stepping through the menu opens entries, not selection moved in code.
-                if (!leftList.hasFocus() || android.os.SystemClock.uptimeMillis() < ignoreMenuSelectUntil) return;
-                if (position >= 0 && position < groups.size()) scheduleGroup(groups.get(position));
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
+        // Moving through the menu only highlights entries; OK opens one.
         leftList.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0 || position >= groups.size()) return;
             Group g = groups.get(position);
@@ -481,12 +468,13 @@ public class MainActivity extends Activity {
             if (g.type == Group.GLOBE) { showGlobe(); return; }
             if (g.type == Group.SETTINGS) { showSettings(); return; }
             if (g.type == Group.STATS) { showStats(); return; }
-            if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
             if (g != currentGroup) openGroup(g);
             if (g.type == Group.SEARCH) {
                 focusSearchBox();
             } else if (!shown.isEmpty()) {
                 channelList.requestFocus();
+            } else if (radioMode && (g.type == Group.COUNTRY || g.type == Group.POPULAR)) {
+                focusChannelsWhenLoaded = true; // radio lists arrive a moment later
             }
         });
 
@@ -596,15 +584,54 @@ public class MainActivity extends Activity {
             // The channel / station list (also the default before anything has focus).
             boolean custom = currentGroup != null && currentGroup.type == Group.CUSTOM;
             h.add("OK  ·  play, then full screen");
+            if (current != null) h.add("→  ·  full screen");
             h.add(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add / remove favorite");
             if (chipScroll.getVisibility() == View.VISIBLE) h.add("↑ at the top  ·  category filters");
             h.add("Hold ↑  ·  top of the list");
             h.add(leftCollapsed ? "←  ·  show the menu" : "←  ·  back to the menu");
-            h.add("↑ ↓ in full screen  ·  change channel");
+            // ↑ ↓ to change channel is shown on the full-screen info bar itself.
         }
         StringBuilder sb = new StringBuilder();
         for (String line : h) sb.append(sb.length() > 0 ? "\n" : "").append(I18n.t(line));
-        hintsView.setText(sb);
+        hintsView.setText(bigArrows(sb));
+    }
+
+    /**
+     * The arrow characters in on-screen instructions are small in the system font; draw them larger. The
+     * line height is left alone, so lines with arrows are spaced like the others.
+     */
+    private static CharSequence bigArrows(CharSequence s) {
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(s);
+        for (int i = 0; i < b.length(); i++) {
+            if ("←→↑↓".indexOf(b.charAt(i)) >= 0) {
+                b.setSpan(new BigGlyphSpan(), i, i + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return b;
+    }
+
+    private static final class BigGlyphSpan extends android.text.style.ReplacementSpan {
+        private static final float SCALE = 1.45f;
+
+        @Override
+        public int getSize(android.graphics.Paint paint, CharSequence text, int start, int end,
+                           android.graphics.Paint.FontMetricsInt fm) {
+            float size = paint.getTextSize();
+            paint.setTextSize(size * SCALE);
+            float w = paint.measureText(text, start, end);
+            paint.setTextSize(size);
+            return (int) Math.ceil(w);
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas canvas, CharSequence text, int start, int end, float x,
+                         int top, int y, int bottom, android.graphics.Paint paint) {
+            float size = paint.getTextSize();
+            paint.setTextSize(size * SCALE);
+            // Growing from the baseline lifts the arrow; nudge it down so it stays centred on the text.
+            canvas.drawText(text, start, end, x, y + size * 0.12f, paint);
+            paint.setTextSize(size);
+        }
     }
 
     private static boolean isInside(View v, View parent) {
@@ -629,6 +656,13 @@ public class MainActivity extends Activity {
     }
 
     /** Moves focus to the left menu, unfolding it first if it is hidden. */
+    /** Back to the menu from the list or full screen, with the highlight on the entry that is open. */
+    private void backToMenu() {
+        int pos = currentGroup == null ? -1 : groups.indexOf(currentGroup);
+        if (pos >= 0) leftList.setSelection(pos);
+        focusLeft();
+    }
+
     private void focusLeft() {
         if (settingsShowing() || statsShowing() || globeShowing() || updatePopupShowing() || addCustomShowing()) return; // don't pull focus out from under an overlay
         setLeftCollapsed(false);
@@ -731,7 +765,7 @@ public class MainActivity extends Activity {
         title.setText("⚙  " + I18n.t("Settings"));
         col.addView(title);
         TextView sub = text(14, MUTED, false);
-        sub.setText(I18n.t("OK or ← → to change  ·  BACK to close"));
+        sub.setText(bigArrows(I18n.t("OK or ← → to change  ·  BACK to close")));
         sub.setPadding(0, dp(4), 0, dp(16));
         col.addView(sub);
         settingsRows = vbox();
@@ -1869,15 +1903,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void scheduleGroup(Group g) {
-        if (g == currentGroup || g.type == Group.HEADER || g.type == Group.RANDOM || g.type == Group.REFRESH
-                || g.type == Group.GLOBE || g.type == Group.SETTINGS || g.type == Group.STATS) return;
-        focusChannelsWhenLoaded = false; // browsing the menu; don't pull focus away later
-        if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
-        pendingGroup = () -> openGroup(g);
-        ui.postDelayed(pendingGroup, 350);
-    }
-
     private void openGroup(Group g) {
         currentGroup = g;
         int pos = groups.indexOf(g);
@@ -2338,7 +2363,6 @@ public class MainActivity extends Activity {
         for (int i = 0; i < groups.size(); i++) {
             Group g = groups.get(i);
             if (g.type != Group.SEARCH) continue;
-            if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
             leftList.setSelection(i);
             if (g != currentGroup) openGroup(g);
             else leftList.setItemChecked(i, true);
@@ -2366,7 +2390,6 @@ public class MainActivity extends Activity {
     private void openCountry(Group g) {
         int idx = groups.indexOf(g);
         if (idx < 0) return; // menu was rebuilt since the search ran
-        if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(searchBox.getWindowToken(), 0);
         leftList.setSelection(idx);
@@ -2591,6 +2614,7 @@ public class MainActivity extends Activity {
         status(null);
         startSource();
         updateNowPlaying();
+        updateHints(getCurrentFocus());
         if (list == shown) channelList.setItemChecked(index + shownCountries.size(), true);
         channelAdapter.notifyDataSetChanged();
         try {
@@ -2782,7 +2806,7 @@ public class MainActivity extends Activity {
         applyVolume();
         captionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         ui.removeCallbacks(hideInfo);
-        infoBar.setVisibility(View.GONE);
+        setInfoVisible(false);
         browse.setVisibility(View.VISIBLE);
         layoutPlayer();
         if (playlist == shown && playIndex >= 0 && playIndex < shown.size()) {
@@ -2794,14 +2818,21 @@ public class MainActivity extends Activity {
         playerBox.setFocusable(false);
     }
 
+    /** Shows or hides the full-screen info bar, lifting the captions above it while it is up. */
+    private void setInfoVisible(boolean show) {
+        infoBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) infoBar.post(() -> captionView.setTranslationY(-infoBar.getHeight()));
+        else captionView.setTranslationY(0);
+    }
+
     private void showInfo() {
         if (current == null) return;
         String number = playlist != null && playlist.size() > 1 ? (playIndex + 1) + "    " : "";
         infoName.setText(number + current.name + (favorites.contains(current.key()) ? "   ★" : ""));
         infoMeta.setText(current.meta());
-        infoHint.setText(I18n.t(current.radio ? "↑ ↓  change station" : "↑ ↓  change channel")
-                + "      " + I18n.t("Hold OK  favorite") + "      " + I18n.t("BACK  guide"));
-        infoBar.setVisibility(View.VISIBLE);
+        infoHint.setText(bigArrows(I18n.t(current.radio ? "↑ ↓  change station" : "↑ ↓  change channel")
+                + "      " + I18n.t("Hold OK  favorite") + "      " + I18n.t("←  menu") + "      " + I18n.t("BACK  guide")));
+        setInfoVisible(true);
         ui.removeCallbacks(hideInfo);
         ui.postDelayed(hideInfo, settingInt("infoSecs", 5) * 1000L);
     }
@@ -2809,7 +2840,7 @@ public class MainActivity extends Activity {
     private void toggleInfo() {
         if (infoBar.getVisibility() == View.VISIBLE) {
             ui.removeCallbacks(hideInfo);
-            infoBar.setVisibility(View.GONE);
+            setInfoVisible(false);
         } else {
             showInfo();
         }
@@ -2951,22 +2982,14 @@ public class MainActivity extends Activity {
 
         // Holding ↑: in the menu, jump straight to the TV / Radio / 🔍 / 🌍 row; in a list, to its top.
         if (k == KeyEvent.KEYCODE_DPAD_UP && down && !fullscreen) {
-            if (e.getRepeatCount() == 0) {
-                holdStartGroup = leftList.hasFocus() ? currentGroup : null;
-            } else if (leftList.hasFocus()) {
+            if (e.getRepeatCount() > 0 && leftList.hasFocus()) {
                 if (e.getRepeatCount() == 1) {
-                    // The first press already stepped (and maybe opened) the entry above; undo that.
-                    if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
-                    if (holdStartGroup != null && holdStartGroup != currentGroup && groups.contains(holdStartGroup)) {
-                        openGroup(holdStartGroup);
-                    }
-                    // Park the menu at its top (Favorites, Search, Globe, …) without opening anything.
-                    ignoreMenuSelectUntil = android.os.SystemClock.uptimeMillis() + 400;
+                    // Park the menu highlight at its top (Favorites, Search, Globe, …).
                     leftList.setSelection(0);
                     (radioMode ? modeRadio : modeTv).requestFocus();
                 }
                 return true;
-            } else if (channelList.hasFocus()) {
+            } else if (e.getRepeatCount() > 0 && channelList.hasFocus()) {
                 if (e.getRepeatCount() == 1) channelList.setSelection(0);
                 return true;
             }
@@ -2981,6 +3004,12 @@ public class MainActivity extends Activity {
                     if (down) zap(1);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
+                    // Back to the guide, with the menu open.
+                    if (down && e.getRepeatCount() == 0) {
+                        exitFullscreen();
+                        backToMenu();
+                    }
+                    return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
                     if (down) showInfo();
                     return true;
@@ -3048,19 +3077,14 @@ public class MainActivity extends Activity {
             }
             return true;
         }
-        // → in the menu goes into the list for the highlighted entry. If the menu hasn't opened that entry
-        // yet (it waits a moment while you scroll), open it now, so → never lands on the previous screen.
+        // → in a list, with something playing, goes to full screen (nothing in the guide is further right).
+        if (k == KeyEvent.KEYCODE_DPAD_RIGHT && channelList.hasFocus() && !fullscreen && current != null) {
+            if (down && e.getRepeatCount() == 0) enterFullscreen();
+            return true;
+        }
+        // → in the menu goes into the list that is showing. It never opens the highlighted entry: only OK does.
         if (k == KeyEvent.KEYCODE_DPAD_RIGHT && leftList.hasFocus() && !fullscreen) {
             if (down && e.getRepeatCount() == 0) {
-                int pos = leftList.getSelectedItemPosition();
-                Group g = pos >= 0 && pos < groups.size() ? groups.get(pos) : null;
-                if (g != null && g != currentGroup && (g.type == Group.FAVORITES || g.type == Group.RECENT
-                        || g.type == Group.CUSTOM
-                        || g.type == Group.SEARCH || g.type == Group.POPULAR || g.type == Group.COUNTRY
-                        || g.type == Group.CATEGORY)) {
-                    if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
-                    openGroup(g);
-                }
                 if (currentGroup != null && currentGroup.type == Group.SEARCH) {
                     focusSearchBox();
                 } else if (channelAdapter.getCount() > 0) {
@@ -3080,7 +3104,7 @@ public class MainActivity extends Activity {
             boolean atStart = f != searchBox || (searchBox.getSelectionStart() == 0 && searchBox.getSelectionEnd() == 0);
             View next = atStart ? android.view.FocusFinder.getInstance().findNextFocus(root, f, View.FOCUS_LEFT) : null;
             if (atStart && (next == null || !isInside(next, midPane))) {
-                if (down) focusLeft();
+                if (down) backToMenu();
                 return true;
             }
         }
@@ -3097,7 +3121,7 @@ public class MainActivity extends Activity {
         }
         if (k == KeyEvent.KEYCODE_BACK && !leftList.hasFocus() && !modeTv.hasFocus() && !modeRadio.hasFocus()
                 && !searchButton.hasFocus() && !globeButton.hasFocus()) {
-            if (up) focusLeft();
+            if (up) backToMenu();
             return true;
         }
         return super.dispatchKeyEvent(e);

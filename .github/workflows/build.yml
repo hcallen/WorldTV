@@ -53,12 +53,20 @@ jobs:
           name: WorldTV-apk
           path: WorldTV.apk
 
-      # Publishes a release so the APK always has the same download link:
+      # One release per version, tagged v<versionName> from app/build.gradle. Pushing again without
+      # changing the version replaces that release, so the list stays one entry per version.
+      # The newest APK is always at the same link:
       # https://github.com/<you>/<repo>/releases/latest/download/WorldTV.apk
       - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: WorldTV build ${{ github.run_number }}
-          files: WorldTV.apk
-          make_latest: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n "s/^ *versionName = '\(.*\)'.*/\1/p" app/build.gradle)
+          if [ -z "$VERSION" ]; then
+            echo "::error::Couldn't read versionName from app/build.gradle"
+            exit 1
+          fi
+          git log -1 --pretty=%B | grep -v '^Co-Authored-By:' > notes.md
+          gh release delete "v$VERSION" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "v$VERSION" WorldTV.apk --title "WorldTV $VERSION" \
+            --notes-file notes.md --target "$GITHUB_SHA" --latest

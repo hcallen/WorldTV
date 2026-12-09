@@ -87,7 +87,7 @@ The translations live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java).
 
 ## Install on a Google TV
 
-Every push to `main` builds the APK with GitHub Actions and publishes it under **Releases**, always at the same link:
+Every push to `main` builds the APK with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1`). The newest one is always at the same link:
 
 ```
 https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
@@ -151,6 +151,7 @@ docs/screenshots/                    images used in this README
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
+- **Versions:** each release raises `versionName` by one small step (1.1 → 1.2) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
 - The TV channel list is cached on the device and refreshed once a day. Use **Refresh channel list** in the menu to force an update.
 - Webcams (a Famelack feature) are not included; there is no open directory of webcam streams.
 

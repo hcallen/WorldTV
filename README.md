@@ -38,12 +38,11 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **🌍 Globe:** a 3D globe you steer with the arrow keys. Each press hops to the next country in that direction, and the globe turns and zooms to fit it, so even Malta or Luxembourg is easy to reach. Countries without channels are dimmed and skipped.
 - **🔍 Search:** by channel, station or country name. Countries appear above the channels in the results; open one to see everything from that country. Accents are ignored, and codes and common names work too ("uk", "usa", "turkey", "holland"), as do English country names in any menu language.
 - **Category filters:** when browsing a country, a row of chips (All, Animation, Movies, News, Sports…) narrows the list, with a count on each. TV uses the iptv-org categories; radio sorts stations into genres (Rock, Jazz, Talk, Christian & gospel…) from their tags.
-- **Sort lists:** most popular (listener counts for radio; TV has no such data, so it uses what you watch), most played by you, or A–Z.
+- **Sort lists:** most popular (listener counts for radio, your own viewing for TV), most played by you, or A–Z.
 - **★ Favorites** (hold OK to add or remove), **🕘 Recent** (the last channels and stations that actually played), **🎲 Random channel**, and **🔥 Popular worldwide** for radio.
 
 ### Your own channels and stations
 - **➕ My channels / My stations:** add a stream link (HLS `.m3u8`, `.mp3`, `.aac`…) or import a whole `.m3u` playlist, which brings in every channel with its name, logo and group. Radio `.pls` and `.m3u` files work too. Hold OK on one of your entries to remove it.
-- Pages on YouTube, Twitch, Kick or Rumble are not streams and can't be added.
 
 ### Made for a remote
 - **Full-width browsing:** the left menu folds away when you move into a list, so the list and a bigger preview fill the screen. Press ← to bring it back.
@@ -202,7 +201,6 @@ docs/screenshots/                    images used in this README
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.
 - **Lists** are cached and downloaded again once a week by default (Settings → **Refresh lists**). **Refresh lists now** in Settings, or **Refresh** at the bottom of the menu, fetches them straight away.
-- Webcams (a Famelack feature) are not included; there is no open directory of webcam streams.
 
 ## Credits
 

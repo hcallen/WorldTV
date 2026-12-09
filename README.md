@@ -72,9 +72,8 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | Left menu | ↑ / ↓ | Move the highlight (the list on the right stays as it is) |
 | | OK | Open the highlighted entry and go into its list |
 | | → | Go into the list that's showing |
-| | ← | Jump to Search |
 | | Hold ↑ | Jump to the TV / Radio switch; the menu highlight moves to its top (Favorites, Recent, My channels, Search, Globe, Stats, Settings…) |
-| | BACK | Jump to 🌍 beside the title; BACK again exits |
+| | BACK | Exit WorldTV |
 | TV / Radio switch | OK on 📺 TV or 📻 Radio | Switch mode |
 | | ↑ / ↓ | Up to 🔍 / 🌍 beside the title, down to the menu |
 | 🔍 / 🌍 (beside the title) | OK | Search / open the globe |
@@ -124,15 +123,16 @@ Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then 
 
 ## Install
 
-Every push to `main` builds the APK with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1.5`). The newest three versions are kept. The latest is always at the same link:
+WorldTV comes in two builds, one for each kind of TV. They're the same app; the Fire TV build's icon shows the WorldTV name, because Fire TV's home screen displays the app icon (Google TV shows a banner instead). The latest of each is always at the same link:
 
-```
-https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
-```
+| TV | Link | Downloader code |
+|---|---|---|
+| Google TV / Android TV | `https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV-GoogleTV.apk` | **6337239** (`aftv.news/6337239`) |
+| Amazon Fire TV | `https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV-FireTV.apk` | **7208950** (`aftv.news/7208950`) |
 
-It also has a short form that's easier to type with a remote: **`aftv.news/4461597`**, or just the code **`4461597`** in the Downloader app.
+Every push to `main` builds both with GitHub Actions and publishes them under **Releases** as the version set in `app/build.gradle` (for example `v1.1.6`). The newest three versions are kept.
 
-Once WorldTV is installed, later versions can be installed from inside the app (see **Updates** above).
+Once WorldTV is installed, later versions can be installed from inside the app (see **Updates** above); each build updates from its own file. Either build also installs over the other and keeps your settings.
 
 ### A. Downloader app (easiest)
 
@@ -140,12 +140,12 @@ Once WorldTV is installed, later versions can be installed from inside the app (
 1. Settings → System → About → click **Android TV OS build** 7 times to turn on Developer options.
 2. Install **Downloader** (by AFTVnews) from the Play Store.
 3. Settings → Apps → Security & restrictions → **Unknown sources** → allow **Downloader**.
-4. Open Downloader, enter **4461597**, and choose **Install**.
+4. Open Downloader, enter **6337239**, and choose **Install**.
 
 **Amazon Fire TV**
 1. Install **Downloader** (by AFTVnews) from the Amazon Appstore.
 2. Settings → My Fire TV → **Developer options** → **Install unknown apps** → turn on **Downloader**. If Developer options is missing: Settings → My Fire TV → **About** → click your device's name 7 times.
-3. Open Downloader, enter **4461597**, and choose **Install**.
+3. Open Downloader, enter **7208950**, and choose **Install**.
 
 ### B. From a computer with ADB
 
@@ -155,12 +155,12 @@ Once WorldTV is installed, later versions can be installed from inside the app (
    - Fire TV: Settings → My Fire TV → Developer options → **ADB debugging**.
 2. Find the TV's IP address: Settings → Network & Internet (Google TV) or Settings → My Fire TV → About → Network (Fire TV).
 3. On the computer: `adb connect <tv-ip>:5555`, then accept the **Allow USB debugging?** prompt on the TV.
-4. `adb install -r WorldTV.apk`
+4. `adb install -r WorldTV-GoogleTV.apk` (on Fire TV: `WorldTV-FireTV.apk`)
 
 **TV on Wi-Fi, using wireless debugging:**
 1. On the TV: Developer options → **Wireless debugging** → **Pair device with pairing code**.
 2. `adb pair <tv-ip>:<pair-port>` (enter the code), then `adb connect <tv-ip>:<port>`.
-3. `adb install -r WorldTV.apk`
+3. `adb install -r WorldTV-GoogleTV.apk` (on Fire TV: `WorldTV-FireTV.apk`)
 
 ### C. From a phone
 Send the APK with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
@@ -174,8 +174,11 @@ Requirements: JDK 17 and the Android SDK (platform 35, build tools 35.0.0).
 ```sh
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # path to your Android SDK
 ./gradlew assembleRelease
-# APK: app/build/outputs/apk/release/app-release.apk
+# Google TV / Android TV: app/build/outputs/apk/googletv/release/app-googletv-release.apk
+# Fire TV:               app/build/outputs/apk/firetv/release/app-firetv-release.apk
 ```
+
+The two builds (`googletv` and `firetv` in `app/build.gradle`) differ only in the launcher icon and in which release file the in-app updater downloads.
 
 Or open the folder in Android Studio and choose **Build → Build APK(s)**.
 
@@ -195,14 +198,15 @@ app/src/main/java/app/worldtv/
                         favorites, recently played, your own channels (and playlist import), watch time
   Channel.java, Group.java, Http.java, ImageLoader.java, Util.java
 app/src/main/assets/countries.json   simplified country borders for the globe
+app/src/firetv/res/                  the Fire TV build's icon (with the WorldTV name)
 docs/screenshots/                    images used in this README
-.github/workflows/build.yml          builds the APK, publishes a release, keeps the newest three
+.github/workflows/build.yml          builds both APKs, publishes a release, keeps the newest three
 ```
 
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Versions:** each release raises `versionName` by one small step (1.1.4 → 1.1.5) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
+- **Versions:** each release raises `versionName` by one small step (1.1.5 → 1.1.6) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
 - **Your data stays on the TV:** settings, favorites, Recent, stats and your own channels are stored on the device and survive updates. Nothing about you is sent anywhere; the network is used only for the channel lists, channel logos, the streams themselves, and the update check on GitHub.
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.

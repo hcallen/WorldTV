@@ -221,8 +221,7 @@ final class I18nAsia {
         // ---- On-screen key hints
         a("OK  ·  open", "OK  ·  打开", "OK  ·  開く", "OK  ·  열기", "OK  ·  खोलें", "OK  ·  mở", "OK  ·  เปิด", "OK  ·  buka");
         a("→  ·  go into the list", "→  ·  进入列表", "→  ·  一覧へ", "→  ·  목록으로", "→  ·  सूची में जाएं", "→  ·  vào danh sách", "→  ·  เข้าไปในรายการ", "→  ·  masuk ke daftar");
-        a("←  ·  search", "←  ·  搜索", "←  ·  検索", "←  ·  검색", "←  ·  खोजें", "←  ·  tìm kiếm", "←  ·  ค้นหา", "←  ·  cari");
-        a("BACK  ·  🌍 globe", "返回  ·  🌍 地球仪", "戻る  ·  🌍 地球儀", "뒤로  ·  🌍 지구본", "BACK  ·  🌍 ग्लोब", "QUAY LẠI  ·  🌍 quả địa cầu", "BACK  ·  🌍 ลูกโลก", "KEMBALI  ·  🌍 globe");
+        a("BACK  ·  exit", "返回  ·  退出", "戻る  ·  終了", "뒤로  ·  종료", "BACK  ·  बाहर निकलें", "QUAY LẠI  ·  thoát", "BACK  ·  ออก", "KEMBALI  ·  keluar");
         a("←  ·  show the menu", "←  ·  显示菜单", "←  ·  メニューを表示", "←  ·  메뉴 표시", "←  ·  मेन्यू दिखाएं", "←  ·  hiện menu", "←  ·  แสดงเมนู", "←  ·  tampilkan menu");
         a("←  ·  back to the menu", "←  ·  回到菜单", "←  ·  メニューに戻る", "←  ·  메뉴로 돌아가기", "←  ·  मेन्यू पर लौटें", "←  ·  về menu", "←  ·  กลับไปที่เมนู", "←  ·  kembali ke menu");
         a("↑ at the top  ·  category filters", "在顶部按 ↑  ·  类别筛选", "先頭で ↑  ·  カテゴリで絞り込み", "맨 위에서 ↑  ·  카테고리 필터", "सबसे ऊपर ↑  ·  श्रेणी फ़िल्टर", "↑ ở đầu danh sách  ·  lọc theo thể loại", "กด ↑ ที่ด้านบนสุด  ·  ตัวกรองหมวดหมู่", "↑ di paling atas  ·  filter kategori");

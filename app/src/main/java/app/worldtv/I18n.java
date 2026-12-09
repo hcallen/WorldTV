@@ -352,8 +352,7 @@ final class I18n {
         // ---- On-screen key hints
         m("OK  ·  open", "OK  ·  abrir", "OK  ·  ouvrir", "OK  ·  öffnen", "OK  ·  abrir", "OK  ·  apri");
         m("→  ·  go into the list", "→  ·  entrar en la lista", "→  ·  aller dans la liste", "→  ·  in die Liste", "→  ·  entrar na lista", "→  ·  vai all'elenco");
-        m("←  ·  search", "←  ·  buscar", "←  ·  rechercher", "←  ·  Suche", "←  ·  pesquisar", "←  ·  cerca");
-        m("BACK  ·  🌍 globe", "ATRÁS  ·  🌍 globo", "RETOUR  ·  🌍 globe", "ZURÜCK  ·  🌍 Globus", "VOLTAR  ·  🌍 globo", "INDIETRO  ·  🌍 globo");
+        m("BACK  ·  exit", "ATRÁS  ·  salir", "RETOUR  ·  quitter", "ZURÜCK  ·  beenden", "VOLTAR  ·  sair", "INDIETRO  ·  esci");
         m("←  ·  show the menu", "←  ·  mostrar el menú", "←  ·  afficher le menu", "←  ·  Menü zeigen", "←  ·  mostrar o menu", "←  ·  mostra il menu");
         m("←  ·  back to the menu", "←  ·  volver al menú", "←  ·  retour au menu", "←  ·  zurück zum Menü", "←  ·  voltar ao menu", "←  ·  torna al menu");
         m("↑ at the top  ·  category filters", "↑ arriba del todo  ·  filtros por categoría", "↑ tout en haut  ·  filtres par catégorie", "↑ ganz oben  ·  Kategoriefilter", "↑ no topo  ·  filtros por categoria", "↑ in cima  ·  filtri per categoria");

@@ -261,9 +261,10 @@ public class MainActivity extends Activity {
         LinearLayout left = vbox();
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        // The app's own icon, with slightly rounded corners, then the name.
+        // The app's globe icon, with slightly rounded corners, then the name. (Its own copy: the Fire TV
+        // build's launcher icon carries the name, which would be unreadable at this size.)
         android.widget.ImageView logo = new android.widget.ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setImageResource(R.drawable.app_logo);
         logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         logo.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -562,9 +563,8 @@ public class MainActivity extends Activity {
         if (f == leftList) {
             h.add("OK  ·  open");
             h.add("→  ·  go into the list");
-            h.add("←  ·  search");
             h.add("Hold ↑  ·  jump to the TV / Radio switch");
-            h.add("BACK  ·  🌍 globe");
+            h.add("BACK  ·  exit");
         } else if (f == modeTv || f == modeRadio) {
             h.add("OK  ·  switch between TV and Radio");
             h.add("↑  ·  🔍 search and 🌍 globe");
@@ -963,7 +963,8 @@ public class MainActivity extends Activity {
                 if (assets != null) {
                     for (int i = 0; i < assets.length(); i++) {
                         JSONObject a = assets.getJSONObject(i);
-                        if ("WorldTV.apk".equals(a.optString("name"))) url = a.optString("browser_download_url");
+                        // Each build updates from its own file (Google TV / Fire TV), so it never switches to the other.
+                        if (BuildConfig.UPDATE_FILE.equals(a.optString("name"))) url = a.optString("browser_download_url");
                     }
                 }
             } catch (Exception e) {
@@ -3108,17 +3109,13 @@ public class MainActivity extends Activity {
                 return true;
             }
         }
-        // Shortcuts to Search: ← in the left menu (nothing is further left), or a Search key.
-        if (k == KeyEvent.KEYCODE_SEARCH
-                || (k == KeyEvent.KEYCODE_DPAD_LEFT && leftList.hasFocus())) {
+        // A remote's Search key opens Search from anywhere in the guide.
+        if (k == KeyEvent.KEYCODE_SEARCH) {
             if (down && e.getRepeatCount() == 0) openSearch();
             return true;
         }
-        // BACK in the menu goes up to the top row (landing on 🌍); BACK there exits the app.
-        if (k == KeyEvent.KEYCODE_BACK && leftList.hasFocus()) {
-            if (up) globeButton.requestFocus();
-            return true;
-        }
+        // Nothing is left of the menu, so ← stays put there. (BACK in the menu exits, as usual on a TV.)
+        if (k == KeyEvent.KEYCODE_DPAD_LEFT && leftList.hasFocus()) return true;
         if (k == KeyEvent.KEYCODE_BACK && !leftList.hasFocus() && !modeTv.hasFocus() && !modeRadio.hasFocus()
                 && !searchButton.hasFocus() && !globeButton.hasFocus()) {
             if (up) backToMenu();

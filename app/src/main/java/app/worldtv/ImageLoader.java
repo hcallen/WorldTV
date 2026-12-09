@@ -38,28 +38,32 @@ final class ImageLoader {
             return;
         }
         iv.setImageDrawable(null);
-        pool.execute(() -> {
-            if (!key.equals(iv.getTag())) return; // row was recycled before we started
-            Bitmap bmp = null;
-            try {
-                byte[] data = Http.getBytes(url, 3 * 1024 * 1024);
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(data, 0, data.length, o);
-                int sample = 1;
-                while (o.outWidth / (sample * 2) >= maxPx && o.outHeight / (sample * 2) >= maxPx / 2) sample *= 2;
-                o = new BitmapFactory.Options();
-                o.inSampleSize = sample;
-                bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
-            } catch (Exception | OutOfMemoryError ignored) {
-            }
-            final Bitmap result = bmp;
-            if (result == null) failed.add(url);
-            else cache.put(key, result);
-            main.post(() -> {
-                if (key.equals(iv.getTag())) iv.setImageBitmap(result);
+        if (pool.isShutdown()) return; // the screen is closing
+        try {
+            pool.execute(() -> {
+                if (!key.equals(iv.getTag())) return; // row was recycled before we started
+                Bitmap bmp = null;
+                try {
+                    byte[] data = Http.getBytes(url, 3 * 1024 * 1024);
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                    int sample = 1;
+                    while (o.outWidth / (sample * 2) >= maxPx && o.outHeight / (sample * 2) >= maxPx / 2) sample *= 2;
+                    o = new BitmapFactory.Options();
+                    o.inSampleSize = sample;
+                    bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                } catch (Exception | OutOfMemoryError ignored) {
+                }
+                final Bitmap result = bmp;
+                if (result == null) failed.add(url);
+                else cache.put(key, result);
+                main.post(() -> {
+                    if (key.equals(iv.getTag())) iv.setImageBitmap(result);
+                });
             });
-        });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
     }
 
     void shutdown() {

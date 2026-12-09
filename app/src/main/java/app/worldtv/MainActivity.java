@@ -226,6 +226,19 @@ public class MainActivity extends Activity {
         }
     };
 
+    /**
+     * Runs work off the UI thread. Once the screen is being torn down (for example when the menu language
+     * changes and the screen is rebuilt), late callbacks from earlier work may still ask for more; that
+     * request is dropped instead of crashing on the closed worker pool.
+     */
+    private void runBg(Runnable r) {
+        if (bg.isShutdown()) return;
+        try {
+            bg.execute(r);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -250,10 +263,24 @@ public class MainActivity extends Activity {
         LinearLayout left = vbox();
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        // The app's own icon, with slightly rounded corners, then the name.
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        logo.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(7));
+            }
+        });
+        logo.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        lp.leftMargin = dp(4);
+        header.addView(logo, lp);
         TextView title = text(22, TEXT, true);
-        title.setText("🌍  WorldTV");
+        title.setText("WorldTV");
         title.setSingleLine(true);
-        title.setPadding(dp(6), 0, 0, 0);
+        title.setPadding(dp(10), 0, 0, 0);
         header.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
         searchButton = modeButton("🔍");
         globeButton = modeButton("🌍");
@@ -893,7 +920,7 @@ public class MainActivity extends Activity {
 
     /** Looks up the newest release on GitHub; calls back on the UI thread with (version, apk url), or nulls. */
     private void fetchLatestRelease(java.util.function.BiConsumer<String, String> done) {
-        bg.execute(() -> {
+        runBg(() -> {
             String tag = null, url = null;
             try {
                 JSONObject o = new JSONObject(Http.getString(UPDATE_API));
@@ -1058,7 +1085,7 @@ public class MainActivity extends Activity {
         addBusy = true;
         addSaveButton.setText(I18n.t("Adding…"));
         final boolean radio = radioMode;
-        bg.execute(() -> {
+        runBg(() -> {
             List<Channel> found;
             try {
                 found = Customs.resolve(radio, name, link);
@@ -1112,7 +1139,7 @@ public class MainActivity extends Activity {
         card.setPadding(dp(28), dp(22), dp(28), dp(22));
         card.setBackground(round(0xFF161B22, ACCENT, dp(2)));
         TextView title = text(20, TEXT, true);
-        title.setText("⬆  " + I18n.t("Update available"));
+        title.setText(I18n.t("Update available"));
         card.addView(title);
         updatePopupText = text(14, MUTED, false);
         updatePopupText.setPadding(0, dp(8), 0, dp(18));
@@ -1167,7 +1194,7 @@ public class MainActivity extends Activity {
     private void downloadAndInstall() {
         updateState = UPDATE_DOWNLOADING;
         refreshSettingsRows();
-        bg.execute(() -> {
+        runBg(() -> {
             File apk = new File(getCacheDir(), "update.apk");
             String error = null;
             try {
@@ -1724,7 +1751,7 @@ public class MainActivity extends Activity {
         loadToken++;
         setChannels(I18n.t("TV channels"), new ArrayList<>(),
                 I18n.t("Loading the channel list…\nThe first launch takes a little longer."));
-        bg.execute(() -> {
+        runBg(() -> {
             String err = null;
             try {
                 tv.load(getFilesDir(), force, msg -> ui.post(() -> {
@@ -1780,7 +1807,7 @@ public class MainActivity extends Activity {
         setGroups(new ArrayList<>(), null, false);
         loadToken++;
         setChannels(I18n.t("Radio"), new ArrayList<>(), I18n.t("Loading radio stations…"));
-        bg.execute(() -> {
+        runBg(() -> {
             List<Group> result;
             try {
                 result = radio.countries();
@@ -1934,7 +1961,7 @@ public class MainActivity extends Activity {
     /** @param countries country rows to show above the channels (search results), or null */
     private void loadAsync(int token, String title, List<Group> countries, Callable<List<Channel>> job, String emptyMessage) {
         setResults(title, countries, new ArrayList<>(), I18n.t("Loading…"));
-        bg.execute(() -> {
+        runBg(() -> {
             List<Channel> result;
             String err = null;
             try {
@@ -2097,7 +2124,7 @@ public class MainActivity extends Activity {
         setResults(title, countries, new ArrayList<>(), I18n.t("Loading…"));
         loadingMore = true;
         final boolean[] first = {true}; // touched only on the UI thread
-        bg.execute(() -> {
+        runBg(() -> {
             String err = null;
             try {
                 job.run(added -> {
@@ -2389,7 +2416,7 @@ public class MainActivity extends Activity {
 
     private void playRandom() {
         if (radioMode) {
-            bg.execute(() -> {
+            runBg(() -> {
                 try {
                     List<Channel> l = radio.popular();
                     ui.post(() -> {

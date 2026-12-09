@@ -49,6 +49,7 @@ public class Channel {
     public String allTags = "";      // radio: every tag from the directory, used for genre filters
     public String logo;              // may be null
     public String[] categories = new String[0];
+    public String[] languages = new String[0]; // canonical ISO 639-1 codes (e.g. "en", "es", "ja")
     public final List<Source> sources = new ArrayList<>();
 
     public Channel(boolean radio, String id, String name) {
@@ -65,6 +66,12 @@ public class Channel {
         if (sources.isEmpty()) return false;
         for (Source s : sources) if (!s.geoBlocked) return false;
         return true;
+    }
+
+    public boolean hasLanguage(String iso2) {
+        if (iso2 == null || iso2.isEmpty()) return true;
+        for (String l : languages) if (iso2.equalsIgnoreCase(l)) return true;
+        return false;
     }
 
     public String meta() {
@@ -90,6 +97,11 @@ public class Channel {
         o.put("countryName", countryName);
         o.put("tags", tags);
         if (logo != null) o.put("logo", logo);
+        if (languages.length > 0) {
+            JSONArray la = new JSONArray();
+            for (String l : languages) la.put(l);
+            o.put("langs", la);
+        }
         JSONArray a = new JSONArray();
         for (Source s : sources) a.put(s.toJson());
         o.put("sources", a);
@@ -102,6 +114,11 @@ public class Channel {
         c.countryName = Util.opt(o, "countryName");
         c.tags = Util.opt(o, "tags");
         c.logo = Util.optNull(o, "logo");
+        JSONArray la = o.optJSONArray("langs");
+        if (la != null && la.length() > 0) {
+            c.languages = new String[la.length()];
+            for (int i = 0; i < la.length(); i++) c.languages[i] = la.optString(i);
+        }
         JSONArray a = o.optJSONArray("sources");
         if (a != null) for (int i = 0; i < a.length(); i++) c.sources.add(Source.fromJson(a.getJSONObject(i)));
         return c;

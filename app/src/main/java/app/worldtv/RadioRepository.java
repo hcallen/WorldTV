@@ -27,6 +27,8 @@ final class RadioRepository {
     private volatile List<Group> countries;
     private volatile List<Channel> popular;
     private final Map<String, List<Channel>> byCountry = Collections.synchronizedMap(new HashMap<>());
+    private final Map<String, List<Channel>> byGenre = Collections.synchronizedMap(new HashMap<>());
+    private final Map<String, List<Channel>> byLanguage = Collections.synchronizedMap(new HashMap<>());
     private int hostIndex = 0;
     private volatile long maxAgeMs = 24L * 60 * 60 * 1000;
     private volatile long cachedSince;
@@ -52,6 +54,8 @@ final class RadioRepository {
         countries = null;
         popular = null;
         byCountry.clear();
+        byGenre.clear();
+        byLanguage.clear();
         cachedSince = System.currentTimeMillis();
     }
 
@@ -112,6 +116,39 @@ final class RadioRepository {
         l = stations("/json/stations/search?" + FILTER + "&limit=300");
         popular = l;
         return l;
+    }
+
+    /** Popular stations worldwide matching a radio genre's tags. Cached by genre key. */
+    List<Channel> byGenre(String key, String[] tags) throws IOException {
+        expire();
+        List<Channel> cached = byGenre.get(key);
+        if (cached != null) return cached;
+        List<Channel> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String tag : tags) {
+            List<Channel> found = stations("/json/stations/search?tag=" + URLEncoder.encode(tag, "UTF-8")
+                    + "&" + FILTER + "&limit=200");
+            for (Channel c : found) {
+                if (seen.add(c.sources.get(0).url)) out.add(c);
+            }
+            if (out.size() >= 60) break;
+        }
+        byGenre.put(key, out);
+        return out;
+    }
+
+    /** Popular stations worldwide in a broadcast language (ISO 639-1 code). Cached by language code. */
+    List<Channel> byLanguage(String iso2) throws IOException {
+        expire();
+        String key = iso2.toLowerCase(java.util.Locale.ROOT);
+        List<Channel> cached = byLanguage.get(key);
+        if (cached != null) return cached;
+        String english = new java.util.Locale(key).getDisplayLanguage(java.util.Locale.ENGLISH)
+                .toLowerCase(java.util.Locale.ROOT);
+        List<Channel> out = stations("/json/stations/search?language=" + URLEncoder.encode(english, "UTF-8")
+                + "&" + FILTER + "&limit=200");
+        byLanguage.put(key, out);
+        return out;
     }
 
     /** Every station whose name matches, fetched in pages. */
@@ -177,11 +214,45 @@ final class RadioRepository {
         }
         c.tags = tags.toString();
         c.allTags = Util.opt(o, "tags").toLowerCase(java.util.Locale.ROOT);
+        Set<String> langs = new java.util.LinkedHashSet<>();
+        for (String lc : Util.opt(o, "languagecodes").split(",")) {
+            String iso2 = TvRepository.toIso2Language(lc);
+            if (iso2 != null) langs.add(iso2);
+        }
+        if (langs.isEmpty()) {
+            for (String ln : Util.opt(o, "language").split(",")) {
+                String iso2 = langNameToIso2(ln);
+                if (iso2 != null) langs.add(iso2);
+            }
+        }
+        if (!langs.isEmpty()) c.languages = langs.toArray(new String[0]);
         int bitrate = o.optInt("bitrate");
         String codec = Util.opt(o, "codec");
         String quality = bitrate > 0 ? (codec.isEmpty() ? "" : codec + " ") + bitrate + " kbps" : null;
         c.sources.add(new Channel.Source(url, null, null, quality, null, false));
         return c;
+    }
+
+    private static volatile Map<String, String> langNameMap;
+
+    private static String langNameToIso2(String name) {
+        if (name == null) return null;
+        String n = name.trim().toLowerCase(java.util.Locale.ROOT);
+        if (n.isEmpty()) return null;
+        Map<String, String> m = langNameMap;
+        if (m == null) {
+            m = new HashMap<>(256);
+            for (String iso2 : java.util.Locale.getISOLanguages()) {
+                String en = new java.util.Locale(iso2).getDisplayLanguage(java.util.Locale.ENGLISH)
+                        .toLowerCase(java.util.Locale.ROOT);
+                if (!en.isEmpty()) m.put(en, iso2);
+            }
+            m.put("mandarin", "zh");
+            m.put("cantonese", "zh");
+            m.put("farsi", "fa");
+            langNameMap = m;
+        }
+        return m.get(n);
     }
 
     private String get(String path) throws IOException {

@@ -44,7 +44,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -131,8 +133,61 @@ public class MainActivity extends Activity {
     private List<Channel> playlist = new ArrayList<>();
     private int playIndex = -1, sourceIndex;
     private Channel current;
+    private List<Channel> prevPlaylist;
+    private int prevPlayIndex = -1;
+    private Channel prevChannel;
+    private String nowPlayingTrack; // live ICY / stream track title for radio
+    private int zapDirection, zapSkips;
+    private static final int MAX_ZAP_SKIPS = 15;
     private int videoW, videoH;
     private float videoPar = 1f;
+
+    // Sleep timer
+    private long sleepEndAt;
+    private boolean sleepWarned;
+
+    // Radio full-screen Now Playing stage
+    private FrameLayout radioStage;
+    private LinearLayout radioStageCard;
+    private ImageView radioStageLogo;
+    private TextView radioStageIcon, radioStageName, radioStageMeta, radioStageTrack, radioStageClock;
+    private int radioDriftStep;
+
+    // Full-screen quick menu (→ in full screen)
+    private FrameLayout quickMenuOverlay;
+    private LinearLayout quickMenuRows;
+
+    // Multi-view (2 to 4 channels playing simultaneously)
+    private static final int MAX_SPLIT = 4;
+    private boolean splitMode;
+    private int splitCount = 1; // 1 = normal, 2 = side-by-side, 3 = 3-pane, 4 = 2x2 quad
+    private int splitActive;    // 0 = main playerBox, 1..3 = extraPanes[0..2]
+    private int splitLastTop;   // remembers top-left (0) vs top-right (1) when moving to bottom pane in 3-stream view
+    private final ExtraPane[] extraPanes = new ExtraPane[MAX_SPLIT - 1];
+    private TextView splitMainBadge;
+    private LinearLayout splitBar;
+    private TextView splitHint;
+    private boolean splitLongHandled, splitDownSeen;
+
+    // Multi-view channel picker (OK on any pane to quickly swap its stream)
+    private FrameLayout splitPickerOverlay;
+    private TextView splitPickerTitle;
+    private LinearLayout splitPickerTabs;
+    private EditText splitPickerSearch;
+    private ListView splitPickerList;
+    private TextView splitPickerEmpty;
+    private int splitPickerTab; // 0 = Current list, 1 = Favorites, 2 = Recent, 3 = Countries
+    private Group splitPickerCountry; // non-null when drilling into a country in tab 3
+    private final List<Channel> splitPickerChannels = new ArrayList<>();
+    private final List<Group> splitPickerCountries = new ArrayList<>();
+    private BaseAdapter splitPickerAdapter;
+
+    // Backup & restore overlay
+    private FrameLayout backupOverlay;
+    private TextView backupUrlText, backupStatusText;
+    private EditText backupRemoteInput;
+    private TextView backupRestoreButton, backupCloseButton;
+    private BackupServer backupServer;
 
     private FrameLayout root, playerBox;
     private LinearLayout browse, infoBar;
@@ -201,11 +256,14 @@ public class MainActivity extends Activity {
         super.onStop();
         stopped = true;
         ui.removeCallbacks(stallCheck);
+        ui.removeCallbacks(radioStageTick);
         recordPlayTime();
         countingSince = 0; // the player stops below; nothing to count until it plays again
         ui.removeCallbacks(statsTick);
         stats.save();
         if (player != null) player.stop();
+        for (ExtraPane p : extraPanes) if (p != null && p.player != null) p.player.stop();
+        if (backupServer != null) backupServer.stop();
     }
 
     /** Adds the time since the last call to whatever was playing, then starts counting again if still playing. */
@@ -246,6 +304,8 @@ public class MainActivity extends Activity {
         bg.shutdownNow();
         images.shutdown();
         if (player != null) player.release();
+        for (ExtraPane p : extraPanes) if (p != null) p.release();
+        if (backupServer != null) backupServer.stop();
     }
 
     // ------------------------------------------------------------------ UI construction
@@ -418,6 +478,7 @@ public class MainActivity extends Activity {
         audioLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         audioLogo.setVisibility(View.GONE);
         playerBox.addView(audioLogo, new FrameLayout.LayoutParams(dp(80), dp(80), Gravity.CENTER));
+        buildRadioStage();
         spinner = new ProgressBar(this);
         spinner.setIndeterminate(true);
         spinner.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
@@ -440,6 +501,7 @@ public class MainActivity extends Activity {
         playerBox.addView(statusText, stp);
         statusText.setText(I18n.t("Pick a channel"));
         root.addView(playerBox, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
+        buildSplitScreen();
 
         // Full-screen info bar
         infoBar = vbox();
@@ -455,6 +517,7 @@ public class MainActivity extends Activity {
         infoBar.addView(infoHint);
         setInfoVisible(false);
         root.addView(infoBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+        buildQuickMenu();
 
         // Behaviour
         modeTv.setOnClickListener(v -> switchMode(false));
@@ -520,7 +583,6 @@ public class MainActivity extends Activity {
 
         buildGlobe();
         buildSettings();
-        buildModeBanner();
         buildStats();
         buildUpdatePopup();
         buildAddCustom();
@@ -746,6 +808,14 @@ public class MainActivity extends Activity {
     }
 
     private void applyVolume() {
+        if (splitMode) {
+            if (player != null) player.setVolume(splitActive == 0 ? 1f : 0f);
+            for (int i = 0; i < extraPanes.length; i++) {
+                ExtraPane p = extraPanes[i];
+                if (p != null && p.player != null) p.player.setVolume(splitActive == i + 1 ? 1f : 0f);
+            }
+            return;
+        }
         if (player != null) player.setVolume(fullscreen || on("previewSound", true) ? 1f : 0f);
     }
 
@@ -806,8 +876,25 @@ public class MainActivity extends Activity {
                     }
                 });
 
-        choice("randomFrom", "Random picks from", "Where Random channel and Random station choose from",
-                new String[]{"all", "country"}, new String[]{"All countries", "The country you're on"}, "all", null);
+        String[][] langChoices = sortedBroadcastLanguages();
+        choice("broadcastLang", "Broadcast language", "Only show and pick TV channels or radio stations in this language",
+                langChoices[0], langChoices[1], "any", () -> {
+                    if (currentGroup != null) {
+                        Group g = currentGroup;
+                        currentGroup = null;
+                        openGroup(g);
+                    }
+                });
+
+        buildRandomFromRow();
+
+        String[][] tvCatChoices = sortedChoices(TV_CATEGORIES);
+        choice("randomTvCategory", "Random TV category", "Category for Random channel",
+                tvCatChoices[0], tvCatChoices[1], "any", null);
+
+        String[][] radioGenreChoices = sortedChoices(RADIO_GENRES);
+        choice("randomRadioGenre", "Random radio genre", "Genre for Random station",
+                radioGenreChoices[0], radioGenreChoices[1], "any", null);
 
         choice("sortOrder", "Sort lists", "Radio popularity uses listener counts; TV has none, so it uses your viewing",
                 new String[]{"popular", "mine", "az"}, new String[]{"Most popular", "Most played by you", "A–Z"},
@@ -841,8 +928,14 @@ public class MainActivity extends Activity {
                 new String[]{secs(10), secs(15), secs(25), secs(40)}, "25", null);
         choice("infoSecs", "Channel info in full screen", "How long the name stays up after changing channel",
                 new String[]{"3", "5", "10"}, new String[]{secs(3), secs(5), secs(10)}, "5", null);
+        choice("skipBrokenZap", "Skip broken channels while surfing", "When changing channels with ↑ / ↓, automatically try the next one if a stream fails",
+                ON_OFF, new String[]{"On", "Off"}, "on", null);
+        action("Sleep timer", () -> I18n.t("Automatically stop playback after a set time"),
+                this::sleepTimerValueLabel, this::cycleSleepTimer, () -> { });
 
         header("Data");
+        action("Backup & restore", () -> I18n.t("Back up, restore or sync with another TV over Wi-Fi"),
+                () -> "›", this::showBackup, () -> { });
         choice("refreshHours", "Refresh lists", "How often the TV and radio lists are downloaded again",
                 new String[]{"6", "12", "24", "72", "168"},
                 new String[]{I18n.f("Every %d hours", 6), I18n.f("Every %d hours", 12), I18n.t("Daily"),
@@ -919,6 +1012,8 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(620), MATCH, Gravity.CENTER_HORIZONTAL);
         settingsOverlay.addView(settingsScroll, lp);
         root.addView(settingsOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+        buildRandomCountryPicker();
+        buildBackupOverlay();
     }
 
     // ------------------------------------------------------------------ updates
@@ -1370,7 +1465,8 @@ public class MainActivity extends Activity {
         row.setOnKeyListener((v, code, ev) -> {
             boolean left = code == KeyEvent.KEYCODE_DPAD_LEFT;
             if (!left && code != KeyEvent.KEYCODE_DPAD_RIGHT && !isOk(code)) return false;
-            if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) {
+            boolean allowRepeat = values.length > 5 && !isOk(code);
+            if (ev.getAction() == KeyEvent.ACTION_DOWN && (ev.getRepeatCount() == 0 || allowRepeat)) {
                 int i = Math.max(Arrays.asList(values).indexOf(setting(key, def)), 0);
                 i = (i + (left ? values.length - 1 : 1)) % values.length;
                 prefs.edit().putString("set_" + key, values[i]).apply();
@@ -1407,6 +1503,402 @@ public class MainActivity extends Activity {
                 refresh.run();
             }
             return true;
+        });
+    }
+
+    private View randomFromRow;
+    private FrameLayout randomPickerOverlay;
+    private ListView randomPickerList;
+    private final List<String[]> randomPickerItems = new ArrayList<>();
+    private BaseAdapter randomPickerAdapter;
+
+    private static String normalizeCountryCode(String code) {
+        if (code == null) return "";
+        String c = code.trim().toUpperCase(Locale.ROOT);
+        return c.equals("UK") ? "GB" : c;
+    }
+
+    private String randomFromLabel(String val) {
+        if (val == null || val.equals("all")) return I18n.t("All countries");
+        if (val.equals("country")) return I18n.t("The country you're on");
+        String p = place(val);
+        return p.isEmpty() ? val : p;
+    }
+
+    /** Settings row for "Random picks from": OK opens the country picker; ← → quick-cycle recent scopes. */
+    private void buildRandomFromRow() {
+        TextView[] t = new TextView[3];
+        LinearLayout row = settingRow(t);
+        randomFromRow = row;
+        t[0].setText(I18n.t("Random picks from"));
+        t[1].setText(I18n.t("Where Random channel and Random station choose from"));
+        Runnable refresh = () -> t[2].setText(randomFromLabel(setting("randomFrom", "all")) + "  ›");
+        refresh.run();
+        settingsRefreshers.add(refresh);
+        row.setOnKeyListener((v, code, ev) -> {
+            boolean left = code == KeyEvent.KEYCODE_DPAD_LEFT;
+            boolean right = code == KeyEvent.KEYCODE_DPAD_RIGHT;
+            if (!left && !right && !isOk(code)) return false;
+            if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) {
+                if (isOk(code)) {
+                    showRandomCountryPicker();
+                } else {
+                    List<String> opts = new ArrayList<>();
+                    opts.add("all");
+                    opts.add("country");
+                    String saved = prefs.getString("set_randomCountry", null);
+                    if (saved != null && saved.length() == 2) opts.add(saved);
+                    String cur = setting("randomFrom", "all");
+                    int i = opts.indexOf(cur);
+                    if (i < 0) {
+                        opts.add(cur);
+                        i = opts.size() - 1;
+                    }
+                    i = (i + (left ? opts.size() - 1 : 1)) % opts.size();
+                    prefs.edit().putString("set_randomFrom", opts.get(i)).apply();
+                    refresh.run();
+                }
+            }
+            return true;
+        });
+    }
+
+    private void buildRandomCountryPicker() {
+        randomPickerOverlay = new FrameLayout(this);
+        randomPickerOverlay.setBackgroundColor(BG);
+        randomPickerOverlay.setVisibility(View.GONE);
+        LinearLayout col = vbox();
+        col.setPadding(0, dp(28), 0, 0);
+        TextView title = text(24, TEXT, true);
+        title.setText("🎲  " + I18n.t("Random picks from"));
+        col.addView(title);
+        TextView sub = text(14, MUTED, false);
+        sub.setText(bigArrows(I18n.t("← →  jump by letter") + "  ·  " + I18n.t("OK  select  ·  BACK  cancel")));
+        sub.setPadding(0, dp(4), 0, dp(14));
+        col.addView(sub);
+
+        randomPickerList = new ListView(this);
+        randomPickerList.setDivider(new ColorDrawable(Color.TRANSPARENT));
+        randomPickerList.setDividerHeight(dp(4));
+        randomPickerList.setSelector(round(0x403B82F6, ACCENT, dp(3)));
+        randomPickerList.setDrawSelectorOnTop(true);
+        randomPickerList.setVerticalScrollBarEnabled(false);
+        randomPickerList.setVerticalFadingEdgeEnabled(true);
+        randomPickerList.setFadingEdgeLength(dp(40));
+        randomPickerList.setClipToPadding(true);
+        randomPickerList.setPadding(0, dp(4), 0, dp(28));
+        randomPickerAdapter = new BaseAdapter() {
+            @Override public int getCount() { return randomPickerItems.size(); }
+            @Override public Object getItem(int i) { return randomPickerItems.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override
+            public View getView(int pos, View convert, ViewGroup parent) {
+                LinearLayout row;
+                TextView label, check;
+                if (convert == null) {
+                    row = new LinearLayout(MainActivity.this);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(14), dp(10), dp(14), dp(10));
+                    row.setBackground(round(PANEL, 0, 0));
+                    label = text(16, TEXT, true);
+                    label.setSingleLine(true);
+                    label.setEllipsize(TextUtils.TruncateAt.END);
+                    check = text(16, ACCENT, true);
+                    check.setPadding(dp(12), 0, 0, 0);
+                    row.addView(label, new LinearLayout.LayoutParams(0, WRAP, 1));
+                    row.addView(check);
+                    row.setTag(new TextView[]{label, check});
+                } else {
+                    row = (LinearLayout) convert;
+                    TextView[] views = (TextView[]) row.getTag();
+                    label = views[0];
+                    check = views[1];
+                }
+                String[] item = randomPickerItems.get(pos);
+                label.setText(item[1]);
+                boolean active = item[0].equals(setting("randomFrom", "all"));
+                check.setText(active ? "✓" : "");
+                return row;
+            }
+        };
+        randomPickerList.setAdapter(randomPickerAdapter);
+        randomPickerList.setOnItemClickListener((parent, view, position, id) -> {
+            if (position < 0 || position >= randomPickerItems.size()) return;
+            String val = randomPickerItems.get(position)[0];
+            SharedPreferences.Editor ed = prefs.edit().putString("set_randomFrom", val);
+            if (val.length() == 2) ed.putString("set_randomCountry", val);
+            ed.apply();
+            refreshSettingsRows();
+            hideRandomCountryPicker();
+        });
+        col.addView(randomPickerList, new LinearLayout.LayoutParams(MATCH, 0, 1));
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(620), MATCH, Gravity.CENTER_HORIZONTAL);
+        randomPickerOverlay.addView(col, lp);
+        root.addView(randomPickerOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private boolean randomPickerShowing() {
+        return randomPickerOverlay != null && randomPickerOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    private void showRandomCountryPicker() {
+        randomPickerItems.clear();
+        randomPickerItems.add(new String[]{"all", "🌐  " + I18n.t("All countries"), ""});
+        randomPickerItems.add(new String[]{"country", "📍  " + I18n.t("The country you're on"), ""});
+        java.util.Set<String> codes = new java.util.HashSet<>();
+        TvRepository.Data d = tv.data();
+        if (d != null) {
+            for (Group g : d.countries) {
+                if (g.id != null && g.id.length() == 2 && !g.id.equals(TvRepository.UNSORTED)) {
+                    codes.add(normalizeCountryCode(g.id));
+                }
+            }
+        }
+        List<Group> rc = radio.cachedCountries();
+        if (rc != null) {
+            for (Group g : rc) {
+                if (g.id != null && g.id.length() == 2) codes.add(normalizeCountryCode(g.id));
+            }
+        }
+        String dev = normalizeCountryCode(deviceCountry());
+        if (dev.length() == 2) codes.add(dev);
+        String cur = setting("randomFrom", "all");
+        if (cur.length() == 2) codes.add(normalizeCountryCode(cur));
+        String saved = prefs.getString("set_randomCountry", null);
+        if (saved != null && saved.length() == 2) codes.add(normalizeCountryCode(saved));
+        if (codes.size() <= 1) {
+            for (String iso : Locale.getISOCountries()) codes.add(iso);
+        }
+        List<String[]> countryRows = new ArrayList<>();
+        for (String code : codes) {
+            String name = I18n.country(code, I18n.countryEnglish(code));
+            if (name == null || name.isEmpty()) continue;
+            countryRows.add(new String[]{code, Util.flag(code) + "  " + name, name});
+        }
+        Collections.sort(countryRows, (a, b) -> I18n.compare(a[2], b[2]));
+        randomPickerItems.addAll(countryRows);
+        randomPickerAdapter.notifyDataSetChanged();
+
+        String match = cur.length() == 2 ? normalizeCountryCode(cur) : cur;
+        int sel = 0;
+        for (int i = 0; i < randomPickerItems.size(); i++) {
+            if (randomPickerItems.get(i)[0].equals(match)) {
+                sel = i;
+                break;
+            }
+        }
+        randomPickerOverlay.setVisibility(View.VISIBLE);
+        randomPickerList.setSelectionFromTop(sel, dp(120));
+        randomPickerList.requestFocus();
+    }
+
+    private void hideRandomCountryPicker() {
+        randomPickerOverlay.setVisibility(View.GONE);
+        if (randomFromRow != null) randomFromRow.requestFocus();
+    }
+
+    private static char firstLetter(String s) {
+        if (s == null || s.isEmpty()) return 0;
+        String n = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return n.isEmpty() ? 0 : Character.toUpperCase(n.charAt(0));
+    }
+
+    /** ← / → inside the country picker: jump to the previous or next starting letter. */
+    private void randomPickerJumpLetter(int dir) {
+        int n = randomPickerItems.size();
+        if (n <= 2) return;
+        int pos = randomPickerList.getSelectedItemPosition();
+        if (pos < 0) pos = 0;
+        int target = pos;
+        if (dir > 0) {
+            if (pos < 2) {
+                target = 2;
+            } else {
+                char cur = firstLetter(randomPickerItems.get(pos)[2]);
+                target = n - 1;
+                for (int i = pos + 1; i < n; i++) {
+                    if (firstLetter(randomPickerItems.get(i)[2]) != cur) {
+                        target = i;
+                        break;
+                    }
+                }
+            }
+        } else {
+            if (pos <= 2) {
+                target = 0;
+            } else {
+                char cur = firstLetter(randomPickerItems.get(pos)[2]);
+                int startOfCur = pos;
+                while (startOfCur > 2 && firstLetter(randomPickerItems.get(startOfCur - 1)[2]) == cur) {
+                    startOfCur--;
+                }
+                if (startOfCur <= 2) {
+                    target = 0;
+                } else {
+                    char prev = firstLetter(randomPickerItems.get(startOfCur - 1)[2]);
+                    target = startOfCur - 1;
+                    while (target > 2 && firstLetter(randomPickerItems.get(target - 1)[2]) == prev) {
+                        target--;
+                    }
+                }
+            }
+        }
+        randomPickerList.setSelectionFromTop(target, dp(120));
+    }
+
+    // ------------------------------------------------------------------ backup & restore
+
+    private void buildBackupOverlay() {
+        backupOverlay = new FrameLayout(this);
+        backupOverlay.setBackgroundColor(BG);
+        backupOverlay.setVisibility(View.GONE);
+
+        LinearLayout col = vbox();
+        col.setPadding(0, dp(36), 0, dp(28));
+
+        TextView title = text(24, TEXT, true);
+        title.setText("💾  " + I18n.t("Backup & restore"));
+        col.addView(title);
+        TextView sub = text(14, MUTED, false);
+        sub.setText(I18n.t("Back up, restore or sync with another TV over Wi-Fi"));
+        sub.setPadding(0, dp(4), 0, dp(20));
+        col.addView(sub);
+
+        LinearLayout card1 = vbox();
+        card1.setBackground(round(PANEL, 0, 0));
+        card1.setPadding(dp(18), dp(14), dp(18), dp(16));
+        TextView h1 = text(15, TEXT, true);
+        h1.setText(I18n.t("From a phone or computer on the same Wi-Fi"));
+        card1.addView(h1);
+        TextView d1 = text(13, MUTED, false);
+        d1.setText(I18n.t("Open this address in a web browser to download or upload a backup file:"));
+        d1.setPadding(0, dp(4), 0, dp(10));
+        card1.addView(d1);
+        backupUrlText = text(20, ACCENT, true);
+        card1.addView(backupUrlText);
+        LinearLayout.LayoutParams c1lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        c1lp.bottomMargin = dp(16);
+        col.addView(card1, c1lp);
+
+        LinearLayout card2 = vbox();
+        card2.setBackground(round(PANEL, 0, 0));
+        card2.setPadding(dp(18), dp(14), dp(18), dp(16));
+        TextView h2 = text(15, TEXT, true);
+        h2.setText(I18n.t("Sync from another TV"));
+        card2.addView(h2);
+        TextView d2 = text(13, MUTED, false);
+        d2.setText(I18n.t("Open Backup & restore on the other TV, then type its IP address here:"));
+        d2.setPadding(0, dp(4), 0, dp(10));
+        card2.addView(d2);
+
+        backupRemoteInput = new EditText(this);
+        backupRemoteInput.setHint("192.168.1.x");
+        backupRemoteInput.setHintTextColor(MUTED);
+        backupRemoteInput.setTextColor(TEXT);
+        backupRemoteInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        backupRemoteInput.setSingleLine(true);
+        backupRemoteInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        backupRemoteInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        StateListDrawable fbg = new StateListDrawable();
+        fbg.addState(new int[]{android.R.attr.state_focused}, round(PANEL2, ACCENT, dp(3)));
+        fbg.addState(new int[]{}, round(BG, 0x33FFFFFF, dp(1)));
+        backupRemoteInput.setBackground(fbg);
+        backupRemoteInput.setOnEditorActionListener((v, act, ev) -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+            backupRestoreButton.requestFocus();
+            return true;
+        });
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        ilp.bottomMargin = dp(12);
+        card2.addView(backupRemoteInput, ilp);
+
+        LinearLayout btns = new LinearLayout(this);
+        backupRestoreButton = modeButton(I18n.t("Restore from TV"));
+        backupRestoreButton.setSelected(true);
+        backupRestoreButton.setPadding(dp(20), dp(10), dp(20), dp(10));
+        backupRestoreButton.setOnClickListener(v -> restoreFromOtherTv());
+        backupCloseButton = modeButton(I18n.t("Close"));
+        backupCloseButton.setPadding(dp(20), dp(10), dp(20), dp(10));
+        backupCloseButton.setOnClickListener(v -> hideBackup());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        blp.rightMargin = dp(10);
+        btns.addView(backupRestoreButton, blp);
+        btns.addView(backupCloseButton, new LinearLayout.LayoutParams(0, WRAP, 1));
+        card2.addView(btns);
+
+        backupStatusText = text(13, ACCENT, false);
+        backupStatusText.setPadding(0, dp(10), 0, 0);
+        backupStatusText.setVisibility(View.GONE);
+        card2.addView(backupStatusText);
+
+        col.addView(card2);
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(620), MATCH, Gravity.CENTER_HORIZONTAL);
+        backupOverlay.addView(col, lp);
+        root.addView(backupOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private boolean backupShowing() {
+        return backupOverlay != null && backupOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    private void showBackup() {
+        stats.save();
+        backupStatusText.setVisibility(View.GONE);
+        backupRemoteInput.setText("");
+        if (backupServer == null) {
+            backupServer = new BackupServer(prefs, () -> ui.post(() -> {
+                toast(I18n.t("Backup restored"));
+                hideBackup();
+                recreate();
+            }));
+        }
+        String ip = BackupServer.localIp();
+        try {
+            int port = backupServer.start();
+            backupUrlText.setText(ip != null ? "http://" + ip + ":" + port : I18n.t("Not connected to Wi-Fi"));
+        } catch (IOException e) {
+            backupUrlText.setText(I18n.t("Couldn't start local backup server"));
+        }
+        backupOverlay.setVisibility(View.VISIBLE);
+        backupCloseButton.requestFocus();
+    }
+
+    private void hideBackup() {
+        if (!backupShowing()) return;
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(backupRemoteInput.getWindowToken(), 0);
+        if (backupServer != null) backupServer.stop();
+        backupOverlay.setVisibility(View.GONE);
+        if (settingsShowing()) settingsScroll.requestFocus();
+    }
+
+    private void restoreFromOtherTv() {
+        String addr = backupRemoteInput.getText().toString().trim();
+        if (addr.isEmpty()) {
+            backupStatusText.setText(I18n.t("Enter the other TV's IP address first"));
+            backupStatusText.setVisibility(View.VISIBLE);
+            return;
+        }
+        backupStatusText.setText(I18n.t("Connecting…"));
+        backupStatusText.setVisibility(View.VISIBLE);
+        runBg(() -> {
+            try {
+                String json = BackupServer.fetchFromTv(addr);
+                BackupServer.importBackup(prefs, json);
+                ui.post(() -> {
+                    toast(I18n.t("Backup restored"));
+                    hideBackup();
+                    recreate();
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    backupStatusText.setText(I18n.t("Couldn't restore from that address"));
+                    backupStatusText.setVisibility(View.VISIBLE);
+                });
+            }
         });
     }
 
@@ -2130,47 +2622,6 @@ public class MainActivity extends Activity {
         radioMode = toRadio;
         prefs.edit().putBoolean("radioMode", radioMode).apply();
         showMode();
-        showModeBanner();
-    }
-
-    private LinearLayout modeBanner;
-    private TextView modeBannerTitle, modeBannerText;
-    private final Runnable hideModeBanner = () -> modeBanner.animate().alpha(0f).setDuration(250)
-            .withEndAction(() -> modeBanner.setVisibility(View.GONE)).start();
-
-    private void buildModeBanner() {
-        // A small pill near the bottom, like a toast: just the new mode, and what's still playing if anything.
-        modeBanner = vbox();
-        modeBanner.setGravity(Gravity.CENTER_HORIZONTAL);
-        modeBanner.setPadding(dp(20), dp(9), dp(20), dp(10));
-        modeBanner.setBackground(round(0xF2161B22, ACCENT, dp(1)));
-        modeBannerTitle = text(17, TEXT, true);
-        modeBannerTitle.setGravity(Gravity.CENTER);
-        modeBannerText = text(12, MUTED, false);
-        modeBannerText.setGravity(Gravity.CENTER);
-        modeBannerText.setSingleLine(true);
-        modeBannerText.setEllipsize(TextUtils.TruncateAt.END);
-        modeBannerText.setMaxWidth(dp(360));
-        modeBanner.addView(modeBannerTitle);
-        modeBanner.addView(modeBannerText);
-        modeBanner.setVisibility(View.GONE);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        blp.bottomMargin = dp(28);
-        root.addView(modeBanner, blp);
-    }
-
-    /** Says plainly which mode is now on, and that the old channel keeps playing until a new one is picked. */
-    private void showModeBanner() {
-        modeBannerTitle.setText(radioMode ? "📻  " + I18n.t("Radio") : "📺  " + I18n.t("Live TV"));
-        boolean otherPlaying = current != null && current.radio != radioMode;
-        modeBannerText.setText(otherPlaying ? I18n.f("Still playing: %s", current.name) : "");
-        modeBannerText.setVisibility(otherPlaying ? View.VISIBLE : View.GONE);
-        ui.removeCallbacks(hideModeBanner);
-        modeBanner.animate().cancel();
-        modeBanner.setAlpha(0f);
-        modeBanner.setVisibility(View.VISIBLE);
-        modeBanner.animate().alpha(1f).setDuration(150).start();
-        ui.postDelayed(hideModeBanner, 1800);
     }
 
     private void showMode() {
@@ -2511,6 +2962,14 @@ public class MainActivity extends Activity {
             for (Channel c : list) if (!stats.recentlyFailed(c.key()) || c == current) working.add(c);
             list = working;
         }
+        String bLang = setting("broadcastLang", "any");
+        if (list != null && !bLang.equals("any")
+                && (currentGroup == null || (currentGroup.type != Group.FAVORITES && currentGroup.type != Group.RECENT
+                        && currentGroup.type != Group.CUSTOM))) {
+            List<Channel> matching = new ArrayList<>();
+            for (Channel c : list) if (c.hasLanguage(bLang) || c == current) matching.add(c);
+            list = matching;
+        }
         if (list != null && sortableGroup()) {
             list = new ArrayList<>(list); // never reorder the repository's own list
             sortForDisplay(list);
@@ -2648,6 +3107,107 @@ public class MainActivity extends Activity {
         }
         if (out.isEmpty()) out.add("");
         return out;
+    }
+
+    private static final String[] BROADCAST_LANG_CODES = {
+            "ar", "bn", "zh", "cs", "da", "nl", "en", "fa", "fi", "fr", "de", "el", "he", "hi",
+            "hu", "id", "it", "ja", "ko", "ms", "no", "pl", "pt", "ro", "ru", "es", "sv", "ta",
+            "te", "th", "tr", "uk", "ur", "vi",
+    };
+
+    private static String broadcastLangName(String code) {
+        if (code == null || code.equals("any")) return I18n.t("Any");
+        String name = new Locale(code).getDisplayLanguage(I18n.locale());
+        if (name == null || name.isEmpty()) return code;
+        return name.substring(0, 1).toUpperCase(I18n.locale()) + name.substring(1);
+    }
+
+    private static String[][] sortedBroadcastLanguages() {
+        List<String[]> list = new ArrayList<>();
+        for (String code : BROADCAST_LANG_CODES) {
+            list.add(new String[]{code, broadcastLangName(code)});
+        }
+        Collections.sort(list, (a, b) -> I18n.compare(a[1], b[1]));
+        String[] values = new String[list.size() + 1];
+        String[] labels = new String[list.size() + 1];
+        values[0] = "any";
+        labels[0] = "Any";
+        for (int i = 0; i < list.size(); i++) {
+            values[i + 1] = list.get(i)[0];
+            labels[i + 1] = list.get(i)[1];
+        }
+        return new String[][]{values, labels};
+    }
+
+    private static List<Channel> filterByLanguage(List<Channel> list, String iso2) {
+        if (list == null || iso2 == null || iso2.equals("any")) return list;
+        List<Channel> out = new ArrayList<>();
+        for (Channel c : list) if (c.hasLanguage(iso2)) out.add(c);
+        return out;
+    }
+
+    /** TV categories (iptv-org): id and English label (translated via I18n). */
+    private static final String[][] TV_CATEGORIES = {
+            {"animation", "Animation"},
+            {"auto", "Auto"},
+            {"business", "Business"},
+            {"classic", "Classic"},
+            {"comedy", "Comedy"},
+            {"cooking", "Cooking"},
+            {"culture", "Culture"},
+            {"documentary", "Documentary"},
+            {"education", "Education"},
+            {"entertainment", "Entertainment"},
+            {"family", "Family"},
+            {"general", "General"},
+            {"interactive", "Interactive"},
+            {"kids", "Kids"},
+            {"legislative", "Legislative"},
+            {"lifestyle", "Lifestyle"},
+            {"movies", "Movies"},
+            {"music", "Music"},
+            {"news", "News"},
+            {"outdoor", "Outdoor"},
+            {"public", "Public"},
+            {"relax", "Relax"},
+            {"religious", "Religious"},
+            {"science", "Science"},
+            {"series", "Series"},
+            {"shop", "Shop"},
+            {"sports", "Sports"},
+            {"travel", "Travel"},
+            {"weather", "Weather"},
+    };
+
+    /** Builds {values, labels} for a Settings choice with "Any" first and the rest sorted in the UI language. */
+    private static String[][] sortedChoices(String[][] items) {
+        List<String[]> list = new ArrayList<>(Arrays.asList(items));
+        Collections.sort(list, (a, b) -> I18n.compare(I18n.t(a[1]), I18n.t(b[1])));
+        String[] values = new String[list.size() + 1];
+        String[] labels = new String[list.size() + 1];
+        values[0] = "any";
+        labels[0] = "Any";
+        for (int i = 0; i < list.size(); i++) {
+            values[i + 1] = list.get(i)[0];
+            labels[i + 1] = list.get(i)[1];
+        }
+        return new String[][]{values, labels};
+    }
+
+    private static String[] radioGenreTags(String key) {
+        for (String[] g : RADIO_GENRES) {
+            if (g[0].equals(key)) return Arrays.copyOfRange(g, 2, g.length);
+        }
+        return new String[]{key};
+    }
+
+    private String randomCategoryLabel(boolean radio, String key) {
+        if (radio) {
+            for (String[] g : RADIO_GENRES) if (g[0].equals(key)) return I18n.t(g[1]);
+        } else {
+            for (String[] c : TV_CATEGORIES) if (c[0].equals(key)) return I18n.t(c[1]);
+        }
+        return categoryLabel(key);
     }
 
     /** Radio genre buckets: key, label, then tag fragments that belong to it. */
@@ -2864,56 +3424,172 @@ public class MainActivity extends Activity {
     /** Random picks so far for the current Random channel / station press; -1 when not picking. */
     private int randomAttempts = -1;
     private boolean pickingRandom;
+    private final java.util.Set<String> randomTried = new java.util.HashSet<>();
     private static final int RANDOM_MAX_ATTEMPTS = 25;
 
-    /** A random index, skipping streams that recently failed (and region-locked ones when those are hidden). */
+    /** A random index, skipping already-tried streams, recent failures and hidden region-locked ones. */
     private int randomPick(List<Channel> l) {
-        int pick = random.nextInt(l.size());
-        for (int tries = 0; tries < 50 && (stats.recentlyFailed(l.get(pick).key())
-                || (on("hideGeo", false) && l.get(pick).allGeoBlocked())); tries++) {
-            pick = random.nextInt(l.size());
+        List<Integer> fresh = new ArrayList<>();
+        List<Integer> untried = new ArrayList<>();
+        boolean hideGeo = on("hideGeo", false);
+        for (int i = 0; i < l.size(); i++) {
+            Channel c = l.get(i);
+            if (randomTried.contains(c.key())) continue;
+            if (hideGeo && c.allGeoBlocked()) continue;
+            untried.add(i);
+            if (!stats.recentlyFailed(c.key())) fresh.add(i);
         }
-        return pick;
+        if (!fresh.isEmpty()) return fresh.get(random.nextInt(fresh.size()));
+        if (!untried.isEmpty()) return untried.get(random.nextInt(untried.size()));
+        return -1;
     }
 
     private void playRandomPick(List<Channel> l) {
+        int pick = randomPick(l);
+        if (pick < 0) {
+            randomAttempts = -1;
+            if (randomTried.isEmpty()) {
+                toast(I18n.t(radioMode ? "No stations found." : "No channels here."));
+            } else {
+                spinner.setVisibility(View.GONE);
+                status(I18n.t(radioMode ? "This station isn't working right now.\nIt may be offline or blocked in your region."
+                        : "This channel isn't working right now.\nIt may be offline or blocked in your region."));
+            }
+            return;
+        }
+        randomTried.add(l.get(pick).key());
         pickingRandom = true;
-        play(l, randomPick(l), true);
+        play(l, pick, true);
         pickingRandom = false;
     }
 
     /** Random channel / station: keeps picking another one until a stream actually plays. */
     private void playRandom() {
         randomAttempts = 0;
+        randomTried.clear();
         playRandomNext();
     }
 
+    private List<Channel> filterByCategory(List<Channel> list, String key) {
+        List<Channel> out = new ArrayList<>();
+        if (list != null) {
+            for (Channel c : list) if (inCategory(c, key)) out.add(c);
+        }
+        return out;
+    }
+
+    private static List<Channel> tvChannelsForCountry(TvRepository.Data d, String code) {
+        if (d == null || code == null) return null;
+        String c = code.toUpperCase(Locale.ROOT);
+        List<Channel> l = d.byCountry.get(c);
+        if ((l == null || l.isEmpty()) && c.equals("GB")) l = d.byCountry.get("UK");
+        else if ((l == null || l.isEmpty()) && c.equals("UK")) l = d.byCountry.get("GB");
+        return l;
+    }
+
+    private static String countryDisplayName(String code) {
+        if (code == null || code.length() != 2) return "";
+        return I18n.country(code, I18n.countryEnglish(code));
+    }
+
     private void playRandomNext() {
-        boolean oneCountry = setting("randomFrom", "all").equals("country");
+        String from = setting("randomFrom", "all");
+        boolean chosenCountry = from.length() == 2;
+        boolean oneCountry = from.equals("country") || chosenCountry;
+        String bLang = setting("broadcastLang", "any");
+        boolean filterLang = !bLang.equals("any");
         if (radioMode) {
-            String country = lastRadioCountry != null ? lastRadioCountry : deviceCountry();
+            String country = normalizeCountryCode(chosenCountry ? from
+                    : (lastRadioCountry != null ? lastRadioCountry : deviceCountry()));
+            String genre = setting("randomRadioGenre", "any");
+            boolean filterGenre = !genre.equals("any");
             runBg(() -> {
                 try {
-                    List<Channel> fromCountry = oneCountry ? radio.byCountry(country, added -> true) : null;
-                    List<Channel> l = fromCountry != null && !fromCountry.isEmpty() ? fromCountry : radio.popular();
+                    List<Channel> l;
+                    if (oneCountry) {
+                        List<Channel> fromCountry = radio.byCountry(country, added -> true);
+                        if (filterGenre) {
+                            l = filterByCategory(fromCountry, genre);
+                        } else if (chosenCountry) {
+                            l = fromCountry;
+                        } else {
+                            l = fromCountry != null && !fromCountry.isEmpty() ? fromCountry : radio.popular();
+                        }
+                        if (filterLang) l = filterByLanguage(l, bLang);
+                    } else if (filterGenre) {
+                        l = radio.byGenre(genre, radioGenreTags(genre));
+                        if (filterLang) l = filterByLanguage(l, bLang);
+                    } else if (filterLang) {
+                        l = radio.byLanguage(bLang);
+                    } else {
+                        l = radio.popular();
+                    }
+                    final List<Channel> result = l;
                     ui.post(() -> {
-                        if (!l.isEmpty()) playRandomPick(l);
+                        if (randomAttempts < 0 || !radioMode) return;
+                        if (result == null || result.isEmpty()) {
+                            randomAttempts = -1;
+                            if (oneCountry && country.length() == 2) {
+                                toast(filterGenre
+                                        ? I18n.f("No %s stations in %s", randomCategoryLabel(true, genre), countryDisplayName(country))
+                                        : I18n.f("No stations in %s", countryDisplayName(country)));
+                            } else {
+                                toast(filterGenre
+                                        ? I18n.f("No %s stations found", randomCategoryLabel(true, genre))
+                                        : filterLang ? I18n.f("No %s stations found", broadcastLangName(bLang))
+                                        : I18n.t("No stations found."));
+                            }
+                            return;
+                        }
+                        playRandomPick(result);
                     });
                 } catch (Exception e) {
-                    ui.post(() -> toast(I18n.t("Couldn't reach the radio directory")));
+                    ui.post(() -> {
+                        randomAttempts = -1;
+                        toast(I18n.t("Couldn't reach the radio directory"));
+                    });
                 }
             });
             return;
         }
         TvRepository.Data d = tv.data();
         if (d == null || d.all.isEmpty()) {
+            randomAttempts = -1;
             toast(I18n.t("The channel list is still loading"));
             return;
         }
-        List<Channel> pool = d.all;
+        String cat = setting("randomTvCategory", "any");
+        boolean filterCat = !cat.equals("any");
+        String country = chosenCountry ? from : (lastTvCountry != null ? lastTvCountry : deviceCountry());
+        List<Channel> pool;
         if (oneCountry) {
-            List<Channel> c = d.byCountry.get(lastTvCountry != null ? lastTvCountry : deviceCountry());
-            if (c != null && !c.isEmpty()) pool = c;
+            List<Channel> c = tvChannelsForCountry(d, country);
+            if (filterCat) {
+                pool = filterByCategory(c, cat);
+            } else if (chosenCountry) {
+                pool = c;
+            } else {
+                pool = c != null && !c.isEmpty() ? c : d.all;
+            }
+        } else if (filterCat) {
+            pool = d.byCategory.get(cat);
+        } else {
+            pool = d.all;
+        }
+        if (filterLang) pool = filterByLanguage(pool, bLang);
+        if (pool == null || pool.isEmpty()) {
+            randomAttempts = -1;
+            if (oneCountry && country != null && country.length() == 2) {
+                toast(filterCat
+                        ? I18n.f("No %s channels in %s", randomCategoryLabel(false, cat), countryDisplayName(country))
+                        : I18n.f("No channels in %s", countryDisplayName(country)));
+            } else {
+                toast(filterCat
+                        ? I18n.f("No %s channels found", randomCategoryLabel(false, cat))
+                        : filterLang ? I18n.f("No %s channels found", broadcastLangName(bLang))
+                        : I18n.t("No channels here."));
+            }
+            return;
         }
         playRandomPick(pool);
     }
@@ -2946,7 +3622,10 @@ public class MainActivity extends Activity {
         } else {
             channelAdapter.notifyDataSetChanged();
         }
-        if (fullscreen) showInfo();
+        if (fullscreen) {
+            updateRadioStage();
+            if (!splitMode && !quickMenuShowing()) showInfo();
+        }
     }
 
     private void toast(String msg) {
@@ -2992,6 +3671,17 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onMediaMetadataChanged(MediaMetadata metadata) {
+                String track = formatTrackMetadata(metadata);
+                if (!TextUtils.equals(track, nowPlayingTrack)) {
+                    nowPlayingTrack = track;
+                    updateNowPlaying();
+                    updateRadioStage();
+                    if (fullscreen && infoBar.getVisibility() == View.VISIBLE) showInfo();
+                }
+            }
+
+            @Override
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_BUFFERING) {
                     spinner.setVisibility(View.VISIBLE);
@@ -3002,6 +3692,8 @@ public class MainActivity extends Activity {
                         recorded = true;
                         stats.worked(current);
                         randomAttempts = -1;
+                        zapDirection = 0;
+                        zapSkips = 0;
                         int limit = settingInt("recentCount", 10);
                         // Only channels that actually played; the open Recent list isn't reshuffled under you.
                         if (limit > 0) recents.add(current);
@@ -3010,6 +3702,7 @@ public class MainActivity extends Activity {
                     ui.removeCallbacks(stallCheck);
                     failed = false;
                     status(null);
+                    updateRadioStage();
                 } else if (state == Player.STATE_ENDED) {
                     ui.removeCallbacks(stallCheck);
                     if (current != null) failover();
@@ -3061,10 +3754,17 @@ public class MainActivity extends Activity {
 
     private void play(List<Channel> list, int index, boolean goFullscreen) {
         if (list == null || index < 0 || index >= list.size()) return;
+        Channel next = list.get(index);
+        if (current != null && !current.key().equals(next.key())) {
+            prevChannel = current;
+            prevPlaylist = playlist;
+            prevPlayIndex = playIndex;
+        }
         playlist = list;
         playIndex = index;
         recordPlayTime(); // close out the time for the channel being left
-        current = list.get(index);
+        current = next;
+        nowPlayingTrack = null;
         stats.tried(current);
         if (!pickingRandom) randomAttempts = -1;
         recorded = false;
@@ -3073,6 +3773,7 @@ public class MainActivity extends Activity {
         status(null);
         startSource();
         updateNowPlaying();
+        updateRadioStage();
         updateHints(getCurrentFocus());
         if (list == shown) channelList.setItemChecked(index + shownCountries.size(), true);
         channelAdapter.notifyDataSetChanged();
@@ -3081,7 +3782,23 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
         if (goFullscreen && !fullscreen) enterFullscreen();
-        else if (fullscreen) showInfo();
+        else if (fullscreen && !splitMode) showInfo();
+    }
+
+    /** Jumps back and forth between the current channel and the previous one. */
+    private void switchToPreviousChannel() {
+        if (prevChannel == null) {
+            toast(I18n.t("No previous channel yet"));
+            return;
+        }
+        zapDirection = 0;
+        zapSkips = 0;
+        if (prevPlaylist != null && prevPlayIndex >= 0 && prevPlayIndex < prevPlaylist.size()
+                && prevPlaylist.get(prevPlayIndex).key().equals(prevChannel.key())) {
+            play(prevPlaylist, prevPlayIndex, fullscreen);
+        } else {
+            play(Collections.singletonList(prevChannel), 0, fullscreen);
+        }
     }
 
     private void retry() {
@@ -3145,6 +3862,7 @@ public class MainActivity extends Activity {
         failed = true;
         stats.failed(current);
         stats.save();
+        updateRadioStage();
         if (randomAttempts >= 0 && randomAttempts < RANDOM_MAX_ATTEMPTS) {
             randomAttempts++;
             player.stop();
@@ -3153,6 +3871,17 @@ public class MainActivity extends Activity {
             return;
         }
         randomAttempts = -1;
+        if (fullscreen && !splitMode && zapDirection != 0 && zapSkips < MAX_ZAP_SKIPS
+                && on("skipBrokenZap", true) && playlist != null && playlist.size() > 1) {
+            zapSkips++;
+            int dir = zapDirection;
+            player.stop();
+            status(I18n.t(current.radio ? "That station isn't working. Skipping to next…" : "That channel isn't working. Skipping to next…"));
+            ui.postDelayed(() -> { if (fullscreen && zapDirection == dir) zap(dir, true); }, 600);
+            return;
+        }
+        zapDirection = 0;
+        zapSkips = 0;
         player.stop();
         spinner.setVisibility(View.GONE);
         status(I18n.t(current.radio ? "This station isn't working right now.\nIt may be offline or blocked in your region."
@@ -3161,7 +3890,13 @@ public class MainActivity extends Activity {
     }
 
     private void zap(int delta) {
+        zap(delta, false);
+    }
+
+    private void zap(int delta, boolean continuing) {
         if (playlist == null || playlist.isEmpty()) return;
+        zapDirection = delta;
+        if (!continuing) zapSkips = 0;
         int n = playlist.size();
         int i = ((playIndex + delta) % n + n) % n;
         play(playlist, i, false);
@@ -3193,22 +3928,269 @@ public class MainActivity extends Activity {
         if (current == null) return;
         nowName.setText(current.name);
         String meta = current.meta();
+        if (nowPlayingTrack != null && !nowPlayingTrack.isEmpty()) {
+            meta = "♪  " + nowPlayingTrack + (meta.isEmpty() ? "" : "\n" + meta);
+        }
         if (current.sources.size() > 1) {
             meta += (meta.isEmpty() ? "" : "\n") + I18n.f("Stream %d of %d", sourceIndex + 1, current.sources.size());
         }
         nowMeta.setText(meta);
     }
 
+    // ------------------------------------------------------------------ radio stage & sleep timer
+
+    private static String formatTrackMetadata(MediaMetadata md) {
+        if (md == null) return null;
+        String title = md.title != null ? md.title.toString().trim() : "";
+        String artist = md.artist != null ? md.artist.toString().trim() : "";
+        if (title.isEmpty() && md.displayTitle != null) title = md.displayTitle.toString().trim();
+        if (title.isEmpty()) return null;
+        if (!artist.isEmpty() && !title.toLowerCase(Locale.ROOT).contains(artist.toLowerCase(Locale.ROOT))) {
+            return artist + " — " + title;
+        }
+        return title;
+    }
+
+    private void buildRadioStage() {
+        radioStage = new FrameLayout(this);
+        radioStage.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF101929, 0xFF0A0F18, 0xFF070A10}));
+        radioStage.setVisibility(View.GONE);
+
+        radioStageCard = vbox();
+        radioStageCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        radioStageCard.setPadding(dp(48), dp(24), dp(48), dp(24));
+
+        FrameLayout artBox = new FrameLayout(this);
+        artBox.setBackground(round(0xFF1A2436, 0x333B82F6, dp(1)));
+        radioStageLogo = new ImageView(this);
+        radioStageLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        radioStageLogo.setPadding(dp(16), dp(16), dp(16), dp(16));
+        artBox.addView(radioStageLogo, new FrameLayout.LayoutParams(MATCH, MATCH));
+        radioStageIcon = text(54, ACCENT, false);
+        radioStageIcon.setGravity(Gravity.CENTER);
+        radioStageIcon.setText("📻");
+        artBox.addView(radioStageIcon, new FrameLayout.LayoutParams(MATCH, MATCH));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(140), dp(140));
+        alp.bottomMargin = dp(22);
+        radioStageCard.addView(artBox, alp);
+
+        radioStageName = text(28, TEXT, true);
+        radioStageName.setGravity(Gravity.CENTER);
+        radioStageName.setMaxLines(2);
+        radioStageName.setEllipsize(TextUtils.TruncateAt.END);
+        radioStageCard.addView(radioStageName);
+
+        radioStageMeta = text(15, MUTED, false);
+        radioStageMeta.setGravity(Gravity.CENTER);
+        radioStageMeta.setPadding(0, dp(6), 0, dp(18));
+        radioStageCard.addView(radioStageMeta);
+
+        radioStageTrack = text(18, Color.WHITE, true);
+        radioStageTrack.setGravity(Gravity.CENTER);
+        radioStageTrack.setMaxLines(2);
+        radioStageTrack.setEllipsize(TextUtils.TruncateAt.END);
+        radioStageTrack.setPadding(dp(20), dp(10), dp(20), dp(10));
+        radioStageTrack.setBackground(round(0x283B82F6, 0x553B82F6, dp(1)));
+        radioStageTrack.setVisibility(View.GONE);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        tlp.bottomMargin = dp(16);
+        radioStageCard.addView(radioStageTrack, tlp);
+
+        radioStageClock = text(14, 0xFF7B8794, false);
+        radioStageClock.setGravity(Gravity.CENTER);
+        radioStageCard.addView(radioStageClock);
+
+        radioStage.addView(radioStageCard, new FrameLayout.LayoutParams(dp(720), WRAP, Gravity.CENTER));
+        playerBox.addView(radioStage, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private final Runnable radioStageTick = new Runnable() {
+        @Override
+        public void run() {
+            if (radioStage == null || radioStage.getVisibility() != View.VISIBLE) return;
+            updateRadioStageClock();
+            // Gentle pixel shift every minute to prevent OLED burn-in during long listening sessions.
+            int[][] offsets = {{0, 0}, {16, -8}, {22, 10}, {-14, 12}, {-22, -6}, {8, -12}};
+            int[] o = offsets[(++radioDriftStep) % offsets.length];
+            radioStageCard.animate().translationX(dp(o[0])).translationY(dp(o[1])).setDuration(1200).start();
+            ui.postDelayed(this, 60_000);
+        }
+    };
+
+    private void updateRadioStageClock() {
+        if (radioStageClock == null) return;
+        String clock = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, I18n.locale())
+                .format(new java.util.Date());
+        String sleep = sleepBadge();
+        radioStageClock.setText(sleep != null ? clock + "   ·   " + sleep : clock);
+    }
+
+    private void updateRadioStage() {
+        if (radioStage == null) return;
+        boolean show = fullscreen && !splitMode && current != null && current.radio && !failed;
+        radioStage.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) {
+            ui.removeCallbacks(radioStageTick);
+            radioStageCard.setTranslationX(0);
+            radioStageCard.setTranslationY(0);
+            return;
+        }
+        audioLogo.setVisibility(View.GONE);
+        radioStageName.setText(current.name + (favorites.contains(current.key()) ? "  ★" : ""));
+        radioStageMeta.setText(current.meta());
+        if (current.logo != null && !current.logo.isEmpty()) {
+            radioStageIcon.setVisibility(View.GONE);
+            radioStageLogo.setVisibility(View.VISIBLE);
+            images.load(current.logo, radioStageLogo, 400);
+        } else {
+            radioStageLogo.setVisibility(View.GONE);
+            radioStageIcon.setVisibility(View.VISIBLE);
+        }
+        if (nowPlayingTrack != null && !nowPlayingTrack.isEmpty()) {
+            radioStageTrack.setText("♪  " + nowPlayingTrack);
+            radioStageTrack.setVisibility(View.VISIBLE);
+        } else {
+            radioStageTrack.setVisibility(View.GONE);
+        }
+        updateRadioStageClock();
+        ui.removeCallbacks(radioStageTick);
+        ui.postDelayed(radioStageTick, 60_000);
+    }
+
+    private static final int[] SLEEP_PRESETS = {0, 15, 30, 45, 60, 90};
+
+    private int sleepMinutesLeft() {
+        if (sleepEndAt <= 0) return 0;
+        long rem = sleepEndAt - System.currentTimeMillis();
+        return rem <= 0 ? 0 : (int) Math.ceil(rem / 60_000.0);
+    }
+
+    private String sleepBadge() {
+        int left = sleepMinutesLeft();
+        return left > 0 ? "🌙 " + I18n.f("%d min", left) : null;
+    }
+
+    private String sleepTimerValueLabel() {
+        int left = sleepMinutesLeft();
+        return left > 0 ? "‹  " + I18n.f("%d min left", left) + "  ›" : "‹  " + I18n.t("Off") + "  ›";
+    }
+
+    private void setSleepTimer(int minutes) {
+        ui.removeCallbacks(sleepTick);
+        sleepWarned = false;
+        if (minutes <= 0) {
+            sleepEndAt = 0;
+            toast(I18n.t("Sleep timer off"));
+        } else {
+            sleepEndAt = System.currentTimeMillis() + minutes * 60_000L;
+            ui.postDelayed(sleepTick, 15_000);
+            toast(I18n.f("Sleep timer: %d min", minutes));
+        }
+        refreshSettingsRows();
+        updateRadioStageClock();
+    }
+
+    private void cycleSleepTimer() {
+        int left = sleepMinutesLeft();
+        int next = SLEEP_PRESETS[0];
+        for (int p : SLEEP_PRESETS) {
+            if (p > left) {
+                next = p;
+                break;
+            }
+        }
+        setSleepTimer(next);
+    }
+
+    private final Runnable sleepTick = new Runnable() {
+        @Override
+        public void run() {
+            if (sleepEndAt <= 0) return;
+            long rem = sleepEndAt - System.currentTimeMillis();
+            if (rem <= 0) {
+                sleepEndAt = 0;
+                sleepWarned = false;
+                ui.removeCallbacks(stallCheck);
+                if (splitMode) exitSplitScreen(false);
+                if (player != null) player.stop();
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                status(I18n.t("Sleep timer ended  ·  press ▶ to resume"));
+                refreshSettingsRows();
+                updateRadioStage();
+                return;
+            }
+            if (rem <= 60_000 && !sleepWarned) {
+                sleepWarned = true;
+                toast(I18n.t("Sleep timer: stopping in 1 minute"));
+            }
+            refreshSettingsRows();
+            updateRadioStageClock();
+            ui.postDelayed(this, Math.min(15_000, Math.max(1000, rem)));
+        }
+    };
+
     // ------------------------------------------------------------------ layout of the player
 
     private void layoutPlayer() {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) playerBox.getLayoutParams();
         int w, h, x, y;
-        if (fullscreen) {
+        if (fullscreen && splitMode && splitCount >= 2) {
+            int rw = Math.max(2, root.getWidth());
+            int rh = Math.max(2, root.getHeight());
+            int halfW = rw / 2;
+            int halfH = rh / 2;
+            int[][] rects;
+            if (splitCount == 2) {
+                rects = new int[][]{
+                        {0, 0, halfW, rh},
+                        {halfW, 0, rw - halfW, rh},
+                };
+            } else if (splitCount == 3) {
+                rects = new int[][]{
+                        {0, 0, halfW, halfH},
+                        {halfW, 0, rw - halfW, halfH},
+                        {halfW / 2, halfH, halfW, rh - halfH},
+                };
+            } else {
+                rects = new int[][]{
+                        {0, 0, halfW, halfH},
+                        {halfW, 0, rw - halfW, halfH},
+                        {0, halfH, halfW, rh - halfH},
+                        {halfW, halfH, rw - halfW, rh - halfH},
+                };
+            }
+            x = rects[0][0];
+            y = rects[0][1];
+            w = rects[0][2];
+            h = rects[0][3];
+            int pad = dp(3);
+            for (int i = 0; i < extraPanes.length; i++) {
+                ExtraPane p = extraPanes[i];
+                if (p == null) continue;
+                int slot = i + 1;
+                if (slot < splitCount) {
+                    p.box.setVisibility(View.VISIBLE);
+                    FrameLayout.LayoutParams plp = (FrameLayout.LayoutParams) p.box.getLayoutParams();
+                    plp.leftMargin = rects[slot][0];
+                    plp.topMargin = rects[slot][1];
+                    plp.width = rects[slot][2];
+                    plp.height = rects[slot][3];
+                    plp.gravity = Gravity.TOP | Gravity.START;
+                    p.box.setLayoutParams(plp);
+                    p.box.setBackground(splitActive == slot ? round(Color.BLACK, ACCENT, pad) : round(Color.BLACK, 0xFF243042, dp(1)));
+                    p.box.setPadding(pad, pad, pad, pad);
+                    p.box.post(p::fitVideo);
+                } else {
+                    p.box.setVisibility(View.GONE);
+                }
+            }
+        } else if (fullscreen) {
             w = MATCH;
             h = MATCH;
             x = 0;
             y = 0;
+            for (ExtraPane p : extraPanes) if (p != null) p.box.setVisibility(View.GONE);
         } else {
             int[] a = new int[2], b = new int[2];
             previewSlot.getLocationInWindow(a);
@@ -3217,6 +4199,7 @@ public class MainActivity extends Activity {
             h = Math.max(1, previewSlot.getHeight());
             x = a[0] - b[0];
             y = a[1] - b[1];
+            for (ExtraPane p : extraPanes) if (p != null) p.box.setVisibility(View.GONE);
         }
         if (lp.width != w || lp.height != h || lp.leftMargin != x || lp.topMargin != y) {
             lp.width = w;
@@ -3225,11 +4208,21 @@ public class MainActivity extends Activity {
             lp.topMargin = y;
             lp.gravity = Gravity.TOP | Gravity.START;
             playerBox.setLayoutParams(lp);
+            playerBox.post(this::fitVideo);
+        }
+        if (fullscreen && splitMode) {
+            int pad = dp(3);
+            playerBox.setBackground(splitActive == 0 ? round(Color.BLACK, ACCENT, pad) : round(Color.BLACK, 0xFF243042, dp(1)));
+            playerBox.setPadding(pad, pad, pad, pad);
+        } else {
+            playerBox.setBackgroundColor(Color.BLACK);
+            playerBox.setPadding(0, 0, 0, 0);
         }
     }
 
     private void fitVideo() {
-        int cw = playerBox.getWidth(), ch = playerBox.getHeight();
+        int cw = playerBox.getWidth() - playerBox.getPaddingLeft() - playerBox.getPaddingRight();
+        int ch = playerBox.getHeight() - playerBox.getPaddingTop() - playerBox.getPaddingBottom();
         int w = MATCH, h = MATCH;
         if (videoW > 0 && videoH > 0 && cw > 0 && ch > 0) {
             float aspect = videoW * videoPar / videoH;
@@ -3264,6 +4257,7 @@ public class MainActivity extends Activity {
         captionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         browse.setVisibility(View.INVISIBLE);
         layoutPlayer();
+        updateRadioStage();
         playerBox.setFocusable(true);
         playerBox.requestFocus();
         if (failed) status(statusText.getText() + "\n\n" + I18n.t("Press ↑ or ↓ for another one."));
@@ -3271,11 +4265,16 @@ public class MainActivity extends Activity {
     }
 
     private void exitFullscreen() {
+        if (splitMode) exitSplitScreen(true);
+        hideQuickMenu();
         fullscreen = false;
+        zapDirection = 0;
+        zapSkips = 0;
         applyVolume();
         captionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         ui.removeCallbacks(hideInfo);
         setInfoVisible(false);
+        updateRadioStage();
         browse.setVisibility(View.VISIBLE);
         layoutPlayer();
         if (playlist == shown && playIndex >= 0 && playIndex < shown.size()) {
@@ -3297,13 +4296,1154 @@ public class MainActivity extends Activity {
     private void showInfo() {
         if (current == null) return;
         String number = playlist != null && playlist.size() > 1 ? (playIndex + 1) + "    " : "";
-        infoName.setText(number + current.name + (favorites.contains(current.key()) ? "   ★" : ""));
-        infoMeta.setText(current.meta());
+        String sleep = sleepBadge();
+        infoName.setText(number + current.name + (favorites.contains(current.key()) ? "   ★" : "")
+                + (sleep != null ? "    " + sleep : ""));
+        String meta = current.meta();
+        if (nowPlayingTrack != null && !nowPlayingTrack.isEmpty()) {
+            meta = "♪  " + nowPlayingTrack + (meta.isEmpty() ? "" : "   ·   " + meta);
+        }
+        if (current.sources.size() > 1) {
+            meta += (meta.isEmpty() ? "" : "   ·   ") + I18n.f("Stream %d of %d", sourceIndex + 1, current.sources.size());
+        }
+        infoMeta.setText(meta);
         infoHint.setText(bigArrows(I18n.t(current.radio ? "↑ ↓  change station" : "↑ ↓  change channel")
-                + "      " + I18n.t("Hold OK  favorite") + "      " + I18n.t("←  menu") + "      " + I18n.t("BACK  guide")));
+                + "      " + I18n.t("Hold OK  options")
+                + "      " + I18n.t("←  menu")
+                + "      " + I18n.t("BACK  guide")));
         setInfoVisible(true);
         ui.removeCallbacks(hideInfo);
         ui.postDelayed(hideInfo, settingInt("infoSecs", 5) * 1000L);
+    }
+
+    // ------------------------------------------------------------------ full-screen quick menu
+
+    private void buildQuickMenu() {
+        quickMenuOverlay = new FrameLayout(this);
+        quickMenuOverlay.setBackgroundColor(0x55000000);
+        quickMenuOverlay.setVisibility(View.GONE);
+
+        LinearLayout panel = vbox();
+        panel.setBackground(round(0xF0111824, 0x443B82F6, dp(1)));
+        panel.setPadding(dp(20), dp(22), dp(20), dp(20));
+
+        TextView title = text(20, TEXT, true);
+        title.setText(I18n.t("Options"));
+        panel.addView(title);
+        TextView sub = text(12, MUTED, false);
+        sub.setText(bigArrows(I18n.t("OK  choose  ·  ← or BACK  close")));
+        sub.setPadding(0, dp(3), 0, dp(14));
+        panel.addView(sub);
+
+        quickMenuRows = vbox();
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(quickMenuRows);
+        panel.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1));
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(370), MATCH, Gravity.END);
+        lp.setMargins(dp(24), dp(24), dp(24), dp(24));
+        quickMenuOverlay.addView(panel, lp);
+        root.addView(quickMenuOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private boolean quickMenuShowing() {
+        return quickMenuOverlay != null && quickMenuOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    private View quickRow(String title, String value, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(11), dp(14), dp(11));
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, round(0x453B82F6, ACCENT, dp(3)));
+        bg.addState(new int[]{}, round(PANEL, 0, 0));
+        row.setBackground(bg);
+        row.setFocusable(true);
+        LinearLayout texts = vbox();
+        TextView t = text(15, TEXT, true);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setText(title);
+        texts.addView(t);
+        if (value != null && !value.isEmpty()) {
+            TextView v = text(12, ACCENT, true);
+            v.setSingleLine(true);
+            v.setEllipsize(TextUtils.TruncateAt.END);
+            v.setText(value);
+            texts.addView(v);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0, WRAP, 1));
+        row.setOnClickListener(v -> onClick.run());
+        row.setOnKeyListener((v, code, ev) -> {
+            if (isOk(code) && ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) {
+                onClick.run();
+                return true;
+            }
+            return false;
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.bottomMargin = dp(6);
+        quickMenuRows.addView(row, lp);
+        return row;
+    }
+
+    private static final class AudioOption {
+        final Tracks.Group group;
+        final int trackIndex;
+        final String label;
+        final boolean selected;
+
+        AudioOption(Tracks.Group group, int trackIndex, String label, boolean selected) {
+            this.group = group;
+            this.trackIndex = trackIndex;
+            this.label = label;
+            this.selected = selected;
+        }
+    }
+
+    private List<AudioOption> audioOptions() {
+        List<AudioOption> out = new ArrayList<>();
+        if (player == null) return out;
+        int n = 0;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                n++;
+                Format f = g.getTrackFormat(i);
+                String name = null;
+                if (f.language != null && !f.language.isEmpty() && !f.language.equals("und")) {
+                    Locale loc = Locale.forLanguageTag(f.language);
+                    name = loc.getDisplayLanguage(I18n.locale());
+                    if (name != null && !name.isEmpty()) {
+                        name = name.substring(0, 1).toUpperCase(I18n.locale()) + name.substring(1);
+                    }
+                }
+                if (name == null || name.isEmpty()) {
+                    name = f.label != null && !f.label.isEmpty() ? f.label : I18n.f("Track %d", n);
+                }
+                if (f.channelCount > 2) name += " (" + f.channelCount + "ch)";
+                out.add(new AudioOption(g, i, name, g.isTrackSelected(i)));
+            }
+        }
+        return out;
+    }
+
+    private void cycleAudioTrack() {
+        List<AudioOption> opts = audioOptions();
+        if (opts.size() < 2) return;
+        int cur = 0;
+        for (int i = 0; i < opts.size(); i++) if (opts.get(i).selected) { cur = i; break; }
+        AudioOption next = opts.get((cur + 1) % opts.size());
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setOverrideForType(new TrackSelectionOverride(next.group.getMediaTrackGroup(), next.trackIndex))
+                .build());
+        toast(I18n.t("Audio track") + ": " + next.label);
+        populateQuickMenu(2);
+    }
+
+    private void cycleStreamSource() {
+        if (current == null || current.sources.size() < 2) return;
+        sourceIndex = (sourceIndex + 1) % current.sources.size();
+        failed = false;
+        status(null);
+        startSource();
+        updateNowPlaying();
+        toast(streamSourceLabel());
+        populateQuickMenu(1);
+    }
+
+    private String streamSourceLabel() {
+        if (current == null || current.sources.isEmpty()) return "";
+        Channel.Source s = current.sources.get(Math.min(sourceIndex, current.sources.size() - 1));
+        String base = I18n.f("Stream %d of %d", sourceIndex + 1, current.sources.size());
+        if (s.quality != null && !s.quality.isEmpty()) base += "  ·  " + s.quality;
+        else if (s.label != null && !s.label.isEmpty()) base += "  ·  " + s.label;
+        return base;
+    }
+
+    private void cycleCaptionsQuick() {
+        String[] vals = {"system", "on", "off"};
+        String cur = setting("captions", "system");
+        int i = Math.max(0, Arrays.asList(vals).indexOf(cur));
+        String next = vals[(i + 1) % vals.length];
+        prefs.edit().putString("set_captions", next).apply();
+        applyCaptions();
+        refreshSettingsRows();
+        populateQuickMenu(-1);
+    }
+
+    private String captionsSettingLabel() {
+        String v = setting("captions", "system");
+        if (v.equals("on")) return I18n.t("On");
+        if (v.equals("off")) return I18n.t("Off");
+        return I18n.t("Same as the TV");
+    }
+
+    private void showQuickMenu() {
+        if (!fullscreen || current == null) return;
+        ui.removeCallbacks(hideInfo);
+        setInfoVisible(false);
+        quickMenuOverlay.setVisibility(View.VISIBLE);
+        populateQuickMenu(0);
+    }
+
+    private void populateQuickMenu(int focusIndex) {
+        View prevFocus = getCurrentFocus();
+        int keepIdx = focusIndex;
+        if (keepIdx < 0 && prevFocus != null) {
+            keepIdx = quickMenuRows.indexOfChild(prevFocus);
+        }
+        quickMenuRows.removeAllViews();
+
+        if (splitMode) {
+            quickRow("📺  " + I18n.t("Change stream"),
+                    I18n.t("Search, favorites, recent or countries"), () -> {
+                        hideQuickMenu();
+                        showSplitPicker();
+                    });
+            quickRow("🎲  " + I18n.t("Random channel"),
+                    I18n.t("Pick a random channel for this pane"), () -> {
+                        hideQuickMenu();
+                        randomizeActiveMultiViewPane();
+                    });
+            if (splitCount < MAX_SPLIT) {
+                quickRow("➕  " + I18n.t("Add stream"),
+                        I18n.f("%d of %d streams", splitCount, MAX_SPLIT), () -> {
+                            hideQuickMenu();
+                            addMultiViewStream();
+                        });
+            }
+            quickRow("➖  " + I18n.t("Remove this stream"), null, () -> {
+                hideQuickMenu();
+                removeActiveMultiViewStream();
+            });
+            Channel activeCh = splitActive == 0 ? current
+                    : (extraPanes[splitActive - 1] != null ? extraPanes[splitActive - 1].channel : null);
+            if (activeCh != null) {
+                boolean fav = favorites.contains(activeCh.key());
+                quickRow(fav ? "★  " + I18n.t("Remove favorite") : "★  " + I18n.t("Add to favorites"), null, () -> {
+                    toggleFavorite(activeCh);
+                    populateQuickMenu(-1);
+                });
+            }
+            quickRow("✕  " + I18n.t("Exit multi-view"), null, () -> {
+                hideQuickMenu();
+                exitSplitScreen(true);
+            });
+            int n = quickMenuRows.getChildCount();
+            if (n > 0) quickMenuRows.getChildAt(Math.max(0, Math.min(keepIdx < 0 ? 0 : keepIdx, n - 1))).requestFocus();
+            return;
+        }
+
+        if (prevChannel != null) {
+            String prevLabel = (prevChannel.country != null && prevChannel.country.length() == 2
+                    ? Util.flag(prevChannel.country) + " " : "") + prevChannel.name;
+            quickRow("↩  " + I18n.t("Previous channel"), prevLabel, () -> {
+                hideQuickMenu();
+                switchToPreviousChannel();
+            });
+        }
+        if (current != null && current.sources.size() > 1) {
+            quickRow("📡  " + I18n.t("Stream source"), streamSourceLabel(), this::cycleStreamSource);
+        }
+        List<AudioOption> audios = audioOptions();
+        if (audios.size() > 1) {
+            String activeAudio = audios.get(0).label;
+            for (AudioOption a : audios) if (a.selected) { activeAudio = a.label; break; }
+            quickRow("🔊  " + I18n.t("Audio track"), activeAudio, this::cycleAudioTrack);
+        }
+        if (current != null && !current.radio) {
+            quickRow("💬  " + I18n.t("Closed captions"), captionsSettingLabel(), this::cycleCaptionsQuick);
+            quickRow("➕  " + I18n.t("Add stream"), I18n.t("Watch up to 4 channels at once"), () -> {
+                hideQuickMenu();
+                enterMultiView(2);
+            });
+        }
+        int left = sleepMinutesLeft();
+        quickRow("🌙  " + I18n.t("Sleep timer"),
+                left > 0 ? I18n.f("%d min left", left) : I18n.t("Off"), () -> {
+                    cycleSleepTimer();
+                    populateQuickMenu(-1);
+                });
+        if (current != null) {
+            boolean fav = favorites.contains(current.key());
+            quickRow(fav ? "★  " + I18n.t("Remove favorite") : "★  " + I18n.t("Add to favorites"), null, () -> {
+                toggleFavorite(current);
+                populateQuickMenu(-1);
+            });
+        }
+
+        int n = quickMenuRows.getChildCount();
+        if (n > 0) {
+            int idx = Math.max(0, Math.min(keepIdx < 0 ? 0 : keepIdx, n - 1));
+            quickMenuRows.getChildAt(idx).requestFocus();
+        }
+    }
+
+    private void hideQuickMenu() {
+        if (!quickMenuShowing()) return;
+        quickMenuOverlay.setVisibility(View.GONE);
+        if (fullscreen) playerBox.requestFocus();
+    }
+
+    // ------------------------------------------------------------------ multi-view (2 to 4 streams)
+
+    private final Runnable hideSplitBar = this::hideSplitHud;
+
+    private final class ExtraPane {
+        final FrameLayout box;
+        final SurfaceView surface;
+        final View cover;
+        final ProgressBar spinner;
+        final TextView status;
+        final TextView badge;
+        ExoPlayer player;
+        Channel channel;
+        List<Channel> playlist = new ArrayList<>();
+        int playIndex = -1, sourceIndex, autoSkips;
+        int videoW, videoH;
+        float videoPar = 1f;
+        boolean failed;
+        final Runnable stallCheck = this::failover;
+
+        ExtraPane() {
+            box = new FrameLayout(MainActivity.this);
+            box.setBackgroundColor(Color.BLACK);
+            box.setVisibility(View.GONE);
+            surface = new SurfaceView(MainActivity.this);
+            box.addView(surface, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
+            cover = new View(MainActivity.this);
+            cover.setBackgroundColor(Color.BLACK);
+            box.addView(cover, new FrameLayout.LayoutParams(MATCH, MATCH));
+            spinner = new ProgressBar(MainActivity.this);
+            spinner.setIndeterminate(true);
+            spinner.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
+            spinner.setVisibility(View.GONE);
+            box.addView(spinner, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+            status = text(13, TEXT, false);
+            status.setGravity(Gravity.CENTER);
+            status.setPadding(dp(12), dp(6), dp(12), dp(6));
+            status.setBackground(round(0xCC000000, 0, 0));
+            status.setVisibility(View.GONE);
+            box.addView(status, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
+            badge = makePaneBadge();
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.START);
+            blp.setMargins(dp(10), dp(10), dp(10), dp(10));
+            box.addView(badge, blp);
+            root.addView(box, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
+        }
+
+        void ensurePlayer() {
+            if (player != null) return;
+            player = new ExoPlayer.Builder(MainActivity.this).build();
+            player.setVideoSurfaceView(surface);
+            applyMultiViewCap(player);
+            player.addListener(new Player.Listener() {
+                @Override
+                public void onPlaybackStateChanged(int state) {
+                    if (state == Player.STATE_BUFFERING) {
+                        spinner.setVisibility(View.VISIBLE);
+                        ui.removeCallbacks(stallCheck);
+                        ui.postDelayed(stallCheck, settingInt("stallSecs", 25) * 1000L);
+                    } else if (state == Player.STATE_READY) {
+                        spinner.setVisibility(View.GONE);
+                        ui.removeCallbacks(stallCheck);
+                        failed = false;
+                        autoSkips = 0;
+                        if (channel != null) stats.worked(channel);
+                        status.setVisibility(View.GONE);
+                    } else if (state == Player.STATE_ENDED) {
+                        ui.removeCallbacks(stallCheck);
+                        if (channel != null) failover();
+                    } else {
+                        spinner.setVisibility(View.GONE);
+                    }
+                }
+
+                @Override
+                public void onPlayerError(PlaybackException error) {
+                    failover();
+                }
+
+                @Override
+                public void onVideoSizeChanged(VideoSize size) {
+                    videoW = size.width;
+                    videoH = size.height;
+                    videoPar = size.pixelWidthHeightRatio > 0 ? size.pixelWidthHeightRatio : 1f;
+                    fitVideo();
+                }
+
+                @Override
+                public void onRenderedFirstFrame() {
+                    cover.setVisibility(View.GONE);
+                }
+            });
+        }
+
+        void fitVideo() {
+            int cw = box.getWidth() - box.getPaddingLeft() - box.getPaddingRight();
+            int ch = box.getHeight() - box.getPaddingTop() - box.getPaddingBottom();
+            int w = MATCH, h = MATCH;
+            if (videoW > 0 && videoH > 0 && cw > 0 && ch > 0) {
+                float aspect = videoW * videoPar / videoH;
+                if ((float) cw / ch > aspect) {
+                    h = ch;
+                    w = Math.round(ch * aspect);
+                } else {
+                    w = cw;
+                    h = Math.round(cw / aspect);
+                }
+            }
+            FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) surface.getLayoutParams();
+            if (sp.width != w || sp.height != h) {
+                sp.width = w;
+                sp.height = h;
+                sp.gravity = Gravity.CENTER;
+                surface.setLayoutParams(sp);
+            }
+        }
+
+        void playChannel(List<Channel> list, int idx) {
+            playChannel(list, idx, false);
+        }
+
+        void playChannel(List<Channel> list, int idx, boolean keepSkips) {
+            if (list == null || idx < 0 || idx >= list.size()) return;
+            playlist = list;
+            playIndex = idx;
+            channel = list.get(idx);
+            sourceIndex = 0;
+            failed = false;
+            if (!keepSkips) autoSkips = 0;
+            ensurePlayer();
+            startSource();
+        }
+
+        void startSource() {
+            if (channel == null || channel.sources.isEmpty() || player == null) return;
+            Channel.Source s = channel.sources.get(Math.min(sourceIndex, channel.sources.size() - 1));
+            DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                    .setUserAgent(s.userAgent != null ? s.userAgent : PLAYER_UA)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(12000)
+                    .setReadTimeoutMs(20000);
+            if (s.referrer != null) {
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Referer", s.referrer);
+                http.setDefaultRequestProperties(headers);
+            }
+            MediaItem.Builder item = new MediaItem.Builder().setUri(s.url);
+            String u = s.url.toLowerCase(Locale.US);
+            if (u.contains(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
+            else if (u.contains(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
+            MediaSource source = new DefaultMediaSourceFactory(http).createMediaSource(item.build());
+            videoW = videoH = 0;
+            fitVideo();
+            cover.setVisibility(View.VISIBLE);
+            status.setVisibility(View.GONE);
+            spinner.setVisibility(View.VISIBLE);
+            player.setMediaSource(source);
+            player.prepare();
+            player.setPlayWhenReady(true);
+            ui.removeCallbacks(stallCheck);
+            ui.postDelayed(stallCheck, settingInt("stallSecs", 25) * 1000L);
+        }
+
+        void failover() {
+            ui.removeCallbacks(stallCheck);
+            if (channel == null || failed || !splitMode) return;
+            if (sourceIndex + 1 < channel.sources.size()) {
+                sourceIndex++;
+                startSource();
+                return;
+            }
+            failed = true;
+            stats.failed(channel);
+            if (on("skipBrokenZap", true) && autoSkips < 8 && playlist != null && playlist.size() > 1) {
+                autoSkips++;
+                if (player != null) player.stop();
+                status.setText(I18n.t("That channel isn't working. Skipping to next…"));
+                status.setVisibility(View.VISIBLE);
+                ui.postDelayed(() -> {
+                    if (!splitMode || channel == null) return;
+                    java.util.Set<String> used = activeMultiViewKeys();
+                    int n = playlist.size();
+                    for (int step = 1; step < n; step++) {
+                        int nextIdx = (playIndex + step) % n;
+                        Channel cand = playlist.get(nextIdx);
+                        if (cand.radio || used.contains(cand.key()) || stats.recentlyFailed(cand.key())) continue;
+                        playChannel(playlist, nextIdx, true);
+                        if (splitBar.getVisibility() == View.VISIBLE) showSplitBar();
+                        return;
+                    }
+                    spinner.setVisibility(View.GONE);
+                    status.setText(I18n.t("This channel isn't working right now.\nIt may be offline or blocked in your region."));
+                }, 500);
+                return;
+            }
+            if (player != null) player.stop();
+            spinner.setVisibility(View.GONE);
+            status.setText(I18n.t("This channel isn't working right now.\nIt may be offline or blocked in your region."));
+            status.setVisibility(View.VISIBLE);
+        }
+
+        void release() {
+            ui.removeCallbacks(stallCheck);
+            if (player != null) {
+                player.release();
+                player = null;
+            }
+            channel = null;
+            badge.setVisibility(View.GONE);
+            box.setVisibility(View.GONE);
+        }
+    }
+
+    private TextView makePaneBadge() {
+        TextView b = text(14, Color.WHITE, true);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setMaxWidth(dp(340));
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        b.setBackground(round(0xCC0D1117, 0x44FFFFFF, dp(1)));
+        b.setVisibility(View.GONE);
+        return b;
+    }
+
+    private void buildSplitScreen() {
+        splitMainBadge = makePaneBadge();
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.START);
+        mlp.setMargins(dp(10), dp(10), dp(10), dp(10));
+        playerBox.addView(splitMainBadge, mlp);
+
+        for (int i = 0; i < extraPanes.length; i++) {
+            extraPanes[i] = new ExtraPane();
+        }
+
+        splitBar = vbox();
+        splitBar.setPadding(dp(24), dp(16), dp(24), dp(16));
+        splitBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xE6000000, 0x00000000}));
+        splitHint = text(13, 0xFFD0D7DE, false);
+        splitHint.setGravity(Gravity.CENTER);
+        splitBar.addView(splitHint);
+        splitBar.setVisibility(View.GONE);
+        root.addView(splitBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+        buildSplitPicker();
+    }
+
+    /** Caps adaptive streams to 540p when 3–4 streams decode simultaneously so TV hardware stays smooth. */
+    private void applyMultiViewCap(ExoPlayer p) {
+        if (p == null) return;
+        TrackSelectionParameters.Builder b = p.getTrackSelectionParameters().buildUpon();
+        if (splitMode && splitCount >= 3) b.setMaxVideoSize(960, 540);
+        else b.clearVideoSizeConstraints();
+        p.setTrackSelectionParameters(b.build());
+    }
+
+    private void applyMultiViewCaps() {
+        applyMultiViewCap(player);
+        for (ExtraPane p : extraPanes) if (p != null) applyMultiViewCap(p.player);
+    }
+
+    private java.util.Set<String> activeMultiViewKeys() {
+        java.util.Set<String> used = new java.util.HashSet<>();
+        if (current != null) used.add(current.key());
+        for (int i = 0; i < splitCount - 1; i++) {
+            if (extraPanes[i] != null && extraPanes[i].channel != null) used.add(extraPanes[i].channel.key());
+        }
+        return used;
+    }
+
+    /** Picks a distinct TV channel (preferring playlist, then previous channel, then all TV channels). */
+    private boolean pickNextMultiViewChannel(ExtraPane pane, java.util.Set<String> used, int slotOffset) {
+        if (slotOffset == 1 && prevChannel != null && !prevChannel.radio && used.add(prevChannel.key())) {
+            if (prevPlaylist != null && prevPlayIndex >= 0 && prevPlayIndex < prevPlaylist.size()
+                    && prevPlaylist.get(prevPlayIndex).key().equals(prevChannel.key())) {
+                pane.playChannel(prevPlaylist, prevPlayIndex);
+            } else {
+                pane.playChannel(Collections.singletonList(prevChannel), 0);
+            }
+            return true;
+        }
+        List<Channel> src = playlist != null && playlist.size() > 1 ? playlist : (tv.data() != null ? tv.data().all : null);
+        if (src == null || src.isEmpty()) return false;
+        int start = src == playlist && playIndex >= 0 ? (playIndex + slotOffset) % src.size() : random.nextInt(src.size());
+        boolean hideGeo = on("hideGeo", false);
+        for (int pass = 0; pass < 2; pass++) {
+            for (int step = 0; step < src.size(); step++) {
+                int idx = (start + step) % src.size();
+                Channel c = src.get(idx);
+                if (c.radio || used.contains(c.key())) continue;
+                if (pass == 0 && (stats.recentlyFailed(c.key()) || (hideGeo && c.allGeoBlocked()))) continue;
+                used.add(c.key());
+                pane.playChannel(src, idx);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void enterMultiView(int count) {
+        if (!fullscreen || current == null || current.radio) return;
+        int target = Math.max(2, Math.min(count, MAX_SPLIT));
+        splitMode = true;
+        splitCount = 1;
+        splitActive = 0;
+        setInfoVisible(false);
+        ui.removeCallbacks(hideInfo);
+        updateRadioStage();
+
+        java.util.Set<String> used = activeMultiViewKeys();
+        for (int i = 0; i < target - 1; i++) {
+            if (pickNextMultiViewChannel(extraPanes[i], used, i + 1)) {
+                splitCount++;
+            } else {
+                break;
+            }
+        }
+        if (splitCount < 2) {
+            splitMode = false;
+            toast(I18n.t("Open another channel first to use split screen"));
+            return;
+        }
+        applyMultiViewCaps();
+        layoutPlayer();
+        applyVolume();
+        showSplitBar();
+    }
+
+    private void addMultiViewStream() {
+        if (!splitMode || splitCount >= MAX_SPLIT) return;
+        java.util.Set<String> used = activeMultiViewKeys();
+        ExtraPane pane = extraPanes[splitCount - 1];
+        if (!pickNextMultiViewChannel(pane, used, splitCount)) {
+            toast(I18n.t("No more channels available"));
+            return;
+        }
+        splitCount++;
+        applyMultiViewCaps();
+        layoutPlayer();
+        applyVolume();
+        showSplitBar();
+    }
+
+    private void removeActiveMultiViewStream() {
+        if (!splitMode) return;
+        if (splitCount <= 2) {
+            // Removing the active stream in 2-stream mode keeps the OTHER stream in full screen.
+            splitActive = splitActive == 0 ? 1 : 0;
+            exitSplitScreen(true);
+            return;
+        }
+        if (splitActive == 0) {
+            // Move pane 1 onto main player, then shift remaining extra panes down.
+            ExtraPane first = extraPanes[0];
+            Channel ch = first.channel;
+            List<Channel> pl = first.playlist;
+            int idx = first.playIndex;
+            shiftExtraPanesDown(0);
+            splitCount--;
+            if (ch != null) {
+                if (pl != null && idx >= 0 && idx < pl.size()) play(pl, idx, false);
+                else play(Collections.singletonList(ch), 0, false);
+            }
+        } else {
+            shiftExtraPanesDown(splitActive - 1);
+            splitCount--;
+            if (splitActive >= splitCount) splitActive = splitCount - 1;
+        }
+        applyMultiViewCaps();
+        layoutPlayer();
+        applyVolume();
+        showSplitBar();
+    }
+
+    private void shiftExtraPanesDown(int removeIdx) {
+        ExtraPane removed = extraPanes[removeIdx];
+        removed.release();
+        for (int i = removeIdx; i < splitCount - 2; i++) {
+            extraPanes[i] = extraPanes[i + 1];
+        }
+        extraPanes[splitCount - 2] = removed;
+    }
+
+    private void setMultiViewCount(int target) {
+        if (!splitMode) {
+            enterMultiView(target);
+            return;
+        }
+        int clamped = Math.max(2, Math.min(target, MAX_SPLIT));
+        while (splitCount < clamped) {
+            int before = splitCount;
+            addMultiViewStream();
+            if (splitCount == before) break;
+        }
+        while (splitCount > clamped) {
+            extraPanes[splitCount - 2].release();
+            splitCount--;
+        }
+        if (splitActive >= splitCount) splitActive = splitCount - 1;
+        applyMultiViewCaps();
+        layoutPlayer();
+        applyVolume();
+        showSplitBar();
+    }
+
+    /** Navigates between Multi-View panes spatially using ◀ ▲ ▼ ▶ (dir: 0=up, 1=right, 2=down, 3=left). */
+    private void moveSplitFocus(int dir) {
+        if (!splitMode || splitCount < 2) return;
+        int cur = splitActive;
+        int next = cur;
+        if (splitCount == 2) {
+            if (dir == 1) next = 1;
+            else if (dir == 3) next = 0;
+        } else if (splitCount == 3) {
+            // Layout: 0 (top-left), 1 (top-right), 2 (bottom-center)
+            if (cur == 0) {
+                if (dir == 1) next = 1;
+                else if (dir == 2) { splitLastTop = 0; next = 2; }
+            } else if (cur == 1) {
+                if (dir == 3) next = 0;
+                else if (dir == 2) { splitLastTop = 1; next = 2; }
+            } else {
+                if (dir == 0) next = splitLastTop;
+                else if (dir == 3) next = 0;
+                else if (dir == 1) next = 1;
+            }
+        } else {
+            // 2x2 grid: 0 (top-left), 1 (top-right), 2 (bottom-left), 3 (bottom-right)
+            int row = cur / 2, col = cur % 2;
+            if (dir == 0 && row == 1) row = 0;
+            else if (dir == 2 && row == 0) row = 1;
+            else if (dir == 3 && col == 1) col = 0;
+            else if (dir == 1 && col == 0) col = 1;
+            next = row * 2 + col;
+        }
+        if (next != cur) {
+            setSplitActive(next);
+        } else {
+            showSplitBar(); // keep HUD responsive even at grid edges
+        }
+    }
+
+    private void setSplitActive(int slot) {
+        if (!splitMode || splitCount < 2) return;
+        splitActive = ((slot % splitCount) + splitCount) % splitCount;
+        layoutPlayer();
+        applyVolume();
+        showSplitBar();
+    }
+
+    private void zapSplit(int delta) {
+        if (splitActive == 0) {
+            zap(delta);
+            showSplitBar();
+        } else {
+            ExtraPane p = extraPanes[splitActive - 1];
+            if (p != null && p.playlist != null && !p.playlist.isEmpty()) {
+                int n = p.playlist.size();
+                int nextIdx = ((p.playIndex + delta) % n + n) % n;
+                p.playChannel(p.playlist, nextIdx);
+                showSplitBar();
+            }
+        }
+    }
+
+    private void exitSplitScreen(boolean keepActiveOnMain) {
+        if (!splitMode) return;
+        hideSplitPicker();
+        Channel keepCh = null;
+        List<Channel> keepList = null;
+        int keepIdx = -1;
+        if (keepActiveOnMain && splitActive > 0) {
+            ExtraPane active = extraPanes[splitActive - 1];
+            if (active != null && active.channel != null) {
+                keepCh = active.channel;
+                keepList = active.playlist;
+                keepIdx = active.playIndex;
+            }
+        }
+        splitMode = false;
+        splitCount = 1;
+        splitActive = 0;
+        ui.removeCallbacks(hideSplitBar);
+        hideSplitHud();
+        for (ExtraPane p : extraPanes) if (p != null) p.release();
+        applyMultiViewCaps();
+        layoutPlayer();
+        applyVolume();
+        if (keepCh != null) {
+            if (keepList != null && keepIdx >= 0 && keepIdx < keepList.size()) {
+                play(keepList, keepIdx, false);
+            } else {
+                play(Collections.singletonList(keepCh), 0, false);
+            }
+        } else if (fullscreen) {
+            showInfo();
+        }
+    }
+
+    private void stylePaneBadge(TextView badge, Channel c, boolean active) {
+        if (badge == null) return;
+        if (!splitMode || c == null) {
+            badge.setVisibility(View.GONE);
+            return;
+        }
+        badge.setText((active ? "🔊  " : "🔇  ") + c.name);
+        badge.setTextColor(active ? Color.WHITE : MUTED);
+        badge.setBackground(active ? round(0xD91E3A5F, ACCENT, dp(1)) : round(0xCC0D1117, 0x33FFFFFF, dp(1)));
+        badge.setVisibility(View.VISIBLE);
+    }
+
+    private void showSplitBar() {
+        if (!splitMode || splitBar == null) return;
+        stylePaneBadge(splitMainBadge, current, splitActive == 0);
+        for (int i = 0; i < extraPanes.length; i++) {
+            ExtraPane p = extraPanes[i];
+            if (p != null) stylePaneBadge(p.badge, i + 1 < splitCount ? p.channel : null, splitActive == i + 1);
+        }
+        splitHint.setText(bigArrows(I18n.t("◀ ▲ ▼ ▶  pick stream")
+                + "      " + I18n.t("OK  change stream")
+                + "      " + I18n.t("Hold OK  options")
+                + "      " + I18n.t("BACK  exit multi-view")));
+        splitBar.setVisibility(View.VISIBLE);
+        ui.removeCallbacks(hideSplitBar);
+        ui.postDelayed(hideSplitBar, settingInt("infoSecs", 5) * 1000L);
+    }
+
+    private void hideSplitHud() {
+        if (splitBar != null) splitBar.setVisibility(View.GONE);
+        if (splitMainBadge != null) splitMainBadge.setVisibility(View.GONE);
+        for (ExtraPane p : extraPanes) if (p != null) p.badge.setVisibility(View.GONE);
+    }
+
+    private void toggleSplitBar() {
+        if (splitBar.getVisibility() == View.VISIBLE) {
+            ui.removeCallbacks(hideSplitBar);
+            hideSplitHud();
+        } else {
+            showSplitBar();
+        }
+    }
+
+    /** Assigns a chosen TV channel to the active Multi-View pane (main player or extra pane). */
+    private void assignChannelToActivePane(List<Channel> list, int idx) {
+        if (!splitMode || list == null || idx < 0 || idx >= list.size()) return;
+        if (splitActive == 0) {
+            play(list, idx, false);
+        } else {
+            ExtraPane p = extraPanes[splitActive - 1];
+            if (p != null) p.playChannel(list, idx);
+        }
+        applyVolume();
+        showSplitBar();
+    }
+
+    /** Picks a random TV channel (respecting Random settings) for the active Multi-View pane. */
+    private void randomizeActiveMultiViewPane() {
+        TvRepository.Data d = tv.data();
+        if (d == null || d.all.isEmpty()) {
+            toast(I18n.t("The channel list is still loading"));
+            return;
+        }
+        String from = setting("randomFrom", "all");
+        boolean chosenCountry = from.length() == 2;
+        boolean oneCountry = from.equals("country") || chosenCountry;
+        String cat = setting("randomTvCategory", "any");
+        boolean filterCat = !cat.equals("any");
+        String bLang = setting("broadcastLang", "any");
+        boolean filterLang = !bLang.equals("any");
+        String country = chosenCountry ? from : (lastTvCountry != null ? lastTvCountry : deviceCountry());
+        List<Channel> pool;
+        if (oneCountry) {
+            List<Channel> c = tvChannelsForCountry(d, country);
+            pool = filterCat ? filterByCategory(c, cat) : (c != null && !c.isEmpty() ? c : d.all);
+        } else if (filterCat) {
+            pool = d.byCategory.get(cat);
+        } else {
+            pool = d.all;
+        }
+        if (filterLang) pool = filterByLanguage(pool, bLang);
+        if (pool == null || pool.isEmpty()) pool = d.all;
+
+        java.util.Set<String> used = activeMultiViewKeys();
+        boolean hideGeo = on("hideGeo", false);
+        List<Integer> fresh = new ArrayList<>();
+        List<Integer> fallback = new ArrayList<>();
+        for (int i = 0; i < pool.size(); i++) {
+            Channel c = pool.get(i);
+            if (c.radio || used.contains(c.key())) continue;
+            if (hideGeo && c.allGeoBlocked()) continue;
+            fallback.add(i);
+            if (!stats.recentlyFailed(c.key())) fresh.add(i);
+        }
+        int pick = !fresh.isEmpty() ? fresh.get(random.nextInt(fresh.size()))
+                : !fallback.isEmpty() ? fallback.get(random.nextInt(fallback.size())) : -1;
+        if (pick < 0) {
+            toast(I18n.t("No more channels available"));
+            return;
+        }
+        assignChannelToActivePane(pool, pick);
+    }
+
+    private void buildSplitPicker() {
+        splitPickerOverlay = new FrameLayout(this);
+        splitPickerOverlay.setBackgroundColor(0x55000000);
+        splitPickerOverlay.setVisibility(View.GONE);
+
+        LinearLayout panel = vbox();
+        panel.setBackground(round(0xF2111824, 0x443B82F6, dp(1)));
+        panel.setPadding(dp(20), dp(20), dp(20), dp(16));
+
+        splitPickerTitle = text(20, TEXT, true);
+        splitPickerTitle.setSingleLine(true);
+        splitPickerTitle.setEllipsize(TextUtils.TruncateAt.END);
+        panel.addView(splitPickerTitle);
+
+        TextView sub = text(12, MUTED, false);
+        sub.setText(bigArrows(I18n.t("← →  switch tab  ·  OK  select  ·  BACK  close")));
+        sub.setPadding(0, dp(3), 0, dp(12));
+        panel.addView(sub);
+
+        HorizontalScrollView tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        splitPickerTabs = new LinearLayout(this);
+        splitPickerTabs.setOrientation(LinearLayout.HORIZONTAL);
+        String[] tabLabels = {
+                "📋 " + I18n.t("List"),
+                "★ " + I18n.t("Favorites"),
+                "🕘 " + I18n.t("Recent"),
+                "🌍 " + I18n.t("Countries"),
+                "🎲 " + I18n.t("Random"),
+        };
+        for (int i = 0; i < tabLabels.length; i++) {
+            final int idx = i;
+            TextView b = text(13, TEXT, true);
+            b.setText(tabLabels[i]);
+            b.setSingleLine(true);
+            b.setPadding(dp(10), dp(6), dp(10), dp(6));
+            b.setFocusable(true);
+            b.setClickable(true);
+            stylePill(b);
+            b.setOnClickListener(v -> {
+                if (idx == 4) {
+                    hideSplitPicker();
+                    randomizeActiveMultiViewPane();
+                } else {
+                    selectSplitPickerTab(idx);
+                }
+            });
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            tlp.rightMargin = dp(6);
+            splitPickerTabs.addView(b, tlp);
+        }
+        tabScroll.addView(splitPickerTabs);
+        LinearLayout.LayoutParams tslp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        tslp.bottomMargin = dp(10);
+        panel.addView(tabScroll, tslp);
+
+        splitPickerSearch = new EditText(this);
+        splitPickerSearch.setHint(I18n.t("Search channels…"));
+        splitPickerSearch.setHintTextColor(MUTED);
+        splitPickerSearch.setTextColor(TEXT);
+        splitPickerSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        splitPickerSearch.setSingleLine(true);
+        splitPickerSearch.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        splitPickerSearch.setPadding(dp(12), dp(8), dp(12), dp(8));
+        StateListDrawable sbg = new StateListDrawable();
+        sbg.addState(new int[]{android.R.attr.state_focused}, round(PANEL2, ACCENT, dp(3)));
+        sbg.addState(new int[]{}, round(BG, 0x33FFFFFF, dp(1)));
+        splitPickerSearch.setBackground(sbg);
+        splitPickerSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (splitPickerShowing()) refreshSplitPickerList();
+            }
+        });
+        splitPickerSearch.setOnEditorActionListener((v, act, ev) -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+            if (splitPickerAdapter.getCount() > 0) splitPickerList.requestFocus();
+            return true;
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        slp.bottomMargin = dp(10);
+        panel.addView(splitPickerSearch, slp);
+
+        FrameLayout listWrap = new FrameLayout(this);
+        splitPickerList = new ListView(this);
+        splitPickerList.setDivider(new ColorDrawable(Color.TRANSPARENT));
+        splitPickerList.setDividerHeight(dp(4));
+        splitPickerList.setSelector(round(0x453B82F6, ACCENT, dp(3)));
+        splitPickerList.setDrawSelectorOnTop(true);
+        splitPickerList.setVerticalScrollBarEnabled(false);
+        splitPickerEmpty = text(14, MUTED, false);
+        splitPickerEmpty.setGravity(Gravity.CENTER);
+        splitPickerEmpty.setText(I18n.t("No channels here."));
+        splitPickerList.setEmptyView(splitPickerEmpty);
+        splitPickerAdapter = new BaseAdapter() {
+            @Override public int getCount() {
+                return !splitPickerCountries.isEmpty() ? splitPickerCountries.size() : splitPickerChannels.size();
+            }
+            @Override public Object getItem(int i) {
+                return !splitPickerCountries.isEmpty() ? splitPickerCountries.get(i) : splitPickerChannels.get(i);
+            }
+            @Override public long getItemId(int i) { return i; }
+            @Override
+            public View getView(int pos, View convert, ViewGroup parent) {
+                LinearLayout row;
+                TextView name, meta;
+                if (convert == null) {
+                    row = vbox();
+                    row.setPadding(dp(12), dp(8), dp(12), dp(8));
+                    row.setBackground(round(PANEL, 0, 0));
+                    name = text(15, TEXT, true);
+                    name.setSingleLine(true);
+                    name.setEllipsize(TextUtils.TruncateAt.END);
+                    meta = text(12, MUTED, false);
+                    meta.setSingleLine(true);
+                    meta.setEllipsize(TextUtils.TruncateAt.END);
+                    row.addView(name);
+                    row.addView(meta);
+                    row.setTag(new TextView[]{name, meta});
+                } else {
+                    row = (LinearLayout) convert;
+                    TextView[] views = (TextView[]) row.getTag();
+                    name = views[0];
+                    meta = views[1];
+                }
+                if (!splitPickerCountries.isEmpty()) {
+                    Group g = splitPickerCountries.get(pos);
+                    name.setText(g.label);
+                    meta.setText(g.count == 1 ? I18n.t("1 channel") : I18n.f("%d channels", g.count));
+                    meta.setVisibility(View.VISIBLE);
+                } else {
+                    Channel c = splitPickerChannels.get(pos);
+                    name.setText((favorites.contains(c.key()) ? "★ " : "") + c.name);
+                    String m = c.meta();
+                    meta.setText(m);
+                    meta.setVisibility(m.isEmpty() ? View.GONE : View.VISIBLE);
+                }
+                return row;
+            }
+        };
+        splitPickerList.setAdapter(splitPickerAdapter);
+        splitPickerList.setOnItemClickListener((parent, view, position, id) -> {
+            if (!splitPickerCountries.isEmpty()) {
+                if (position >= 0 && position < splitPickerCountries.size()) {
+                    splitPickerCountry = splitPickerCountries.get(position);
+                    refreshSplitPickerList();
+                    if (splitPickerAdapter.getCount() > 0) {
+                        splitPickerList.setSelection(0);
+                        splitPickerList.requestFocus();
+                    }
+                }
+            } else if (position >= 0 && position < splitPickerChannels.size()) {
+                List<Channel> copy = new ArrayList<>(splitPickerChannels);
+                hideSplitPicker();
+                assignChannelToActivePane(copy, position);
+            }
+        });
+        listWrap.addView(splitPickerList, new FrameLayout.LayoutParams(MATCH, MATCH));
+        listWrap.addView(splitPickerEmpty, new FrameLayout.LayoutParams(MATCH, MATCH));
+        panel.addView(listWrap, new LinearLayout.LayoutParams(MATCH, 0, 1));
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(530), MATCH, Gravity.END);
+        lp.setMargins(dp(24), dp(20), dp(24), dp(20));
+        splitPickerOverlay.addView(panel, lp);
+        root.addView(splitPickerOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private boolean splitPickerShowing() {
+        return splitPickerOverlay != null && splitPickerOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    private void showSplitPicker() {
+        if (!splitMode) return;
+        ui.removeCallbacks(hideSplitBar);
+        Channel activeCh = splitActive == 0 ? current
+                : (extraPanes[splitActive - 1] != null ? extraPanes[splitActive - 1].channel : null);
+        String suffix = activeCh != null ? "  ·  " + activeCh.name : "";
+        splitPickerTitle.setText("📺  " + I18n.t("Change stream") + suffix);
+        splitPickerCountry = null;
+        splitPickerSearch.setText("");
+        selectSplitPickerTab(0);
+        splitPickerOverlay.setVisibility(View.VISIBLE);
+        if (splitPickerAdapter.getCount() > 0) {
+            splitPickerList.requestFocus();
+        } else {
+            splitPickerTabs.getChildAt(0).requestFocus();
+        }
+    }
+
+    private void hideSplitPicker() {
+        if (!splitPickerShowing()) return;
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(splitPickerSearch.getWindowToken(), 0);
+        splitPickerOverlay.setVisibility(View.GONE);
+        if (fullscreen) playerBox.requestFocus();
+    }
+
+    private void selectSplitPickerTab(int tab) {
+        splitPickerTab = tab;
+        splitPickerCountry = null;
+        for (int i = 0; i < splitPickerTabs.getChildCount(); i++) {
+            splitPickerTabs.getChildAt(i).setSelected(i == tab);
+        }
+        refreshSplitPickerList();
+        if (splitPickerAdapter.getCount() > 0) {
+            splitPickerList.setSelection(0);
+            if (splitPickerShowing()) splitPickerList.requestFocus();
+        } else if (splitPickerShowing()) {
+            splitPickerTabs.getChildAt(Math.min(tab, splitPickerTabs.getChildCount() - 1)).requestFocus();
+        }
+    }
+
+    private void refreshSplitPickerList() {
+        splitPickerChannels.clear();
+        splitPickerCountries.clear();
+        String q = splitPickerSearch.getText().toString().trim();
+        TvRepository.Data d = tv.data();
+        if (!q.isEmpty()) {
+            if (d != null) {
+                String nq = norm(q);
+                for (Channel c : d.all) {
+                    if (norm(c.name).contains(nq) || norm(c.countryName).contains(nq)
+                            || norm(I18n.country(c.country, c.countryName)).contains(nq)) {
+                        splitPickerChannels.add(c);
+                        if (splitPickerChannels.size() >= 200) break;
+                    }
+                }
+            }
+        } else if (splitPickerTab == 0) {
+            // Active pane's current list (or TV country list if single item).
+            List<Channel> src = splitActive == 0 ? playlist
+                    : (extraPanes[splitActive - 1] != null ? extraPanes[splitActive - 1].playlist : null);
+            if (src != null && src.size() > 1) {
+                for (Channel c : src) if (!c.radio) splitPickerChannels.add(c);
+            } else if (d != null) {
+                List<Channel> dc = tvChannelsForCountry(d, lastTvCountry != null ? lastTvCountry : deviceCountry());
+                splitPickerChannels.addAll(dc != null && !dc.isEmpty() ? dc : d.all);
+            }
+        } else if (splitPickerTab == 1) {
+            splitPickerChannels.addAll(favorites.list(false));
+        } else if (splitPickerTab == 2) {
+            splitPickerChannels.addAll(recents.list(false, 50));
+        } else if (splitPickerTab == 3) {
+            if (d != null) {
+                if (splitPickerCountry != null) {
+                    List<Channel> c = d.byCountry.get(splitPickerCountry.id);
+                    if (c != null) splitPickerChannels.addAll(c);
+                } else {
+                    splitPickerCountries.addAll(d.countries);
+                }
+            }
+        }
+        splitPickerAdapter.notifyDataSetChanged();
     }
 
     private void toggleInfo() {
@@ -3328,7 +5468,11 @@ public class MainActivity extends Activity {
             return true;
         }
         if ((k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_CHANNEL_DOWN) && current != null) {
-            if (down) zap(k == KeyEvent.KEYCODE_CHANNEL_UP ? 1 : -1);
+            if (down) {
+                int delta = k == KeyEvent.KEYCODE_CHANNEL_UP ? 1 : -1;
+                if (splitMode) zapSplit(delta);
+                else zap(delta);
+            }
             return true;
         }
 
@@ -3363,6 +5507,46 @@ public class MainActivity extends Activity {
                 default:
                     return super.dispatchKeyEvent(e);
             }
+        }
+
+        if (backupShowing()) {
+            View f = getCurrentFocus();
+            boolean onBtn = f == backupRestoreButton || f == backupCloseButton;
+            switch (k) {
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (up) hideBackup();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (down && f == backupRemoteInput) backupRestoreButton.requestFocus();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    if (down && onBtn) backupRemoteInput.requestFocus();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (!onBtn) return super.dispatchKeyEvent(e);
+                    if (down) (k == KeyEvent.KEYCODE_DPAD_LEFT ? backupRestoreButton : backupCloseButton).requestFocus();
+                    return true;
+                default:
+                    return super.dispatchKeyEvent(e);
+            }
+        }
+
+        if (randomPickerShowing()) {
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                if (up) hideRandomCountryPicker();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down) randomPickerJumpLetter(k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_UP && down && e.getRepeatCount() == 0
+                    && randomPickerList.getSelectedItemPosition() <= 0) return true;
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN && down
+                    && randomPickerList.getSelectedItemPosition() >= randomPickerItems.size() - 1) return true;
+            return super.dispatchKeyEvent(e);
         }
 
         if (settingsShowing()) {
@@ -3478,6 +5662,120 @@ public class MainActivity extends Activity {
             }
         }
 
+        if (splitPickerShowing()) {
+            View f = getCurrentFocus();
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                if (up) {
+                    if (splitPickerTab == 3 && splitPickerCountry != null && splitPickerSearch.getText().length() == 0) {
+                        splitPickerCountry = null;
+                        refreshSplitPickerList();
+                        splitPickerList.requestFocus();
+                    } else {
+                        hideSplitPicker();
+                    }
+                }
+                return true;
+            }
+            if (f != splitPickerSearch && (f == null || !isInside(f, splitPickerTabs))
+                    && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                if (down) {
+                    int next = (splitPickerTab + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : 3)) % 4;
+                    selectSplitPickerTab(next);
+                }
+                return true;
+            }
+            if (f != null && isInside(f, splitPickerTabs)
+                    && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                if (down) {
+                    int cur = splitPickerTabs.indexOfChild(f);
+                    int count = splitPickerTabs.getChildCount();
+                    int next = ((cur + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1)) % count + count) % count;
+                    splitPickerTabs.getChildAt(next).requestFocus();
+                    if (next < 4) {
+                        splitPickerTab = next;
+                        splitPickerCountry = null;
+                        for (int i = 0; i < count; i++) splitPickerTabs.getChildAt(i).setSelected(i == next);
+                        refreshSplitPickerList();
+                        if (splitPickerAdapter.getCount() > 0) splitPickerList.setSelection(0);
+                    }
+                }
+                return true;
+            }
+            if (f == splitPickerList && k == KeyEvent.KEYCODE_DPAD_UP && down
+                    && splitPickerList.getSelectedItemPosition() <= 0) {
+                splitPickerSearch.requestFocus();
+                return true;
+            }
+            if (f == splitPickerSearch && k == KeyEvent.KEYCODE_DPAD_UP && down) {
+                splitPickerTabs.getChildAt(Math.min(splitPickerTab, splitPickerTabs.getChildCount() - 1)).requestFocus();
+                return true;
+            }
+            if (f == splitPickerSearch && k == KeyEvent.KEYCODE_DPAD_DOWN && down) {
+                if (splitPickerAdapter.getCount() > 0) splitPickerList.requestFocus();
+                return true;
+            }
+            if (f != null && isInside(f, splitPickerTabs) && k == KeyEvent.KEYCODE_DPAD_DOWN && down) {
+                splitPickerSearch.requestFocus();
+                return true;
+            }
+            if (f != null && isInside(f, splitPickerTabs) && k == KeyEvent.KEYCODE_DPAD_UP) return true;
+            return super.dispatchKeyEvent(e);
+        }
+
+        if (quickMenuShowing()) {
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE || k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if ((k == KeyEvent.KEYCODE_DPAD_LEFT && down) || (k != KeyEvent.KEYCODE_DPAD_LEFT && up)) hideQuickMenu();
+                return true;
+            }
+            if ((k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) && leavesPage(quickMenuOverlay, k)) return true;
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            return super.dispatchKeyEvent(e);
+        }
+
+        if (fullscreen && splitMode) {
+            switch (k) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    if (down) moveSplitFocus(0);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (down) moveSplitFocus(1);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (down) moveSplitFocus(2);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    if (down) moveSplitFocus(3);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    if (down) {
+                        if (e.getRepeatCount() == 0) {
+                            splitDownSeen = true;
+                            splitLongHandled = false;
+                        } else if (splitDownSeen && !splitLongHandled && (e.isLongPress() || e.getRepeatCount() >= 2)) {
+                            splitLongHandled = true;
+                            showQuickMenu();
+                        }
+                    } else if (up) {
+                        boolean fire = splitDownSeen && !splitLongHandled;
+                        splitDownSeen = false;
+                        splitLongHandled = false;
+                        if (fire) showSplitPicker();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_MENU:
+                    if (down && e.getRepeatCount() == 0) showQuickMenu();
+                    return true;
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (up) exitSplitScreen(true);
+                    return true;
+                default:
+                    return super.dispatchKeyEvent(e);
+            }
+        }
+
         if (fullscreen) {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_UP:
@@ -3485,6 +5783,10 @@ public class MainActivity extends Activity {
                     return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                     if (down) zap(1);
+                    return true;
+                case KeyEvent.KEYCODE_LAST_CHANNEL:
+                case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                    if (down && e.getRepeatCount() == 0) switchToPreviousChannel();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                     // Back to the guide, with the menu open.
@@ -3502,9 +5804,9 @@ public class MainActivity extends Activity {
                     if (down) {
                         if (e.getRepeatCount() == 0) {
                             centerLongHandled = false;
-                        } else if (e.isLongPress() && !centerLongHandled) {
+                        } else if (!centerLongHandled && (e.isLongPress() || e.getRepeatCount() >= 2)) {
                             centerLongHandled = true;
-                            if (current != null) toggleFavorite(current);
+                            showQuickMenu();
                         }
                     } else if (up && !centerLongHandled) {
                         if (failed) retry();
@@ -3512,6 +5814,8 @@ public class MainActivity extends Activity {
                     }
                     return true;
                 case KeyEvent.KEYCODE_MENU:
+                    if (down && e.getRepeatCount() == 0 && current != null) showQuickMenu();
+                    return true;
                 case KeyEvent.KEYCODE_BOOKMARK:
                     if (down && e.getRepeatCount() == 0 && current != null) toggleFavorite(current);
                     return true;

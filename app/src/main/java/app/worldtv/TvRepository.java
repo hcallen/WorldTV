@@ -14,8 +14,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Live TV channels from the iptv-org community database (https://github.com/iptv-org/api),
@@ -70,6 +73,12 @@ final class TvRepository {
         File fChannels = fetch("channels.json", dir, force, p);
         File fLogos = fetch("logos.json", dir, force, p);
         File fStreams = fetch("streams.json", dir, force, p);
+        File fFeeds = null;
+        try {
+            fFeeds = fetch("feeds.json", dir, force, p);
+        } catch (IOException ignored) {
+            // Feeds are optional: broadcast language filtering degrades gracefully if offline.
+        }
         p.update(I18n.t("Sorting channels…"));
 
         final Map<String, String[]> countries = new HashMap<>();
@@ -142,6 +151,30 @@ final class TvRepository {
             }
         });
 
+        final Map<String, Set<String>> channelLangs = new HashMap<>(30000);
+        if (fFeeds != null) {
+            forEachObject(fFeeds, r -> {
+                String ch = null;
+                String[] langs = null;
+                while (r.hasNext()) {
+                    switch (r.nextName()) {
+                        case "channel": ch = str(r); break;
+                        case "languages": langs = strArray(r); break;
+                        default: r.skipValue();
+                    }
+                }
+                if (ch == null || langs == null || langs.length == 0) return;
+                Set<String> set = channelLangs.get(ch);
+                for (String code : langs) {
+                    String iso2 = toIso2Language(code);
+                    if (iso2 != null) {
+                        if (set == null) channelLangs.put(ch, set = new LinkedHashSet<>());
+                        set.add(iso2);
+                    }
+                }
+            });
+        }
+
         final Map<String, Channel> channels = new LinkedHashMap<>();
         forEachObject(fStreams, r -> {
             String ch = null, feed = null, title = null, url = null, ref = null, ua = null, quality = null;
@@ -182,6 +215,8 @@ final class TvRepository {
                     }
                     c.tags = tags.toString();
                     c.logo = logos.get(ch);
+                    Set<String> ls = channelLangs.get(ch);
+                    if (ls != null && !ls.isEmpty()) c.languages = ls.toArray(new String[0]);
                     channels.put(ch, c);
                 }
             } else {
@@ -309,5 +344,43 @@ final class TvRepository {
         }
         r.endArray();
         return out.toArray(new String[0]);
+    }
+
+    private static volatile Map<String, String> iso3ToIso2;
+
+    /** Maps an ISO 639-3 (or ISO 639-1) language code to a lowercase ISO 639-1 2-letter code. */
+    static String toIso2Language(String code) {
+        if (code == null) return null;
+        String c = code.trim().toLowerCase(Locale.ROOT);
+        if (c.isEmpty()) return null;
+        if (c.length() == 2) return c;
+        Map<String, String> m = iso3ToIso2;
+        if (m == null) {
+            m = new HashMap<>(256);
+            for (String iso2 : Locale.getISOLanguages()) {
+                try {
+                    String iso3 = new Locale(iso2).getISO3Language();
+                    if (iso3 != null && !iso3.isEmpty()) m.put(iso3.toLowerCase(Locale.ROOT), iso2);
+                } catch (Exception ignored) {
+                }
+            }
+            // Common ISO 639-2B and macrolanguage codes used by iptv-org
+            String[][] extra = {
+                    {"cmn", "zh"}, {"yue", "zh"}, {"wuu", "zh"}, {"nan", "zh"}, {"zho", "zh"}, {"chi", "zh"},
+                    {"nob", "no"}, {"nno", "no"}, {"nor", "no"},
+                    {"fas", "fa"}, {"per", "fa"}, {"pes", "fa"},
+                    {"msa", "ms"}, {"may", "ms"}, {"zsm", "ms"},
+                    {"arb", "ar"}, {"arz", "ar"}, {"ary", "ar"}, {"apc", "ar"}, {"ars", "ar"},
+                    {"fil", "tl"}, {"fre", "fr"}, {"ger", "de"}, {"dut", "nl"}, {"gre", "el"},
+                    {"cze", "cs"}, {"rum", "ro"}, {"slo", "sk"}, {"alb", "sq"}, {"arm", "hy"},
+                    {"baq", "eu"}, {"bur", "my"}, {"geo", "ka"}, {"ice", "is"}, {"mac", "mk"},
+                    {"mao", "mi"}, {"tib", "bo"}, {"wel", "cy"}, {"scr", "hr"}, {"scc", "sr"},
+                    {"hbs", "hr"}, {"pus", "ps"}, {"kur", "ku"}, {"aze", "az"}, {"uzb", "uz"},
+                    {"mon", "mn"}, {"swa", "sw"}, {"alb", "sq"},
+            };
+            for (String[] p : extra) m.put(p[0], p[1]);
+            iso3ToIso2 = m;
+        }
+        return m.get(c);
     }
 }

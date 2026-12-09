@@ -12,15 +12,14 @@ android {
         targetSdk = 35
         // versionName is what people see: one small step per published release (1.1 -> 1.2).
         // versionCode only ever goes up by 1 per release; Android won't install a lower one over a higher one.
-        versionCode = 14
-        versionName = '1.1.6'
+        versionCode = 15
+        versionName = '1.1.7'
     }
 
     // Two builds of the same app (same package, same key, so either installs over the other and keeps
     // settings). They differ only in the icon and in which release file the in-app updater downloads.
     //  - googletv: plain globe icon (Google TV shows the banner on its home screen). Released as
-    //    WorldTV-GoogleTV.apk; it also suits other Android TV boxes. Each release also carries a copy named
-    //    WorldTV.apk, the file that versions up to 1.1.5 update from.
+    //    WorldTV-GoogleTV.apk; it also suits other Android TV boxes.
     //  - firetv:   icon with the WorldTV name, since Fire TV's home screen shows the app icon.
     //    Released as WorldTV-FireTV.apk.
     buildFeatures {

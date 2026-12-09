@@ -43,9 +43,6 @@ jobs:
           ./gradlew assembleGoogletvRelease assembleFiretvRelease --no-daemon
           cp app/build/outputs/apk/googletv/release/app-googletv-release.apk WorldTV-GoogleTV.apk
           cp app/build/outputs/apk/firetv/release/app-firetv-release.apk WorldTV-FireTV.apk
-          # Versions up to 1.1.5 update from a file named WorldTV.apk: keep publishing the Google TV build
-          # under that name too, so those installs (and links to it) keep working.
-          cp WorldTV-GoogleTV.apk WorldTV.apk
 
       - name: Remove the signing key
         if: always()
@@ -75,7 +72,7 @@ jobs:
           fi
           git log -1 --pretty=%B | grep -v '^Co-Authored-By:' > notes.md
           gh release delete "v$VERSION" --cleanup-tag --yes 2>/dev/null || true
-          gh release create "v$VERSION" WorldTV-GoogleTV.apk WorldTV-FireTV.apk WorldTV.apk --title "WorldTV $VERSION" \
+          gh release create "v$VERSION" WorldTV-GoogleTV.apk WorldTV-FireTV.apk --title "WorldTV $VERSION" \
             --notes-file notes.md --target "$GITHUB_SHA" --latest
 
       # Only the newest three releases are kept; older ones (and their tags) are removed.

@@ -758,7 +758,7 @@ public class MainActivity extends Activity {
         // Keeps the focused row clear of the screen edges (and fades rows scrolling out of view).
         settingsScroll.setVerticalFadingEdgeEnabled(true);
         settingsScroll.setFadingEdgeLength(dp(56));
-        settingsScroll.setClipToPadding(false);
+        settingsScroll.setClipToPadding(true); // drawing into the padding misplaced the edge fade
         settingsScroll.setPadding(0, dp(28), 0, dp(28));
         LinearLayout col = vbox();
         TextView title = text(24, TEXT, true);
@@ -1410,7 +1410,10 @@ public class MainActivity extends Activity {
         statsScroll.setVerticalScrollBarEnabled(false);
         statsScroll.setVerticalFadingEdgeEnabled(true);
         statsScroll.setFadingEdgeLength(dp(56));
-        statsScroll.setClipToPadding(false);
+        // Keep the content inside the padding: drawing into it put the edge fade across a row on Fire TV.
+        statsScroll.setClipToPadding(true);
+        statsScroll.setFocusable(true);
+        statsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         statsScroll.setPadding(0, dp(28), 0, dp(28));
         statsCol = vbox();
         statsScroll.addView(statsCol);
@@ -1437,16 +1440,12 @@ public class MainActivity extends Activity {
         statsCol.addView(t);
     }
 
-    /** One line of the stats page; focusable so the remote can scroll through them. */
+    /** One line of the stats page. Rows aren't selectable; ↑ ↓ scroll the page. */
     private void statsRow(String title, String desc, String value, float share) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(8), dp(14), dp(8));
-        StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, round(0x403B82F6, ACCENT, dp(3)));
-        bg.addState(new int[]{}, round(PANEL, 0, 0));
-        row.setBackground(bg);
-        row.setFocusable(true);
+        row.setBackground(round(PANEL, 0, 0));
         LinearLayout texts = vbox();
         TextView name = text(15, TEXT, true);
         name.setSingleLine(true);
@@ -1504,7 +1503,8 @@ public class MainActivity extends Activity {
         title.setText("📊  " + I18n.t("Stats"));
         statsCol.addView(title);
         TextView sub = text(14, MUTED, false);
-        sub.setText(I18n.t("Time spent watching and listening on this TV  ·  BACK to close"));
+        sub.setText(bigArrows(I18n.t("Time spent watching and listening on this TV  ·  BACK to close")
+                + "  ·  " + I18n.t("↑ ↓  scroll")));
         sub.setPadding(0, dp(4), 0, dp(4));
         statsCol.addView(sub);
         statsSection(false);
@@ -1523,12 +1523,7 @@ public class MainActivity extends Activity {
         statsCol.addView(note);
         statsOverlay.setVisibility(View.VISIBLE);
         statsScroll.scrollTo(0, 0);
-        for (int i = 0; i < statsCol.getChildCount(); i++) {
-            if (statsCol.getChildAt(i).isFocusable()) {
-                statsCol.getChildAt(i).requestFocus();
-                break;
-            }
-        }
+        statsScroll.requestFocus();
     }
 
     private void hideStats() {
@@ -2959,7 +2954,12 @@ public class MainActivity extends Activity {
                 if (up) hideStats();
                 return true;
             }
-            if (isArrow(k) && leavesPage(statsOverlay, k)) return true;
+            // The page scrolls with ↑ ↓; nothing on it is selectable, so other keys do nothing.
+            if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down) statsScroll.smoothScrollBy(0, (k == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1) * dp(140));
+                return true;
+            }
+            if (isArrow(k) || isOk(k)) return true;
             return super.dispatchKeyEvent(e);
         }
 

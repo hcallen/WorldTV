@@ -1,0 +1,312 @@
+package app.worldtv;
+
+import android.util.JsonReader;
+import android.util.JsonToken;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Live TV channels from the iptv-org community database (https://github.com/iptv-org/api),
+ * the same source Famelack uses. Files are cached on the device and refreshed once a day.
+ */
+final class TvRepository {
+    static final String API = "https://iptv-org.github.io/api/";
+    static final long MAX_AGE_MS = 24L * 60 * 60 * 1000;
+    static final String UNSORTED = "ZZ";
+
+    interface Progress {
+        void update(String message);
+    }
+
+    static final class Data {
+        final List<Channel> all;
+        final Map<String, List<Channel>> byCountry;
+        final Map<String, List<Channel>> byCategory;
+        final List<Group> countries;
+        final List<Group> categories;
+
+        Data(List<Channel> all, Map<String, List<Channel>> byCountry, Map<String, List<Channel>> byCategory,
+             List<Group> countries, List<Group> categories) {
+            this.all = all;
+            this.byCountry = byCountry;
+            this.byCategory = byCategory;
+            this.countries = countries;
+            this.categories = categories;
+        }
+    }
+
+    private static final class Info {
+        String name, country;
+        String[] categories;
+        boolean nsfw, closed;
+    }
+
+    private interface ObjectHandler {
+        void handle(JsonReader r) throws IOException;
+    }
+
+    private volatile Data data;
+
+    Data data() {
+        return data;
+    }
+
+    synchronized void load(File dir, boolean force, Progress p) throws IOException {
+        File fCountries = fetch("countries.json", dir, force, p);
+        File fCategories = fetch("categories.json", dir, force, p);
+        File fChannels = fetch("channels.json", dir, force, p);
+        File fLogos = fetch("logos.json", dir, force, p);
+        File fStreams = fetch("streams.json", dir, force, p);
+        p.update("Sorting channels…");
+
+        final Map<String, String[]> countries = new HashMap<>();
+        forEachObject(fCountries, r -> {
+            String code = null, name = null, flag = null;
+            while (r.hasNext()) {
+                switch (r.nextName()) {
+                    case "code": code = str(r); break;
+                    case "name": name = str(r); break;
+                    case "flag": flag = str(r); break;
+                    default: r.skipValue();
+                }
+            }
+            if (code != null) countries.put(code, new String[]{name != null ? name : code, flag});
+        });
+
+        final Map<String, String> categoryNames = new HashMap<>();
+        forEachObject(fCategories, r -> {
+            String id = null, name = null;
+            while (r.hasNext()) {
+                switch (r.nextName()) {
+                    case "id": id = str(r); break;
+                    case "name": name = str(r); break;
+                    default: r.skipValue();
+                }
+            }
+            if (id != null) categoryNames.put(id, name != null ? name : id);
+        });
+
+        final Map<String, Info> infos = new HashMap<>(60000);
+        forEachObject(fChannels, r -> {
+            String id = null;
+            Info info = new Info();
+            while (r.hasNext()) {
+                switch (r.nextName()) {
+                    case "id": id = str(r); break;
+                    case "name": info.name = str(r); break;
+                    case "country": info.country = str(r); break;
+                    case "categories": info.categories = strArray(r); break;
+                    case "is_nsfw": info.nsfw = bool(r); break;
+                    case "closed": info.closed = str(r) != null; break;
+                    default: r.skipValue();
+                }
+            }
+            if (id != null) infos.put(id, info);
+        });
+
+        // Prefer a channel-level (not feed-specific) logo in a format Android can decode.
+        final Map<String, String> logos = new HashMap<>(60000);
+        final Map<String, Boolean> logoIsFeed = new HashMap<>(60000);
+        forEachObject(fLogos, r -> {
+            String channel = null, feed = null, format = null, url = null;
+            while (r.hasNext()) {
+                switch (r.nextName()) {
+                    case "channel": channel = str(r); break;
+                    case "feed": feed = str(r); break;
+                    case "format": format = str(r); break;
+                    case "url": url = str(r); break;
+                    default: r.skipValue();
+                }
+            }
+            if (channel == null || url == null) return;
+            if (format != null && (format.equalsIgnoreCase("SVG") || format.equalsIgnoreCase("AVIF"))) return;
+            if (url.toLowerCase().endsWith(".svg")) return;
+            boolean isFeed = feed != null;
+            Boolean prev = logoIsFeed.get(channel);
+            if (prev == null || (prev && !isFeed)) {
+                logos.put(channel, url);
+                logoIsFeed.put(channel, isFeed);
+            }
+        });
+
+        final Map<String, Channel> channels = new LinkedHashMap<>();
+        forEachObject(fStreams, r -> {
+            String ch = null, feed = null, title = null, url = null, ref = null, ua = null, quality = null;
+            String[] labels = null;
+            while (r.hasNext()) {
+                switch (r.nextName()) {
+                    case "channel": ch = str(r); break;
+                    case "feed": feed = str(r); break;
+                    case "title": title = str(r); break;
+                    case "url": url = str(r); break;
+                    case "referrer": ref = str(r); break;
+                    case "user_agent": ua = str(r); break;
+                    case "quality": quality = str(r); break;
+                    case "labels": labels = strArray(r); break;
+                    default: r.skipValue();
+                }
+            }
+            if (url == null) return;
+            boolean geo = false;
+            if (labels != null) for (String l : labels) if (l != null && l.toLowerCase().contains("geo")) geo = true;
+            Channel c;
+            if (ch != null) {
+                Info info = infos.get(ch);
+                if (info == null || info.nsfw || info.closed) return;
+                c = channels.get(ch);
+                if (c == null) {
+                    c = new Channel(false, ch, info.name != null ? info.name : ch);
+                    String code = info.country != null ? info.country : UNSORTED;
+                    c.country = code;
+                    String[] cn = countries.get(code);
+                    c.countryName = cn != null ? cn[0] : code;
+                    c.categories = info.categories != null ? info.categories : new String[0];
+                    StringBuilder tags = new StringBuilder();
+                    for (String cat : c.categories) {
+                        if (tags.length() > 0) tags.append(", ");
+                        String n = categoryNames.get(cat);
+                        tags.append(n != null ? n : cat);
+                    }
+                    c.tags = tags.toString();
+                    c.logo = logos.get(ch);
+                    channels.put(ch, c);
+                }
+            } else {
+                if (title == null) return;
+                String key = "u:" + title;
+                c = channels.get(key);
+                if (c == null) {
+                    c = new Channel(false, key, title);
+                    c.country = UNSORTED;
+                    c.countryName = "";
+                    channels.put(key, c);
+                }
+            }
+            String label = feed != null ? feed : null;
+            Channel.Source s = new Channel.Source(url, ref, ua, quality, label, geo);
+            if (geo) c.sources.add(s);
+            else { // non-geo-blocked sources first
+                int i = 0;
+                while (i < c.sources.size() && !c.sources.get(i).geoBlocked) i++;
+                c.sources.add(i, s);
+            }
+        });
+
+        Comparator<Channel> byName = (a, b) -> a.name.compareToIgnoreCase(b.name);
+        List<Channel> all = new ArrayList<>(channels.values());
+        Collections.sort(all, byName);
+
+        Map<String, List<Channel>> byCountry = new HashMap<>();
+        Map<String, List<Channel>> byCategory = new HashMap<>();
+        for (Channel c : all) {
+            list(byCountry, c.country).add(c);
+            for (String cat : c.categories) list(byCategory, cat).add(c);
+        }
+
+        List<Group> countryGroups = new ArrayList<>();
+        Group unsorted = null;
+        for (Map.Entry<String, List<Channel>> e : byCountry.entrySet()) {
+            String code = e.getKey();
+            if (code.equals(UNSORTED)) {
+                unsorted = new Group(Group.COUNTRY, code, "🌐  Other / unsorted", e.getValue().size());
+                continue;
+            }
+            String[] cn = countries.get(code);
+            String name = cn != null ? cn[0] : code;
+            String flag = cn != null && cn[1] != null ? cn[1] : Util.flag(code);
+            countryGroups.add(new Group(Group.COUNTRY, code, flag + "  " + name, e.getValue().size()));
+        }
+        Collections.sort(countryGroups, (a, b) -> stripFlag(a.label).compareToIgnoreCase(stripFlag(b.label)));
+        if (unsorted != null) countryGroups.add(unsorted);
+
+        List<Group> categoryGroups = new ArrayList<>();
+        for (Map.Entry<String, List<Channel>> e : byCategory.entrySet()) {
+            String n = categoryNames.get(e.getKey());
+            categoryGroups.add(new Group(Group.CATEGORY, e.getKey(), n != null ? n : e.getKey(), e.getValue().size()));
+        }
+        Collections.sort(categoryGroups, (a, b) -> a.label.compareToIgnoreCase(b.label));
+
+        data = new Data(all, byCountry, byCategory, countryGroups, categoryGroups);
+    }
+
+    private static String stripFlag(String label) {
+        int i = label.indexOf("  ");
+        return i >= 0 ? label.substring(i + 2) : label;
+    }
+
+    private static List<Channel> list(Map<String, List<Channel>> m, String key) {
+        List<Channel> l = m.get(key);
+        if (l == null) {
+            l = new ArrayList<>();
+            m.put(key, l);
+        }
+        return l;
+    }
+
+    private static File fetch(String name, File dir, boolean force, Progress p) throws IOException {
+        File f = new File(dir, name);
+        boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < MAX_AGE_MS;
+        if (fresh && !force) return f;
+        p.update("Downloading the channel list (" + name + ")…");
+        try {
+            Http.download(API + name, f);
+        } catch (IOException e) {
+            if (f.exists()) return f; // fall back to the stale copy
+            throw e;
+        }
+        return f;
+    }
+
+    private static void forEachObject(File f, ObjectHandler h) throws IOException {
+        try (JsonReader r = new JsonReader(new InputStreamReader(
+                new BufferedInputStream(new FileInputStream(f), 65536), StandardCharsets.UTF_8))) {
+            r.beginArray();
+            while (r.hasNext()) {
+                r.beginObject();
+                h.handle(r);
+                r.endObject();
+            }
+            r.endArray();
+        }
+    }
+
+    private static String str(JsonReader r) throws IOException {
+        JsonToken t = r.peek();
+        if (t == JsonToken.STRING || t == JsonToken.NUMBER) return r.nextString();
+        r.skipValue();
+        return null;
+    }
+
+    private static boolean bool(JsonReader r) throws IOException {
+        if (r.peek() == JsonToken.BOOLEAN) return r.nextBoolean();
+        r.skipValue();
+        return false;
+    }
+
+    private static String[] strArray(JsonReader r) throws IOException {
+        if (r.peek() != JsonToken.BEGIN_ARRAY) {
+            r.skipValue();
+            return null;
+        }
+        List<String> out = new ArrayList<>();
+        r.beginArray();
+        while (r.hasNext()) {
+            String s = str(r);
+            if (s != null) out.add(s);
+        }
+        r.endArray();
+        return out.toArray(new String[0]);
+    }
+}

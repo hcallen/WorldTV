@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'app.worldtv'
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = 'app.worldtv'
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 3
+        versionName = '1.2'
+    }
+
+    // A fixed key so each new build installs over the old one on your TV.
+    // It's only for sideloading. Don't reuse it for anything you publish.
+    signingConfigs {
+        sideload {
+            storeFile = file('sideload.keystore')
+            storeType = 'pkcs12'
+            storePassword = 'worldtv'
+            keyAlias = 'worldtv'
+            keyPassword = 'worldtv'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = signingConfigs.sideload
+        }
+        debug {
+            signingConfig = signingConfigs.sideload
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+}
+
+dependencies {
+    def media3 = '1.6.1'
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-exoplayer-dash:$media3"
+}

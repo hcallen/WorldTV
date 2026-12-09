@@ -2,11 +2,11 @@
 
 **Free live TV and radio from around the world, built for TV remotes: Google TV, Android TV and Amazon Fire TV.**
 
-WorldTV is a lightweight Android TV app, inspired by Famelack, that plays public live TV channels and internet radio stations from every country. Browse by country or category, search by name, or spin a 3D globe and pick a country.
+WorldTV is a lightweight Android TV app, inspired by Famelack, that plays public live TV channels and internet radio stations from every country. Browse by country or category, search by name, spin a 3D globe, or add your own stream links and playlists.
 
 WorldTV hosts no video or audio; it only plays publicly listed streams. Some channels will be offline or blocked in your region.
 
-![A country's channel list with category filters and a live preview](docs/screenshots/guide.jpg)
+![A country's channel list with category filters, a live preview with captions, and the on-screen key hints](docs/screenshots/guide.jpg)
 
 | | |
 |---|---|
@@ -14,27 +14,47 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | **Globe:** the arrow keys hop from country to country | It zooms in to fit the selected country |
 | ![Search results with a country above matching channels](docs/screenshots/search.jpg) | ![Radio stations in the United States, with genre chips](docs/screenshots/radio.jpg) |
 | **Search:** countries and channels together | **Radio:** over 12,000 stations in the US alone, with genre chips |
-| ![The left menu, with the TV / Radio switch focused](docs/screenshots/menu.jpg) | ![The banner shown when switching from TV to Radio](docs/screenshots/mode-switch.jpg) |
-| **Menu:** the TV / Radio switch has its own row; 🔍 and 🌍 sit beside the title | **Switching modes** says what changed and what keeps playing |
-| ![The Settings page](docs/screenshots/settings.jpg) | ![The guide in Spanish](docs/screenshots/language.jpg) |
-| **Settings** | **Six menu languages**, with translated country names |
+| ![The left menu, with the TV / Radio switch focused](docs/screenshots/menu.jpg) | ![The small banner shown when switching from TV to Radio](docs/screenshots/mode-switch.jpg) |
+| **Menu:** the TV / Radio switch has its own row; 🔍 and 🌍 sit beside the title | **Switching modes** shows the new mode and anything still playing |
+| ![My channels, with an Add a channel row and channels imported from a playlist](docs/screenshots/my-channels.jpg) | ![The Stats page with watch times and most-watched channels](docs/screenshots/stats.jpg) |
+| **My channels / My stations:** add your own links and playlists | **Stats:** time spent watching and listening |
+| ![The Settings page](docs/screenshots/settings.jpg) | ![The guide in Japanese](docs/screenshots/language.jpg) |
+| **Settings** | **14 menu languages**, with translated country names |
+| ![Closed captions in full screen](docs/screenshots/captions.jpg) | ![The update pop-up offering a newer version](docs/screenshots/update.jpg) |
+| **Closed captions** when a channel includes them | **Updates** from inside the app |
 
 ## Features
 
-- **Runs on Google TV, Android TV and Amazon Fire TV** (tested on a Fire TV Stick 4K Max with Fire OS 8), with the same remote controls everywhere.
+### Watching and listening
 - **Live TV:** thousands of public channels from the [iptv-org](https://github.com/iptv-org/iptv) community list, by country or category.
 - **Radio:** every station in the [radio-browser.info](https://www.radio-browser.info) directory, tens of thousands in all. Big countries load in pages, so the first stations appear within a second or two while the rest fill in.
-- **🌍 Globe:** a 3D globe you steer with the arrow keys. Each press hops to the next country in that direction, and the globe turns and zooms to fit it, so even Malta or Luxembourg is easy to reach. Countries without channels are dimmed and skipped.
-- **Category filters:** when browsing a country, a row of chips (All, Animation, Movies, News, Sports…) narrows the list, with a count on each. TV uses the iptv-org categories; radio sorts stations into genres (Rock, Jazz, Talk, Christian & gospel…) from their tags. Chips are in alphabetical order.
-- **🔍 Search:** by channel, station or country name. Countries appear above the channels in the results; open one to see everything from that country. Accents are ignored, and codes and common names work too ("uk", "usa", "turkey", "holland").
-- **Full-width browsing:** the left menu folds away when you move into a list, so the list and a bigger preview fill the screen. Press ← to bring it back.
 - **Live preview** in the guide; press OK again for full screen.
-- **TV-style channel surfing:** in full screen, ↑/↓ or CH+/CH− change channel.
-- **Automatic backup streams:** if a channel has more than one stream, the next one is tried when the first fails.
-- **Favorites**, a random channel button, and the last channel resumes on launch.
-- **🕘 Recent:** the last channels you watched and stations you listened to (10 of each by default), newest first. Only streams that actually played are added.
-- **Clear on-screen cues:** TV / Radio is a switch on its own row, and solid blue marks what is active (TV or Radio, the chosen filter) and a ring marks where you are, so there is only ever one focus mark. Switching between TV and Radio shows a small banner with the new mode and anything still playing. The main remote shortcuts, including hold ↑, are listed under the preview.
-- **⚙ Settings** and **six menu languages** (see below).
+- **TV-style channel surfing:** in full screen, ↑/↓ or CH+/CH− change channel, with the channel name and details shown for a few seconds.
+- **Automatic backup streams:** if a channel has more than one stream, the next one is tried when the first fails or stalls.
+- **Closed captions:** shown over the picture when a channel's stream carries them (CEA-608/708 broadcast captions or subtitle tracks), larger in full screen. Off, on, or the same as the TV's own caption setting.
+- **Resume:** the last channel starts again when you open the app (optionally straight in full screen).
+
+### Finding things
+- **🌍 Globe:** a 3D globe you steer with the arrow keys. Each press hops to the next country in that direction, and the globe turns and zooms to fit it, so even Malta or Luxembourg is easy to reach. Countries without channels are dimmed and skipped.
+- **🔍 Search:** by channel, station or country name. Countries appear above the channels in the results; open one to see everything from that country. Accents are ignored, and codes and common names work too ("uk", "usa", "turkey", "holland"), as do English country names in any menu language.
+- **Category filters:** when browsing a country, a row of chips (All, Animation, Movies, News, Sports…) narrows the list, with a count on each. TV uses the iptv-org categories; radio sorts stations into genres (Rock, Jazz, Talk, Christian & gospel…) from their tags.
+- **Sort lists:** most popular (listener counts for radio; TV has no such data, so it uses what you watch), most played by you, or A–Z.
+- **★ Favorites** (hold OK to add or remove), **🕘 Recent** (the last channels and stations that actually played), **🎲 Random channel**, and **🔥 Popular worldwide** for radio.
+
+### Your own channels and stations
+- **➕ My channels / My stations:** add a stream link (HLS `.m3u8`, `.mp3`, `.aac`…) or import a whole `.m3u` playlist, which brings in every channel with its name, logo and group. Radio `.pls` and `.m3u` files work too. Hold OK on one of your entries to remove it.
+- Pages on YouTube, Twitch, Kick or Rumble are not streams and can't be added.
+
+### Made for a remote
+- **Full-width browsing:** the left menu folds away when you move into a list, so the list and a bigger preview fill the screen. Press ← to bring it back.
+- **On-screen help:** the keys listed under the preview change with where you are (menu, list, category chips, TV / Radio switch, search, My channels).
+- **Clear cues:** solid blue marks what is active (TV or Radio, the chosen filter) and a ring marks where you are, so there is only ever one focus mark. Switching between TV and Radio shows a small banner with the new mode and anything still playing.
+- **Hold ↑** in the menu to jump to the TV / Radio switch, or in a list to jump to its top.
+
+### Stats, languages and updates
+- **📊 Stats:** total and last-7-day watch and listen time, how many channels and stations you've played, and the most-played channels, stations and countries. Kept only on the TV; clear them in Settings.
+- **14 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย, Bahasa Indonesia, or the device language. Country names are translated for every country and the lists re-sort in the new language.
+- **Updates:** WorldTV checks GitHub a few seconds after it opens and shows a pop-up when a newer version is out; **Check for updates** in Settings does the same on demand. Installing downloads the new version and hands it to Android's installer, which asks you to confirm (and, the first time, to allow WorldTV to install apps). Updates keep your settings, favorites, Recent, stats and your own channels.
 
 ## Remote controls
 
@@ -43,22 +63,25 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | Channel list | OK on a channel | Play it in the preview |
 | | OK on the playing channel | Full screen |
 | | Hold OK (or Menu) | Add or remove a favorite |
-| | ↑ from the top of a country's list | Jump to the category chips (← / → to pick, OK to filter) |
+| | Hold OK in My channels / My stations | Remove the entry |
+| | ↑ from the top of a country's list | Jump to the category chips (← / → to pick, OK to filter, ↓ back to the list) |
 | | Hold ↑ | Jump to the top of the list |
 | | ← (at the left edge) or BACK | Bring back the left menu |
-| Left menu | → | Into the list (the menu folds away) |
+| Left menu | → | Open the highlighted entry and go into its list |
 | | ← | Jump to Search |
-| | Hold ↑ | Jump to the TV / Radio switch; the menu moves to its top (Favorites, Recent, Search, Globe, Settings…) |
+| | Hold ↑ | Jump to the TV / Radio switch; the menu moves to its top (Favorites, Recent, My channels, Search, Globe, Stats, Settings…) |
 | | BACK | Jump to 🌍 beside the title; BACK again exits |
 | TV / Radio switch | OK on 📺 TV or 📻 Radio | Switch mode |
-| | ↑ | Up to 🔍 / 🌍 beside the title |
+| | ↑ / ↓ | Up to 🔍 / 🌍 beside the title, down to the menu |
 | 🔍 / 🌍 (beside the title) | OK | Search / open the globe |
-| Search results | OK on a country | Open that country's list |
+| Search | Type, then ✓ on the keyboard | Search; ↓ goes to the results |
+| | OK on a country | Open that country's list |
+| My channels / My stations | OK on Add a channel / Add a station | Open the form: type the name, then the link, then Save. ✓ (Next) on the keyboard moves to the next field; on Fire TV, BACK closes the keyboard and moves on too |
 | Globe | ◀ ▲ ▼ ▶ | Move to the next country in that direction |
-| | OK | Open the selected country |
-| | BACK | Close the globe |
+| | OK / BACK | Open the selected country / close the globe |
 | Settings | OK or ← / → | Change the highlighted setting |
-| | BACK | Close Settings |
+| Settings, Stats | BACK | Close the page |
+| Update pop-up | ← / →, OK | Pick Install now or Later; BACK is Later |
 | Full screen | ↑ / ↓, CH+ / CH− | Previous / next channel |
 | | OK, ← / → | Show channel info |
 | | Hold OK | Add or remove a favorite |
@@ -71,36 +94,40 @@ Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then 
 
 | Setting | Choices | Default |
 |---|---|---|
-| Menu language | Device language, English, Español, Français, Deutsch, Português, Italiano | Device language |
+| **Language** | | |
+| Menu language | Device language, or one of the 14 languages above | Device language |
+| **Start-up** | | |
 | Start in | Last used, TV, Radio | Last used |
 | Resume the last channel | On, Off | On |
 | Start in full screen (when resuming) | On, Off | Off |
+| **Browsing** | | |
 | Fold the menu while browsing | On, Off | On |
 | Hide region-locked TV channels | On, Off | Off |
+| Sort lists | Most popular, Most played by you, A–Z | Most popular |
 | Recently played (how many Recent shows, for TV and for radio) | Off, 5, 10, 20, 50 | 10 |
+| **Playback** | | |
 | Sound in the preview | On, Off (sound only in full screen) | On |
+| Closed captions | Same as the TV, On, Off | Same as the TV |
 | Give up on a stream after | 10, 15, 25, 40 seconds | 25 seconds |
 | Channel info in full screen | 3, 5, 10 seconds | 5 seconds |
+| **Data** | | |
 | Refresh lists (how often the TV and radio lists are downloaded again) | Every 6 or 12 hours, daily, every 3 days, weekly | Weekly |
 | Refresh lists now | Press OK: downloads the latest lists straight away | |
-| Clear favorites | Press OK twice | |
-| Clear recently played | Press OK twice | |
-
-### Languages
-
-Menus, hints, messages, settings, categories and radio genres are translated; channel and station names stay as published. Country names come from Android's own locale data, so every country is translated, and the lists re-sort in the new language. Searching by the English name still works in any language. Changing the language redraws the screen after a moment, keeps the current channel playing, and returns you to Settings.
-
-The translations live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java). Corrections, and new languages, only need a new column there.
+| Clear favorites / Clear stats / Clear recently played | Press OK twice | |
+| **About** | | |
+| Check for updates | Press OK to check; OK again installs a newer version | |
 
 ## Install
 
-Every push to `main` builds the APK with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1.2`). The newest one is always at the same link:
+Every push to `main` builds the APK with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1.3`). The newest three versions are kept. The latest is always at the same link:
 
 ```
 https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
 ```
 
 It also has a short form that's easier to type with a remote: **`aftv.news/4461597`**, or just the code **`4461597`** in the Downloader app.
+
+Once WorldTV is installed, later versions can be installed from inside the app (see **Updates** above).
 
 ### A. Downloader app (easiest)
 
@@ -133,7 +160,7 @@ It also has a short form that's easier to type with a remote: **`aftv.news/44615
 ### C. From a phone
 Send the APK with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
 
-WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). New versions install over the old one and keep your favorites and settings.
+WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). New versions install over the old one and keep your settings, favorites, Recent, stats and your own channels.
 
 ## Build it yourself
 
@@ -147,30 +174,34 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # path to your Android SDK
 
 Or open the folder in Android Studio and choose **Build → Build APK(s)**.
 
-To sign with your own release key, create `~/.config/worldtv-signing/keystore.properties` (see **Notes** below). If you fork this repository, add your own key as the two repository secrets so GitHub Actions can publish releases.
+To sign with your own release key, create `~/.config/worldtv-signing/keystore.properties` (see **Notes** below). If you fork this repository, add your own key as the two repository secrets so GitHub Actions can publish releases, and point `UPDATE_API` in `MainActivity.java` at your repository.
 
 ## Project layout
 
 ```
 app/src/main/java/app/worldtv/
-  MainActivity.java     guide UI, playback, remote handling, search, settings
+  MainActivity.java     guide UI, playback, remote handling, search, settings, stats page, updates
   GlobeView.java        3D globe (orthographic projection drawn on a Canvas)
-  I18n.java             menu languages: translation table, translated country names, search aliases
+  I18n.java             menu languages: European translations, translated country names, search aliases
+  I18nAsia.java         Chinese, Japanese, Korean, Hindi, Vietnamese, Thai and Indonesian translations
   TvRepository.java     iptv-org channel list: download, cache, group by country/category
   RadioRepository.java  radio-browser.info client, paged loading
-  Favorites.java, Recents.java   saved favorites and recently played
+  Favorites.java, Recents.java, Customs.java, Stats.java
+                        favorites, recently played, your own channels (and playlist import), watch time
   Channel.java, Group.java, Http.java, ImageLoader.java, Util.java
 app/src/main/assets/countries.json   simplified country borders for the globe
 docs/screenshots/                    images used in this README
-.github/workflows/build.yml          builds the APK and publishes a release on every push
+.github/workflows/build.yml          builds the APK, publishes a release, keeps the newest three
 ```
 
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
+- **Versions:** each release raises `versionName` by one small step (1.1.2 → 1.1.3) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
+- **Your data stays on the TV:** settings, favorites, Recent, stats and your own channels are stored on the device and survive updates. Nothing about you is sent anywhere; the network is used only for the channel lists, channel logos, the streams themselves, and the update check on GitHub.
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
-- **Versions:** each release raises `versionName` by one small step (1.1 → 1.2) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
-- The TV channel and radio station lists are cached and downloaded again once a week by default (Settings → **Refresh lists**). **Refresh lists now** in Settings, or **Refresh** at the bottom of the menu, fetches them straight away.
+- **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.
+- **Lists** are cached and downloaded again once a week by default (Settings → **Refresh lists**). **Refresh lists now** in Settings, or **Refresh** at the bottom of the menu, fetches them straight away.
 - Webcams (a Famelack feature) are not included; there is no open directory of webcam streams.
 
 ## Credits

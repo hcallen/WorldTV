@@ -11,10 +11,12 @@ import java.util.Map;
  */
 final class I18n {
     /** Setting values, and how each language is shown in the picker (in its own language). */
-    static final String[] CODES = {"auto", "en", "es", "fr", "de", "pt", "it"};
-    static final String[] NAMES = {"Device language", "English", "Español", "Français", "Deutsch", "Português", "Italiano"};
+    static final String[] CODES = {"auto", "en", "es", "fr", "de", "pt", "it", "zh", "ja", "ko", "hi", "vi", "th", "id"};
+    static final String[] NAMES = {"Device language", "English", "Español", "Français", "Deutsch", "Português", "Italiano",
+            "中文（简体）", "日本語", "한국어", "हिन्दी", "Tiếng Việt", "ไทย", "Bahasa Indonesia"};
 
-    private static final String[] COLUMNS = {"es", "fr", "de", "pt", "it"};
+    /** Translation columns: the European languages here, the Asian ones in {@link I18nAsia}. */
+    private static final String[] COLUMNS = {"es", "fr", "de", "pt", "it", "zh", "ja", "ko", "hi", "vi", "th", "id"};
     private static final Map<String, String[]> T = new HashMap<>();
     private static int col = -1; // -1 = English
     private static Locale locale = Locale.ENGLISH;
@@ -22,9 +24,10 @@ final class I18n {
 
     static synchronized void set(String code) {
         String lang = code == null || code.equals("auto") ? Locale.getDefault().getLanguage() : code;
+        if (lang.equals("in")) lang = "id"; // Android still reports Indonesian by its old code
         col = -1;
         for (int i = 0; i < COLUMNS.length; i++) if (COLUMNS[i].equals(lang)) col = i;
-        locale = col < 0 ? Locale.ENGLISH : new Locale(COLUMNS[col]);
+        locale = col < 0 ? Locale.ENGLISH : lang.equals("zh") ? Locale.SIMPLIFIED_CHINESE : new Locale(lang);
         collator = Collator.getInstance(locale);
         collator.setStrength(Collator.PRIMARY); // ignore case and accents when sorting
     }
@@ -108,12 +111,45 @@ final class I18n {
         return a == null ? "" : a;
     }
 
+    /** Sorts channels by name in the menu language, using precomputed keys (fast for 10,000+ stations). */
+    static synchronized void sortByName(java.util.List<Channel> list) {
+        java.util.List<Object[]> keyed = new java.util.ArrayList<>(list.size());
+        // Leading symbols ("_DEEJAY", "- DJ", ".977") don't count, so names file under their first letter or digit.
+        for (Channel c : list) keyed.add(new Object[]{collator.getCollationKey(c.name.replaceFirst("^[^\\p{L}\\p{N}]+", "")), c});
+        java.util.Collections.sort(keyed, (x, y) -> ((java.text.CollationKey) x[0]).compareTo((java.text.CollationKey) y[0]));
+        for (int i = 0; i < list.size(); i++) list.set(i, (Channel) keyed.get(i)[1]);
+    }
+
     static synchronized int compare(String a, String b) {
         return collator.compare(a, b);
     }
 
+    private static String[] row(String en) {
+        String[] r = T.get(en);
+        if (r == null) T.put(en, r = new String[COLUMNS.length]);
+        return r;
+    }
+
+    /** Spanish, French, German, Portuguese, Italian. */
     private static void m(String en, String es, String fr, String de, String pt, String it) {
-        T.put(en, new String[]{es, fr, de, pt, it});
+        String[] r = row(en);
+        r[0] = es;
+        r[1] = fr;
+        r[2] = de;
+        r[3] = pt;
+        r[4] = it;
+    }
+
+    /** Chinese (Simplified), Japanese, Korean, Hindi, Vietnamese, Thai, Indonesian. */
+    static void a(String en, String zh, String ja, String ko, String hi, String vi, String th, String id) {
+        String[] r = row(en);
+        r[5] = zh;
+        r[6] = ja;
+        r[7] = ko;
+        r[8] = hi;
+        r[9] = vi;
+        r[10] = th;
+        r[11] = id;
     }
 
     static {
@@ -145,18 +181,9 @@ final class I18n {
         m("Nothing playing", "No se reproduce nada", "Rien en lecture", "Es läuft nichts", "Nada tocando", "Niente in riproduzione");
         m("Pick a channel", "Elige un canal", "Choisissez une chaîne", "Wähle einen Sender", "Escolha um canal", "Scegli un canale");
         m("OK  ·  play, then full screen", "OK  ·  reproducir, luego pantalla completa", "OK  ·  lire, puis plein écran", "OK  ·  abspielen, dann Vollbild", "OK  ·  tocar, depois tela cheia", "OK  ·  riproduci, poi schermo intero");
-        m("←  ·  show the menu, again for search", "←  ·  mostrar el menú, otra vez para buscar", "←  ·  afficher le menu, encore pour rechercher", "←  ·  Menü zeigen, nochmal für Suche", "←  ·  mostrar o menu, de novo para pesquisar", "←  ·  mostra il menu, ancora per cercare");
         m("Hold ↑  ·  jump to the TV / Radio switch", "Mantén ↑  ·  ir al selector TV / Radio", "↑ maintenu  ·  aller au choix TV / Radio", "↑ halten  ·  zum TV-/Radio-Schalter", "Segure ↑  ·  ir ao seletor TV / Rádio", "Tieni premuto ↑  ·  vai al selettore TV / Radio");
-        m("BACK in the menu  ·  🌍 globe", "ATRÁS en el menú  ·  🌍 globo", "RETOUR dans le menu  ·  🌍 globe", "ZURÜCK im Menü  ·  🌍 Globus", "VOLTAR no menu  ·  🌍 globo", "INDIETRO nel menu  ·  🌍 globo");
         m("Hold OK  ·  add / remove favorite", "Mantén OK  ·  añadir / quitar favorito", "OK maintenu  ·  ajouter / retirer des favoris", "OK halten  ·  Favorit hinzufügen / entfernen", "Segure OK  ·  adicionar / remover favorito", "Tieni premuto OK  ·  aggiungi / togli preferito");
         m("↑ ↓ in full screen  ·  change channel", "↑ ↓ en pantalla completa  ·  cambiar de canal", "↑ ↓ en plein écran  ·  changer de chaîne", "↑ ↓ im Vollbild  ·  Sender wechseln", "↑ ↓ em tela cheia  ·  mudar de canal", "↑ ↓ a schermo intero  ·  cambia canale");
-        m("BACK  ·  return to the guide", "ATRÁS  ·  volver a la guía", "RETOUR  ·  revenir au guide", "ZURÜCK  ·  zurück zur Übersicht", "VOLTAR  ·  voltar ao guia", "INDIETRO  ·  torna alla guida");
-        m("Streams: iptv-org community list and radio-browser.info. WorldTV hosts no video; some channels may be offline or region-locked.",
-                "Fuentes: lista comunitaria de iptv-org y radio-browser.info. WorldTV no aloja vídeo; algunos canales pueden estar caídos o bloqueados en tu región.",
-                "Sources : liste communautaire iptv-org et radio-browser.info. WorldTV n'héberge aucune vidéo ; certaines chaînes peuvent être hors ligne ou bloquées dans votre région.",
-                "Quellen: Community-Liste von iptv-org und radio-browser.info. WorldTV hostet keine Videos; manche Sender sind evtl. offline oder in deiner Region gesperrt.",
-                "Fontes: lista da comunidade iptv-org e radio-browser.info. O WorldTV não hospeda vídeo; alguns canais podem estar fora do ar ou bloqueados na sua região.",
-                "Fonti: elenco della comunità iptv-org e radio-browser.info. WorldTV non ospita video; alcuni canali possono essere offline o bloccati nella tua zona.");
         m("Country", "País", "Pays", "Land", "País", "Paese");
         m("OK to open", "OK para abrir", "OK pour ouvrir", "OK zum Öffnen", "OK para abrir", "OK per aprire");
         m("1 channel", "1 canal", "1 chaîne", "1 Sender", "1 canal", "1 canale");
@@ -172,10 +199,6 @@ final class I18n {
 
         // ---- Mode switch
         m("Live TV", "TV en directo", "TV en direct", "Live-TV", "TV ao vivo", "TV in diretta");
-        m("Now browsing live TV channels from every country", "Ahora ves canales de TV en directo de todos los países", "Vous parcourez les chaînes TV en direct de tous les pays", "Du siehst jetzt Live-TV-Sender aus allen Ländern", "Agora você vê canais de TV ao vivo de todos os países", "Ora stai sfogliando i canali TV in diretta di tutti i paesi");
-        m("Now browsing internet radio stations from every country", "Ahora ves emisoras de radio por internet de todos los países", "Vous parcourez les radios internet de tous les pays", "Du siehst jetzt Internetradiosender aus allen Ländern", "Agora você vê estações de rádio online de todos os países", "Ora stai sfogliando le radio online di tutti i paesi");
-        m("“%s” keeps playing until you pick a channel", "«%s» sigue sonando hasta que elijas un canal", "« %s » continue jusqu'à ce que vous choisissiez une chaîne", "„%s“ läuft weiter, bis du einen Sender wählst", "“%s” continua tocando até você escolher um canal", "«%s» continua finché non scegli un canale");
-        m("“%s” keeps playing until you pick a station", "«%s» sigue sonando hasta que elijas una emisora", "« %s » continue jusqu'à ce que vous choisissiez une station", "„%s“ läuft weiter, bis du einen Sender wählst", "“%s” continua tocando até você escolher uma estação", "«%s» continua finché non scegli una stazione");
 
         // ---- Loading, empty and error messages
         m("TV channels", "Canales de TV", "Chaînes TV", "TV-Sender", "Canais de TV", "Canali TV");
@@ -262,6 +285,95 @@ final class I18n {
         m("Refresh", "Actualizar", "Actualiser", "Aktualisieren", "Atualizar", "Aggiorna");
         m("Refreshing the lists…", "Actualizando las listas…", "Actualisation des listes…", "Listen werden aktualisiert…", "Atualizando as listas…", "Aggiornamento degli elenchi…");
         m("Still playing: %s", "Sigue sonando: %s", "Toujours en lecture : %s", "Läuft weiter: %s", "Ainda tocando: %s", "Ancora in riproduzione: %s");
+        // ---- Stats
+        m("Stats", "Estadísticas", "Statistiques", "Statistik", "Estatísticas", "Statistiche");
+        m("Time spent watching and listening on this TV  ·  BACK to close", "Tiempo de TV y radio en este televisor  ·  ATRÁS para cerrar", "Temps passé à regarder et écouter sur cette TV  ·  RETOUR pour fermer", "Seh- und Hörzeit auf diesem Fernseher  ·  ZURÜCK zum Schließen", "Tempo assistindo e ouvindo nesta TV  ·  VOLTAR para fechar", "Tempo di visione e ascolto su questa TV  ·  INDIETRO per chiudere");
+        m("Watched in total", "Visto en total", "Temps total de visionnage", "Insgesamt gesehen", "Total assistido", "Visto in totale");
+        m("Listened in total", "Escuchado en total", "Temps total d'écoute", "Insgesamt gehört", "Total ouvido", "Ascoltato in totale");
+        m("Last 7 days", "Últimos 7 días", "7 derniers jours", "Letzte 7 Tage", "Últimos 7 dias", "Ultimi 7 giorni");
+        m("Channels watched", "Canales vistos", "Chaînes regardées", "Gesehene Sender", "Canais assistidos", "Canali guardati");
+        m("Stations listened to", "Emisoras escuchadas", "Stations écoutées", "Gehörte Sender", "Estações ouvidas", "Stazioni ascoltate");
+        m("Most watched channels", "Canales más vistos", "Chaînes les plus regardées", "Meistgesehene Sender", "Canais mais assistidos", "Canali più visti");
+        m("Most played stations", "Emisoras más escuchadas", "Stations les plus écoutées", "Meistgehörte Sender", "Estações mais ouvidas", "Stazioni più ascoltate");
+        m("Top countries", "Países principales", "Pays les plus suivis", "Top-Länder", "Principais países", "Paesi principali");
+        m("Nothing yet", "Nada todavía", "Rien pour l'instant", "Noch nichts", "Nada ainda", "Ancora niente");
+        m("%d h %d min", "%d h %d min", "%d h %d min", "%d Std. %d Min.", "%d h %d min", "%d h %d min");
+        m("%d min", "%d min", "%d min", "%d Min.", "%d min", "%d min");
+        m("under a minute", "menos de un minuto", "moins d'une minute", "unter einer Minute", "menos de um minuto", "meno di un minuto");
+        m("Stats are kept only on this TV.", "Las estadísticas solo se guardan en este televisor.", "Les statistiques restent sur cette TV.", "Die Statistik bleibt auf diesem Fernseher.", "As estatísticas ficam só nesta TV.", "Le statistiche restano solo su questa TV.");
+        m("Clear stats", "Borrar estadísticas", "Effacer les statistiques", "Statistik löschen", "Limpar estatísticas", "Cancella le statistiche");
+        m("Clears all watching and listening times", "Borra todos los tiempos de TV y radio", "Efface tous les temps de visionnage et d'écoute", "Löscht alle Seh- und Hörzeiten", "Apaga todos os tempos de TV e rádio", "Cancella tutti i tempi di visione e ascolto");
+        m("Stats cleared", "Estadísticas borradas", "Statistiques effacées", "Statistik gelöscht", "Estatísticas apagadas", "Statistiche azzerate");
+
+        // ---- Updates
+        m("About", "Acerca de", "À propos", "Info", "Sobre", "Informazioni");
+        m("Check for updates", "Buscar actualizaciones", "Rechercher des mises à jour", "Nach Updates suchen", "Verificar atualizações", "Cerca aggiornamenti");
+        m("Installed version: %s", "Versión instalada: %s", "Version installée : %s", "Installierte Version: %s", "Versão instalada: %s", "Versione installata: %s");
+        m("Version %s is available", "La versión %s está disponible", "La version %s est disponible", "Version %s ist verfügbar", "A versão %s está disponível", "È disponibile la versione %s");
+        m("Check", "Buscar", "Vérifier", "Prüfen", "Verificar", "Verifica");
+        m("Checking…", "Buscando…", "Vérification…", "Wird geprüft…", "Verificando…", "Verifica in corso…");
+        m("Up to date", "Actualizada", "À jour", "Aktuell", "Atualizado", "Aggiornata");
+        m("Install %s", "Instalar %s", "Installer %s", "%s installieren", "Instalar %s", "Installa %s");
+        m("Downloading…", "Descargando…", "Téléchargement…", "Wird geladen…", "Baixando…", "Download in corso…");
+        m("Couldn't check", "No se pudo comprobar", "Échec de la vérification", "Prüfung fehlgeschlagen", "Não foi possível verificar", "Verifica non riuscita");
+        m("Couldn't install the update", "No se pudo instalar la actualización", "Impossible d'installer la mise à jour", "Update konnte nicht installiert werden", "Não foi possível instalar a atualização", "Impossibile installare l'aggiornamento");
+        m("Try again", "Reintentar", "Réessayer", "Erneut versuchen", "Tentar de novo", "Riprova");
+
+        m("Update available", "Actualización disponible", "Mise à jour disponible", "Update verfügbar", "Atualização disponível", "Aggiornamento disponibile");
+        m("WorldTV %s is ready to install. You have %s.", "WorldTV %s está lista para instalar. Tienes la %s.", "WorldTV %s est prête à être installée. Vous avez la %s.", "WorldTV %s kann installiert werden. Installiert ist %s.", "O WorldTV %s está pronto para instalar. Você tem a %s.", "WorldTV %s è pronta da installare. Hai la %s.");
+        m("Install now", "Instalar ahora", "Installer maintenant", "Jetzt installieren", "Instalar agora", "Installa ora");
+        m("Later", "Más tarde", "Plus tard", "Später", "Depois", "Più tardi");
+
+        // ---- My channels / My stations
+        m("My channels", "Mis canales", "Mes chaînes", "Meine Sender", "Meus canais", "I miei canali");
+        m("My stations", "Mis emisoras", "Mes stations", "Meine Radiosender", "Minhas estações", "Le mie stazioni");
+        m("Add a channel", "Añadir un canal", "Ajouter une chaîne", "Sender hinzufügen", "Adicionar um canal", "Aggiungi un canale");
+        m("Add a station", "Añadir una emisora", "Ajouter une station", "Radiosender hinzufügen", "Adicionar uma estação", "Aggiungi una stazione");
+        m("A stream link, or an .m3u playlist to add many at once", "Un enlace de emisión, o una lista .m3u para añadir muchos a la vez", "Un lien de flux, ou une liste .m3u pour en ajouter plusieurs d'un coup", "Ein Stream-Link oder eine .m3u-Liste, um viele auf einmal hinzuzufügen", "Um link de transmissão, ou uma lista .m3u para adicionar vários de uma vez", "Un link di streaming, o una playlist .m3u per aggiungerne molti insieme");
+        m("A stream link (.mp3, .aac, .m3u8, .pls, .m3u)", "Un enlace de emisión (.mp3, .aac, .m3u8, .pls, .m3u)", "Un lien de flux (.mp3, .aac, .m3u8, .pls, .m3u)", "Ein Stream-Link (.mp3, .aac, .m3u8, .pls, .m3u)", "Um link de transmissão (.mp3, .aac, .m3u8, .pls, .m3u)", "Un link di streaming (.mp3, .aac, .m3u8, .pls, .m3u)");
+        m("Name (optional)", "Nombre (opcional)", "Nom (facultatif)", "Name (optional)", "Nome (opcional)", "Nome (facoltativo)");
+        m("Link (http:// or https://)", "Enlace (http:// o https://)", "Lien (http:// ou https://)", "Link (http:// oder https://)", "Link (http:// ou https://)", "Link (http:// o https://)");
+        m("Save", "Guardar", "Enregistrer", "Speichern", "Salvar", "Salva");
+        m("Cancel", "Cancelar", "Annuler", "Abbrechen", "Cancelar", "Annulla");
+        m("Adding…", "Añadiendo…", "Ajout…", "Wird hinzugefügt…", "Adicionando…", "Aggiunta…");
+        m("Added %s", "Añadido: %s", "Ajouté : %s", "Hinzugefügt: %s", "Adicionado: %s", "Aggiunto: %s");
+        m("Added %d channels", "Se añadieron %d canales", "%d chaînes ajoutées", "%d Sender hinzugefügt", "%d canais adicionados", "%d canali aggiunti");
+        m("Added %d stations", "Se añadieron %d emisoras", "%d stations ajoutées", "%d Radiosender hinzugefügt", "%d estações adicionadas", "%d stazioni aggiunte");
+        m("Enter a link that starts with http:// or https://", "Escribe un enlace que empiece por http:// o https://", "Saisissez un lien commençant par http:// ou https://", "Gib einen Link ein, der mit http:// oder https:// beginnt", "Digite um link que comece com http:// ou https://", "Inserisci un link che inizi con http:// o https://");
+        m("Couldn't read that link", "No se pudo leer ese enlace", "Impossible de lire ce lien", "Dieser Link konnte nicht gelesen werden", "Não foi possível ler esse link", "Impossibile leggere quel link");
+        m("Removed %s", "Eliminado: %s", "Supprimé : %s", "Entfernt: %s", "Removido: %s", "Rimosso: %s");
+
+        m("Sort lists", "Ordenar listas", "Trier les listes", "Listen sortieren", "Ordenar listas", "Ordina gli elenchi");
+        m("Most popular", "Más populares", "Les plus populaires", "Am beliebtesten", "Mais populares", "Più popolari");
+        m("A–Z", "A–Z", "A–Z", "A–Z", "A–Z", "A–Z");
+
+        // ---- On-screen key hints
+        m("OK  ·  open", "OK  ·  abrir", "OK  ·  ouvrir", "OK  ·  öffnen", "OK  ·  abrir", "OK  ·  apri");
+        m("→  ·  go into the list", "→  ·  entrar en la lista", "→  ·  aller dans la liste", "→  ·  in die Liste", "→  ·  entrar na lista", "→  ·  vai all'elenco");
+        m("←  ·  search", "←  ·  buscar", "←  ·  rechercher", "←  ·  Suche", "←  ·  pesquisar", "←  ·  cerca");
+        m("BACK  ·  🌍 globe", "ATRÁS  ·  🌍 globo", "RETOUR  ·  🌍 globe", "ZURÜCK  ·  🌍 Globus", "VOLTAR  ·  🌍 globo", "INDIETRO  ·  🌍 globo");
+        m("←  ·  show the menu", "←  ·  mostrar el menú", "←  ·  afficher le menu", "←  ·  Menü zeigen", "←  ·  mostrar o menu", "←  ·  mostra il menu");
+        m("←  ·  back to the menu", "←  ·  volver al menú", "←  ·  retour au menu", "←  ·  zurück zum Menü", "←  ·  voltar ao menu", "←  ·  torna al menu");
+        m("↑ at the top  ·  category filters", "↑ arriba del todo  ·  filtros por categoría", "↑ tout en haut  ·  filtres par catégorie", "↑ ganz oben  ·  Kategoriefilter", "↑ no topo  ·  filtros por categoria", "↑ in cima  ·  filtri per categoria");
+        m("Hold ↑  ·  top of the list", "Mantén ↑  ·  inicio de la lista", "↑ maintenu  ·  haut de la liste", "↑ halten  ·  Listenanfang", "Segure ↑  ·  topo da lista", "Tieni premuto ↑  ·  inizio dell'elenco");
+        m("Hold OK  ·  remove from this list", "Mantén OK  ·  quitar de esta lista", "OK maintenu  ·  retirer de cette liste", "OK halten  ·  aus dieser Liste entfernen", "Segure OK  ·  remover desta lista", "Tieni premuto OK  ·  togli da questo elenco");
+        m("← →  ·  pick a category", "← →  ·  elegir categoría", "← →  ·  choisir une catégorie", "← →  ·  Kategorie wählen", "← →  ·  escolher categoria", "← →  ·  scegli una categoria");
+        m("OK  ·  show only this category", "OK  ·  mostrar solo esta categoría", "OK  ·  n'afficher que cette catégorie", "OK  ·  nur diese Kategorie zeigen", "OK  ·  mostrar só esta categoria", "OK  ·  mostra solo questa categoria");
+        m("↓  ·  back to the list", "↓  ·  volver a la lista", "↓  ·  retour à la liste", "↓  ·  zurück zur Liste", "↓  ·  voltar à lista", "↓  ·  torna all'elenco");
+        m("OK  ·  switch between TV and Radio", "OK  ·  cambiar entre TV y Radio", "OK  ·  passer de la TV à la radio", "OK  ·  zwischen TV und Radio wechseln", "OK  ·  alternar entre TV e Rádio", "OK  ·  passa tra TV e Radio");
+        m("↑  ·  🔍 search and 🌍 globe", "↑  ·  🔍 buscar y 🌍 globo", "↑  ·  🔍 recherche et 🌍 globe", "↑  ·  🔍 Suche und 🌍 Globus", "↑  ·  🔍 pesquisa e 🌍 globo", "↑  ·  🔍 cerca e 🌍 globo");
+        m("↓  ·  back to the menu", "↓  ·  volver al menú", "↓  ·  retour au menu", "↓  ·  zurück zum Menü", "↓  ·  voltar ao menu", "↓  ·  torna al menu");
+        m("OK  ·  search", "OK  ·  buscar", "OK  ·  rechercher", "OK  ·  suchen", "OK  ·  pesquisar", "OK  ·  cerca");
+        m("OK  ·  open the globe", "OK  ·  abrir el globo", "OK  ·  ouvrir le globe", "OK  ·  Globus öffnen", "OK  ·  abrir o globo", "OK  ·  apri il globo");
+        m("↓  ·  TV / Radio switch", "↓  ·  selector TV / Radio", "↓  ·  choix TV / Radio", "↓  ·  TV-/Radio-Schalter", "↓  ·  seletor TV / Rádio", "↓  ·  selettore TV / Radio");
+        m("Type a name, then ✓ on the keyboard", "Escribe un nombre y pulsa ✓ en el teclado", "Tapez un nom, puis ✓ sur le clavier", "Namen eingeben, dann ✓ auf der Tastatur", "Digite um nome e depois ✓ no teclado", "Scrivi un nome, poi ✓ sulla tastiera");
+        m("↓  ·  results", "↓  ·  resultados", "↓  ·  résultats", "↓  ·  Ergebnisse", "↓  ·  resultados", "↓  ·  risultati");
+
+        m("Radio popularity uses listener counts; TV has none, so it uses your viewing", "La popularidad de la radio usa las escuchas; la TV no tiene datos, así que usa lo que ves", "La popularité radio vient des écoutes ; la TV n'en a pas, donc vos visionnages servent", "Radio-Beliebtheit nach Aufrufen; für TV gibt es keine Daten, daher zählt, was du siehst", "A popularidade do rádio usa a audiência; a TV não tem dados, então usa o que você assiste", "La popolarità radio usa gli ascolti; la TV non ne ha, quindi conta ciò che guardi");
+        m("Most played by you", "Lo que más reproduces", "Les plus lus par vous", "Am meisten von dir gespielt", "Mais tocados por você", "I più riprodotti da te");
+        m("Closed captions", "Subtítulos", "Sous-titres", "Untertitel", "Legendas", "Sottotitoli");
+        m("Shown when a channel includes them", "Se muestran cuando el canal los incluye", "Affichés quand la chaîne en propose", "Werden gezeigt, wenn der Sender welche hat", "Exibidas quando o canal as inclui", "Mostrati quando il canale li include");
+        m("Same as the TV", "Como el televisor", "Comme la TV", "Wie am Fernseher", "Igual à TV", "Come la TV");
         m("Clear favorites", "Borrar favoritos", "Effacer les favoris", "Favoriten löschen", "Limpar favoritos", "Cancella i preferiti");
         m("No favorites saved", "No hay favoritos guardados", "Aucun favori enregistré", "Keine Favoriten gespeichert", "Nenhum favorito salvo", "Nessun preferito salvato");
         m("Removes all %d TV and radio favorites", "Quita los %d favoritos de TV y radio", "Retire les %d favoris TV et radio", "Entfernt alle %d TV- und Radio-Favoriten", "Remove os %d favoritos de TV e rádio", "Rimuove tutti i %d preferiti TV e radio");
@@ -321,6 +433,8 @@ final class I18n {
         m("Christian & gospel", "Cristiana y gospel", "Chrétienne et gospel", "Christlich & Gospel", "Cristã e gospel", "Cristiana e gospel");
         m("Chill & lounge", "Chill y lounge", "Chill et lounge", "Chill & Lounge", "Chill e lounge", "Chill e lounge");
         m("World & folk", "Músicas del mundo y folk", "Musiques du monde et folk", "Weltmusik & Folk", "Música do mundo e folk", "World e folk");
+
+        I18nAsia.load();
     }
 
     private I18n() {

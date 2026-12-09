@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Settings → Check for updates installs a newer release; Android asks the viewer to confirm. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Runs on Google TV / Android TV, and also on phones and tablets. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -16,8 +18,12 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="true">
 
+        <!-- The TV launcher entry carries the named icon and the banner: Google TV shows the banner, while
+             Fire TV's home screen shows this activity's icon (for apps not from the Amazon Appstore). -->
         <activity
             android:name=".MainActivity"
+            android:banner="@drawable/banner"
+            android:icon="@mipmap/ic_launcher_named"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:exported="true"
             android:launchMode="singleTask"

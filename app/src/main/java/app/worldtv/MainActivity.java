@@ -1,6 +1,10 @@
 package app.worldtv;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.os.Build;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -43,12 +47,25 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
+import androidx.media3.common.C;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -84,6 +101,10 @@ public class MainActivity extends Activity {
     private RadioRepository radio;
     private Favorites favorites;
     private Recents recents;
+    private Customs customs;
+    private Stats stats;
+    private Channel countedChannel; // what play time is currently being counted for
+    private long countingSince;
     private boolean recorded; // whether the current channel has been added to Recent yet
     private ImageLoader images;
     private ExoPlayer player;
@@ -126,6 +147,7 @@ public class MainActivity extends Activity {
     private View previewSlot;
     private SurfaceView surface;
     private ImageView audioLogo;
+    private TextView captionView;
     private View videoCover;
     private ProgressBar spinner;
     private GroupAdapter groupAdapter;
@@ -147,6 +169,8 @@ public class MainActivity extends Activity {
         applyRefreshInterval();
         favorites = new Favorites(prefs);
         recents = new Recents(prefs);
+        customs = new Customs(prefs);
+        stats = new Stats(prefs);
         images = new ImageLoader();
         I18n.set(setting("lang", "auto"));
         buildUi();
@@ -160,6 +184,7 @@ public class MainActivity extends Activity {
         }
         showMode();
         if (reopeningSettings) showSettings();
+        else ui.postDelayed(this::checkForUpdateAtStart, 4000);
     }
 
     @Override
@@ -167,6 +192,8 @@ public class MainActivity extends Activity {
         super.onStart();
         if (stopped && current != null && !failed) startSource();
         stopped = false;
+        ui.removeCallbacks(statsTick);
+        ui.postDelayed(statsTick, 30_000);
     }
 
     @Override
@@ -174,8 +201,30 @@ public class MainActivity extends Activity {
         super.onStop();
         stopped = true;
         ui.removeCallbacks(stallCheck);
+        recordPlayTime();
+        countingSince = 0; // the player stops below; nothing to count until it plays again
+        ui.removeCallbacks(statsTick);
+        stats.save();
         if (player != null) player.stop();
     }
+
+    /** Adds the time since the last call to whatever was playing, then starts counting again if still playing. */
+    private void recordPlayTime() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (countingSince > 0 && countedChannel != null) stats.add(countedChannel, now - countingSince);
+        boolean playing = player != null && player.isPlaying() && current != null;
+        countingSince = playing ? now : 0;
+        countedChannel = playing ? current : null;
+    }
+
+    private final Runnable statsTick = new Runnable() {
+        @Override
+        public void run() {
+            recordPlayTime();
+            stats.save();
+            ui.postDelayed(this, 30_000);
+        }
+    };
 
     @Override
     protected void onDestroy() {
@@ -311,17 +360,10 @@ public class MainActivity extends Activity {
         nowMeta = text(14, MUTED, false);
         nowMeta.setMaxLines(3);
         right.addView(nowMeta);
-        TextView hints = text(14, MUTED, false);
-        hints.setLineSpacing(dp(5), 1f);
-        hints.setPadding(0, dp(22), 0, 0);
-        hints.setText(I18n.t("OK  ·  play, then full screen") + "\n"
-                + I18n.t("←  ·  show the menu, again for search") + "\n"
-                + I18n.t("Hold ↑  ·  jump to the TV / Radio switch") + "\n"
-                + I18n.t("BACK in the menu  ·  🌍 globe") + "\n"
-                + I18n.t("Hold OK  ·  add / remove favorite") + "\n"
-                + I18n.t("↑ ↓ in full screen  ·  change channel") + "\n"
-                + I18n.t("BACK  ·  return to the guide"));
-        right.addView(hints);
+        hintsView = text(14, MUTED, false);
+        hintsView.setLineSpacing(dp(5), 1f);
+        hintsView.setPadding(0, dp(22), 0, 0);
+        right.addView(hintsView);
         // The data sources and disclaimer are on the Settings page; here they would run off the bottom.
         browse.addView(right, new LinearLayout.LayoutParams(dp(320), MATCH));
         rightPane = right;
@@ -330,12 +372,14 @@ public class MainActivity extends Activity {
             if (now == null || fullscreen) return;
             if (isInside(now, midPane)) setLeftCollapsed(on("foldMenu", true));
             else if (isInside(now, leftPane)) setLeftCollapsed(false);
+            updateHints(now);
         });
 
         // Player (moves between the preview slot and full screen)
         playerBox = new FrameLayout(this);
         playerBox.setBackgroundColor(Color.BLACK);
-        playerBox.setFocusable(true);
+        // Focusable only in full screen; in the guide it would catch → from the menu (it sits to the right).
+        playerBox.setFocusable(false);
         surface = new SurfaceView(this);
         playerBox.addView(surface, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
         // Hides the previous stream's last frame until the new one draws (radio never does).
@@ -351,6 +395,14 @@ public class MainActivity extends Activity {
         spinner.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
         spinner.setVisibility(View.GONE);
         playerBox.addView(spinner, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
+        captionView = text(15, Color.WHITE, false);
+        captionView.setGravity(Gravity.CENTER);
+        captionView.setPadding(dp(8), dp(3), dp(8), dp(4));
+        captionView.setBackgroundColor(0xB0000000);
+        captionView.setVisibility(View.GONE);
+        FrameLayout.LayoutParams cap = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        cap.bottomMargin = dp(10);
+        playerBox.addView(captionView, cap);
         statusText = text(15, TEXT, false);
         statusText.setGravity(Gravity.CENTER);
         statusText.setPadding(dp(16), dp(10), dp(16), dp(10));
@@ -401,6 +453,7 @@ public class MainActivity extends Activity {
             if (g.type == Group.REFRESH) { refresh(); return; }
             if (g.type == Group.GLOBE) { showGlobe(); return; }
             if (g.type == Group.SETTINGS) { showSettings(); return; }
+            if (g.type == Group.STATS) { showStats(); return; }
             if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
             if (g != currentGroup) openGroup(g);
             if (g.type == Group.SEARCH) {
@@ -412,12 +465,16 @@ public class MainActivity extends Activity {
 
         channelList.setOnItemClickListener((parent, view, position, id) -> {
             int nc = shownCountries.size();
-            if (position < nc) openCountry(shownCountries.get(position));
-            else onChannelClicked(position - nc);
+            if (position < nc) {
+                Group g = shownCountries.get(position);
+                if (g.type == Group.ADD_CUSTOM) showAddCustom();
+                else openCountry(g);
+            } else {
+                onChannelClicked(position - nc);
+            }
         });
         channelList.setOnItemLongClickListener((parent, view, position, id) -> {
-            int i = position - shownCountries.size();
-            if (i >= 0 && i < shown.size()) toggleFavorite(shown.get(i));
+            longPressRow(position);
             return true;
         });
 
@@ -446,11 +503,81 @@ public class MainActivity extends Activity {
         buildGlobe();
         buildSettings();
         buildModeBanner();
+        buildStats();
+        buildUpdatePopup();
+        buildAddCustom();
 
         previewSlot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (!fullscreen) v.post(this::layoutPlayer);
         });
         playerBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.post(this::fitVideo));
+    }
+
+    private boolean listLongHandled;
+
+    /** Holding OK on a row: in My channels / My stations it removes the entry; elsewhere it's a favorite. */
+    private void longPressRow(int position) {
+        int i = position - shownCountries.size();
+        if (i < 0 || i >= shown.size()) return;
+        if (currentGroup != null && currentGroup.type == Group.CUSTOM) removeCustom(shown.get(i));
+        else toggleFavorite(shown.get(i));
+    }
+
+    private static boolean isArrow(int k) {
+        return k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN
+                || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
+    }
+
+    /** True when this arrow would move focus off a full-screen page onto what's hidden behind it. */
+    private boolean leavesPage(View page, int k) {
+        View f = getCurrentFocus();
+        if (f == null || !isInside(f, page)) return true;
+        int dir = k == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : k == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN
+                : k == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
+        View next = android.view.FocusFinder.getInstance().findNextFocus(root, f, dir);
+        return next == null || !isInside(next, page);
+    }
+
+    private TextView hintsView;
+
+    /** The remote keys under the preview, for wherever focus is right now. */
+    private void updateHints(View f) {
+        if (hintsView == null) return;
+        List<String> h = new ArrayList<>();
+        if (f == leftList) {
+            h.add("OK  ·  open");
+            h.add("→  ·  go into the list");
+            h.add("←  ·  search");
+            h.add("Hold ↑  ·  jump to the TV / Radio switch");
+            h.add("BACK  ·  🌍 globe");
+        } else if (f == modeTv || f == modeRadio) {
+            h.add("OK  ·  switch between TV and Radio");
+            h.add("↑  ·  🔍 search and 🌍 globe");
+            h.add("↓  ·  back to the menu");
+        } else if (f == searchButton || f == globeButton) {
+            h.add(f == searchButton ? "OK  ·  search" : "OK  ·  open the globe");
+            h.add("↓  ·  TV / Radio switch");
+        } else if (f == searchBox) {
+            h.add("Type a name, then ✓ on the keyboard");
+            h.add("↓  ·  results");
+            h.add(leftCollapsed ? "←  ·  show the menu" : "←  ·  back to the menu");
+        } else if (f != null && f.getParent() == chipRow) {
+            h.add("← →  ·  pick a category");
+            h.add("OK  ·  show only this category");
+            h.add("↓  ·  back to the list");
+        } else {
+            // The channel / station list (also the default before anything has focus).
+            boolean custom = currentGroup != null && currentGroup.type == Group.CUSTOM;
+            h.add("OK  ·  play, then full screen");
+            h.add(custom ? "Hold OK  ·  remove from this list" : "Hold OK  ·  add / remove favorite");
+            if (chipScroll.getVisibility() == View.VISIBLE) h.add("↑ at the top  ·  category filters");
+            h.add("Hold ↑  ·  top of the list");
+            h.add(leftCollapsed ? "←  ·  show the menu" : "←  ·  back to the menu");
+            h.add("↑ ↓ in full screen  ·  change channel");
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String line : h) sb.append(sb.length() > 0 ? "\n" : "").append(I18n.t(line));
+        hintsView.setText(sb);
     }
 
     private static boolean isInside(View v, View parent) {
@@ -476,7 +603,7 @@ public class MainActivity extends Activity {
 
     /** Moves focus to the left menu, unfolding it first if it is hidden. */
     private void focusLeft() {
-        if (settingsShowing() || globeShowing()) return; // don't pull focus out from under an overlay
+        if (settingsShowing() || statsShowing() || globeShowing() || updatePopupShowing() || addCustomShowing()) return; // don't pull focus out from under an overlay
         setLeftCollapsed(false);
         leftList.requestFocus();
     }
@@ -533,6 +660,28 @@ public class MainActivity extends Activity {
         ui.postDelayed(applyLanguage, 1200);
     }
 
+    /** Settings → Closed captions: "same as the TV" follows the TV's own caption switch. */
+    private boolean captionsOn() {
+        String v = setting("captions", "system");
+        if (v.equals("system")) {
+            android.view.accessibility.CaptioningManager cm =
+                    (android.view.accessibility.CaptioningManager) getSystemService(Context.CAPTIONING_SERVICE);
+            return cm != null && cm.isEnabled();
+        }
+        return v.equals("on");
+    }
+
+    private void applyCaptions() {
+        if (player == null) return;
+        boolean on = captionsOn();
+        TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on);
+        if (on) b.setPreferredTextLanguage(Locale.getDefault().getLanguage()).setSelectUndeterminedTextLanguage(true);
+        player.setTrackSelectionParameters(b.build());
+        if (!on && captionView != null) captionView.setVisibility(View.GONE);
+    }
+
     private void applyVolume() {
         if (player != null) player.setVolume(fullscreen || on("previewSound", true) ? 1f : 0f);
     }
@@ -585,6 +734,15 @@ public class MainActivity extends Activity {
                     }
                 });
 
+        choice("sortOrder", "Sort lists", "Radio popularity uses listener counts; TV has none, so it uses your viewing",
+                new String[]{"popular", "mine", "az"}, new String[]{"Most popular", "Most played by you", "A–Z"},
+                "popular", () -> {
+                    if (currentGroup != null) {
+                        Group g = currentGroup;
+                        currentGroup = null;
+                        openGroup(g);
+                    }
+                });
         choice("recentCount", "Recently played", "How many to remember, for TV and for radio",
                 new String[]{"0", "5", "10", "20", "50"}, new String[]{"Off", "5", "10", "20", "50"}, "10", () -> {
                     int limit = settingInt("recentCount", 10);
@@ -600,6 +758,9 @@ public class MainActivity extends Activity {
         header("Playback");
         choice("previewSound", "Sound in the preview", "Turn off to hear sound only in full screen",
                 ON_OFF, new String[]{"On", "Off"}, "on", this::applyVolume);
+        choice("captions", "Closed captions", "Shown when a channel includes them",
+                new String[]{"system", "on", "off"}, new String[]{"Same as the TV", "On", "Off"}, "system",
+                this::applyCaptions);
         choice("stallSecs", "Give up on a stream after", "How long to wait before trying the backup stream",
                 new String[]{"10", "15", "25", "40"},
                 new String[]{secs(10), secs(15), secs(25), secs(40)}, "25", null);
@@ -635,6 +796,17 @@ public class MainActivity extends Activity {
                         channelAdapter.notifyDataSetChanged();
                     }
                 }, () -> presses[0] = 0);
+        final int[] statsPresses = {0};
+        action("Clear stats", () -> I18n.t("Clears all watching and listening times"),
+                () -> statsPresses[0] == 1 ? I18n.t("Press OK again") : I18n.t("Clear"),
+                () -> {
+                    if (++statsPresses[0] < 2) return;
+                    statsPresses[0] = 0;
+                    stats.clear();
+                    countingSince = 0;
+                    recordPlayTime(); // start counting the current channel again from zero
+                    toast(I18n.t("Stats cleared"));
+                }, () -> statsPresses[0] = 0);
         final int[] recentPresses = {0};
         action("Clear recently played", () -> recentShown() == 0 ? I18n.t("Nothing played yet")
                         : I18n.f("Removes %d recently played channels and stations", recentShown()),
@@ -652,6 +824,11 @@ public class MainActivity extends Activity {
                     }
                 }, () -> recentPresses[0] = 0);
 
+        header("About");
+        action("Check for updates", () -> I18n.f("Installed version: %s", installedVersion())
+                        + (updateState == UPDATE_AVAILABLE ? "  ·  " + I18n.f("Version %s is available", updateVersion) : ""),
+                this::updateLabel, this::checkOrInstallUpdate, () -> { });
+
         String version = "";
         try {
             version = " " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -667,6 +844,398 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(620), MATCH, Gravity.CENTER_HORIZONTAL);
         settingsOverlay.addView(settingsScroll, lp);
         root.addView(settingsOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    /** The newest release of this app on GitHub (the same place the download link points to). */
+    private static final String UPDATE_API = "https://api.github.com/repos/hcallen/WorldTV/releases/latest";
+    private static final String ACTION_INSTALL_STATUS = "app.worldtv.INSTALL_STATUS";
+    private static final int UPDATE_IDLE = 0, UPDATE_CHECKING = 1, UPDATE_CURRENT = 2, UPDATE_AVAILABLE = 3,
+            UPDATE_DOWNLOADING = 4, UPDATE_CHECK_FAILED = 5, UPDATE_INSTALL_FAILED = 6;
+    private int updateState = UPDATE_IDLE;
+    private String updateVersion, updateUrl;
+
+    private String installedVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    /** Compares dotted versions numerically: 1.1.10 is newer than 1.1.9. */
+    static int compareVersions(String a, String b) {
+        String[] x = a.split("\\D+"), y = b.split("\\D+");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int p = i < x.length && !x[i].isEmpty() ? Integer.parseInt(x[i]) : 0;
+            int q = i < y.length && !y[i].isEmpty() ? Integer.parseInt(y[i]) : 0;
+            if (p != q) return Integer.compare(p, q);
+        }
+        return 0;
+    }
+
+    private String updateLabel() {
+        switch (updateState) {
+            case UPDATE_CHECKING: return I18n.t("Checking…");
+            case UPDATE_CURRENT: return I18n.t("Up to date");
+            case UPDATE_AVAILABLE: return I18n.f("Install %s", updateVersion);
+            case UPDATE_DOWNLOADING: return I18n.t("Downloading…");
+            case UPDATE_CHECK_FAILED: return I18n.t("Couldn't check");
+            case UPDATE_INSTALL_FAILED: return I18n.t("Try again");
+            default: return I18n.t("Check");
+        }
+    }
+
+    private void refreshSettingsRows() {
+        for (Runnable r : settingsRefreshers) r.run();
+    }
+
+    /** Looks up the newest release on GitHub; calls back on the UI thread with (version, apk url), or nulls. */
+    private void fetchLatestRelease(java.util.function.BiConsumer<String, String> done) {
+        bg.execute(() -> {
+            String tag = null, url = null;
+            try {
+                JSONObject o = new JSONObject(Http.getString(UPDATE_API));
+                tag = o.optString("tag_name").replaceFirst("^v", "");
+                JSONArray assets = o.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject a = assets.getJSONObject(i);
+                        if ("WorldTV.apk".equals(a.optString("name"))) url = a.optString("browser_download_url");
+                    }
+                }
+            } catch (Exception e) {
+                tag = null;
+            }
+            final String latest = tag == null || tag.isEmpty() ? null : tag, apk = url;
+            ui.post(() -> done.accept(latest, apk));
+        });
+    }
+
+    /** First OK checks GitHub; if a newer version is there, the next OK downloads and installs it. */
+    private void checkOrInstallUpdate() {
+        if (updateState == UPDATE_CHECKING || updateState == UPDATE_DOWNLOADING) return;
+        if (updateState == UPDATE_AVAILABLE || updateState == UPDATE_INSTALL_FAILED) {
+            downloadAndInstall();
+            return;
+        }
+        updateState = UPDATE_CHECKING;
+        refreshSettingsRows();
+        fetchLatestRelease((latest, apk) -> {
+            if (latest == null) {
+                updateState = UPDATE_CHECK_FAILED;
+            } else if (apk != null && compareVersions(latest, installedVersion()) > 0) {
+                updateState = UPDATE_AVAILABLE;
+                updateVersion = latest;
+                updateUrl = apk;
+            } else {
+                updateState = UPDATE_CURRENT;
+            }
+            refreshSettingsRows();
+        });
+    }
+
+    // ------------------------------------------------------------------ my channels / my stations
+
+    private FrameLayout addCustomOverlay;
+    private TextView addTitle, addHint, addSaveButton, addCancelButton;
+    private EditText addName, addLink;
+    private boolean addBusy;
+
+    private EditText formField(String hint, boolean url) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setHint(hint);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(MUTED);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        if (url) e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        StateListDrawable sb = new StateListDrawable();
+        sb.addState(new int[]{android.R.attr.state_focused}, round(PANEL2, ACCENT, dp(2)));
+        sb.addState(new int[]{}, round(PANEL2, 0, 0));
+        e.setBackground(sb);
+        return e;
+    }
+
+    private void buildAddCustom() {
+        addCustomOverlay = new FrameLayout(this);
+        addCustomOverlay.setBackgroundColor(0x99000000);
+        addCustomOverlay.setVisibility(View.GONE);
+        LinearLayout card = vbox();
+        card.setPadding(dp(28), dp(22), dp(28), dp(22));
+        card.setBackground(round(0xFF161B22, ACCENT, dp(2)));
+        addTitle = text(20, TEXT, true);
+        card.addView(addTitle);
+        addHint = text(13, MUTED, false);
+        addHint.setPadding(0, dp(6), 0, dp(14));
+        card.addView(addHint);
+        addName = formField(I18n.t("Name (optional)"), false);
+        addName.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(MATCH, WRAP);
+        f1.bottomMargin = dp(10);
+        card.addView(addName, f1);
+        addLink = formField(I18n.t("Link (http:// or https://)"), true);
+        addLink.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        LinearLayout.LayoutParams f2 = new LinearLayout.LayoutParams(MATCH, WRAP);
+        f2.bottomMargin = dp(18);
+        card.addView(addLink, f2);
+        addName.setOnEditorActionListener((v, id, ev) -> {
+            focusField(addLink);
+            return true;
+        });
+        addLink.setOnEditorActionListener((v, id, ev) -> {
+            hideKeyboard();
+            addSaveButton.requestFocus();
+            return true;
+        });
+        LinearLayout buttons = new LinearLayout(this);
+        addSaveButton = modeButton(I18n.t("Save"));
+        addSaveButton.setSelected(true);
+        addSaveButton.setPadding(dp(22), dp(10), dp(22), dp(10));
+        addCancelButton = modeButton(I18n.t("Cancel"));
+        addCancelButton.setPadding(dp(22), dp(10), dp(22), dp(10));
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(WRAP, WRAP);
+        b1.rightMargin = dp(10);
+        buttons.addView(addSaveButton, b1);
+        buttons.addView(addCancelButton, new LinearLayout.LayoutParams(WRAP, WRAP));
+        card.addView(buttons);
+        addSaveButton.setOnClickListener(v -> saveCustom());
+        addCancelButton.setOnClickListener(v -> hideAddCustom());
+        addCustomOverlay.addView(card, new FrameLayout.LayoutParams(dp(520), WRAP, Gravity.CENTER));
+        root.addView(addCustomOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private boolean addCustomShowing() {
+        return addCustomOverlay != null && addCustomOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    /** Focuses a text field and brings up the on-screen keyboard (Fire TV needs the explicit request). */
+    private void focusField(EditText e) {
+        e.requestFocus();
+        e.setSelection(e.getText().length());
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(e, InputMethodManager.SHOW_IMPLICIT);
+            ui.postDelayed(() -> { if (e.hasFocus()) imm.showSoftInput(e, 0); }, 150);
+        }
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
+    }
+
+    private void showAddCustom() {
+        addTitle.setText("＋  " + I18n.t(radioMode ? "Add a station" : "Add a channel"));
+        addHint.setText(I18n.t(radioMode ? "A stream link (.mp3, .aac, .m3u8, .pls, .m3u)"
+                : "A stream link, or an .m3u playlist to add many at once"));
+        addName.setText("");
+        addLink.setText("");
+        addBusy = false;
+        addSaveButton.setText(I18n.t("Save"));
+        addCustomOverlay.setVisibility(View.VISIBLE);
+        focusField(addName);
+    }
+
+    private void hideAddCustom() {
+        hideKeyboard();
+        addCustomOverlay.setVisibility(View.GONE);
+        if (channelAdapter.getCount() > 0) channelList.requestFocus();
+        else focusLeft();
+    }
+
+    private void saveCustom() {
+        if (addBusy) return;
+        final String name = addName.getText().toString().trim();
+        final String link = addLink.getText().toString().trim();
+        if (!link.matches("(?i)https?://\\S+")) {
+            toast(I18n.t("Enter a link that starts with http:// or https://"));
+            focusField(addLink);
+            return;
+        }
+        addBusy = true;
+        addSaveButton.setText(I18n.t("Adding…"));
+        final boolean radio = radioMode;
+        bg.execute(() -> {
+            List<Channel> found;
+            try {
+                found = Customs.resolve(radio, name, link);
+            } catch (Exception e) {
+                found = null;
+            }
+            final List<Channel> result = found;
+            ui.post(() -> {
+                addBusy = false;
+                addSaveButton.setText(I18n.t("Save"));
+                if (result == null || result.isEmpty()) {
+                    toast(I18n.t("Couldn't read that link"));
+                    return;
+                }
+                customs.addAll(result);
+                toast(result.size() == 1 ? I18n.f("Added %s", result.get(0).name)
+                        : I18n.f(radio ? "Added %d stations" : "Added %d channels", result.size()));
+                hideAddCustom();
+                if (radio == radioMode && currentGroup != null && currentGroup.type == Group.CUSTOM) {
+                    Group g = currentGroup;
+                    currentGroup = null;
+                    openGroup(g);
+                    // Land on the newest entry (they're listed in the order added).
+                    channelList.setSelection(channelAdapter.getCount() - 1);
+                    channelList.requestFocus();
+                }
+            });
+        });
+    }
+
+    private void removeCustom(Channel c) {
+        customs.remove(c);
+        toast(I18n.f("Removed %s", c.name));
+        int sel = channelList.getSelectedItemPosition();
+        Group g = currentGroup;
+        currentGroup = null;
+        openGroup(g);
+        if (sel >= 0) channelList.setSelection(Math.min(sel, channelAdapter.getCount() - 1));
+        channelList.requestFocus();
+    }
+
+    // A small pop-up when the app opens and a newer version is out.
+    private FrameLayout updatePopup;
+    private TextView updatePopupText, updateInstallButton, updateLaterButton;
+
+    private void buildUpdatePopup() {
+        updatePopup = new FrameLayout(this);
+        updatePopup.setBackgroundColor(0x99000000);
+        updatePopup.setVisibility(View.GONE);
+        LinearLayout card = vbox();
+        card.setPadding(dp(28), dp(22), dp(28), dp(22));
+        card.setBackground(round(0xFF161B22, ACCENT, dp(2)));
+        TextView title = text(20, TEXT, true);
+        title.setText("⬆  " + I18n.t("Update available"));
+        card.addView(title);
+        updatePopupText = text(14, MUTED, false);
+        updatePopupText.setPadding(0, dp(8), 0, dp(18));
+        card.addView(updatePopupText);
+        LinearLayout buttons = new LinearLayout(this);
+        updateInstallButton = modeButton(I18n.t("Install now"));
+        updateInstallButton.setSelected(true); // shown as the main choice
+        updateInstallButton.setPadding(dp(18), dp(10), dp(18), dp(10));
+        updateLaterButton = modeButton(I18n.t("Later"));
+        updateLaterButton.setPadding(dp(18), dp(10), dp(18), dp(10));
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(WRAP, WRAP);
+        b1.rightMargin = dp(10);
+        buttons.addView(updateInstallButton, b1);
+        buttons.addView(updateLaterButton, new LinearLayout.LayoutParams(WRAP, WRAP));
+        card.addView(buttons);
+        updateInstallButton.setOnClickListener(v -> {
+            hideUpdatePopup();
+            toast(I18n.t("Downloading…"));
+            downloadAndInstall();
+        });
+        updateLaterButton.setOnClickListener(v -> hideUpdatePopup());
+        updatePopup.addView(card, new FrameLayout.LayoutParams(dp(460), WRAP, Gravity.CENTER));
+        root.addView(updatePopup, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private boolean updatePopupShowing() {
+        return updatePopup != null && updatePopup.getVisibility() == View.VISIBLE;
+    }
+
+    private View focusBeforePopup;
+
+    /** Checks quietly a few seconds after start; shows the pop-up only when there's something newer. */
+    private void checkForUpdateAtStart() {
+        fetchLatestRelease((latest, apk) -> {
+            if (latest == null || apk == null || compareVersions(latest, installedVersion()) <= 0) return;
+            updateState = UPDATE_AVAILABLE;
+            updateVersion = latest;
+            updateUrl = apk;
+            updatePopupText.setText(I18n.f("WorldTV %s is ready to install. You have %s.", latest, installedVersion()));
+            focusBeforePopup = getCurrentFocus();
+            updatePopup.setVisibility(View.VISIBLE);
+            updateInstallButton.requestFocus();
+        });
+    }
+
+    private void hideUpdatePopup() {
+        updatePopup.setVisibility(View.GONE);
+        if (focusBeforePopup != null && focusBeforePopup.isShown()) focusBeforePopup.requestFocus();
+        else focusLeft();
+    }
+
+    private void downloadAndInstall() {
+        updateState = UPDATE_DOWNLOADING;
+        refreshSettingsRows();
+        bg.execute(() -> {
+            File apk = new File(getCacheDir(), "update.apk");
+            String error = null;
+            try {
+                Http.download(updateUrl, apk);
+            } catch (IOException e) {
+                error = e.getMessage();
+            }
+            final String err = error;
+            ui.post(() -> {
+                if (err == null) {
+                    try {
+                        installApk(apk);
+                        updateState = UPDATE_AVAILABLE; // still offered if the install is cancelled
+                    } catch (IOException e) {
+                        updateState = UPDATE_INSTALL_FAILED;
+                        toast(I18n.t("Couldn't install the update"));
+                    }
+                } else {
+                    updateState = UPDATE_INSTALL_FAILED;
+                    toast(I18n.t("Couldn't install the update"));
+                }
+                refreshSettingsRows();
+            });
+        });
+    }
+
+    /** Hands the APK to Android's installer, which asks the viewer to confirm (and to allow WorldTV, the first time). */
+    private void installApk(File apk) throws IOException {
+        PackageInstaller pi = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        int id = pi.createSession(params);
+        PackageInstaller.Session session = pi.openSession(id);
+        try {
+            try (OutputStream out = session.openWrite("WorldTV.apk", 0, apk.length());
+                 InputStream in = new FileInputStream(apk)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                session.fsync(out);
+            }
+            Intent status = new Intent(this, MainActivity.class).setAction(ACTION_INSTALL_STATUS);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            session.commit(PendingIntent.getActivity(this, 7, status, flags).getIntentSender());
+        } catch (IOException | RuntimeException e) {
+            session.abandon();
+            throw e instanceof IOException ? (IOException) e : new IOException(e);
+        } finally {
+            session.close();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!ACTION_INSTALL_STATUS.equals(intent.getAction())) return;
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) {
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(confirm);
+            }
+        } else if (status != PackageInstaller.STATUS_SUCCESS) {
+            updateState = UPDATE_INSTALL_FAILED;
+            refreshSettingsRows();
+            String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            toast(I18n.t("Couldn't install the update") + (msg != null && !msg.isEmpty() ? ": " + msg : ""));
+        }
     }
 
     private void header(String label) {
@@ -763,6 +1332,146 @@ public class MainActivity extends Activity {
             }
             return true;
         });
+    }
+
+    // ------------------------------------------------------------------ stats
+
+    private FrameLayout statsOverlay;
+    private ScrollView statsScroll;
+    private LinearLayout statsCol;
+
+    private void buildStats() {
+        statsOverlay = new FrameLayout(this);
+        statsOverlay.setBackgroundColor(BG);
+        statsOverlay.setVisibility(View.GONE);
+        statsScroll = new ScrollView(this);
+        statsScroll.setVerticalScrollBarEnabled(false);
+        statsScroll.setVerticalFadingEdgeEnabled(true);
+        statsScroll.setFadingEdgeLength(dp(56));
+        statsScroll.setClipToPadding(false);
+        statsScroll.setPadding(0, dp(28), 0, dp(28));
+        statsCol = vbox();
+        statsScroll.addView(statsCol);
+        statsOverlay.addView(statsScroll, new FrameLayout.LayoutParams(dp(620), MATCH, Gravity.CENTER_HORIZONTAL));
+        root.addView(statsOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private boolean statsShowing() {
+        return statsOverlay != null && statsOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    /** "2 h 5 min", "12 min", "under a minute". */
+    private static String duration(long ms) {
+        long min = ms / 60_000;
+        if (min < 1) return ms > 0 ? I18n.t("under a minute") : I18n.f("%d min", 0);
+        return min >= 60 ? I18n.f("%d h %d min", min / 60, min % 60) : I18n.f("%d min", min);
+    }
+
+    private void statsHeader(String label) {
+        TextView t = text(12, MUTED, true);
+        t.setLetterSpacing(0.12f);
+        t.setText(I18n.upper(label));
+        t.setPadding(dp(4), dp(16), 0, dp(4));
+        statsCol.addView(t);
+    }
+
+    /** One line of the stats page; focusable so the remote can scroll through them. */
+    private void statsRow(String title, String desc, String value, float share) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(8), dp(14), dp(8));
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, round(0x403B82F6, ACCENT, dp(3)));
+        bg.addState(new int[]{}, round(PANEL, 0, 0));
+        row.setBackground(bg);
+        row.setFocusable(true);
+        LinearLayout texts = vbox();
+        TextView name = text(15, TEXT, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setText(title);
+        texts.addView(name);
+        if (desc != null && !desc.isEmpty()) {
+            TextView d = text(12, MUTED, false);
+            d.setSingleLine(true);
+            d.setText(desc);
+            texts.addView(d);
+        }
+        if (share > 0) {
+            // A thin bar showing this entry's share of the top entry's time.
+            FrameLayout track = new FrameLayout(this);
+            View bar = new View(this);
+            bar.setBackground(round(ACCENT, 0, 0));
+            track.addView(bar, new FrameLayout.LayoutParams(Math.max(dp(4), Math.round(dp(300) * share)), dp(4)));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(MATCH, dp(4));
+            tlp.topMargin = dp(5);
+            texts.addView(track, tlp);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView v = text(15, ACCENT, true);
+        v.setPadding(dp(12), 0, 0, 0);
+        v.setText(value);
+        row.addView(v);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.bottomMargin = dp(4);
+        statsCol.addView(row, lp);
+    }
+
+    private void statsSection(boolean radio) {
+        statsHeader(radio ? "Radio" : "Live TV");
+        statsRow(I18n.t(radio ? "Listened in total" : "Watched in total"), null, duration(stats.total(radio)), 0);
+        statsRow(I18n.t("Last 7 days"), null, duration(stats.lastDays(7, radio)), 0);
+        statsRow(I18n.t(radio ? "Stations listened to" : "Channels watched"), null,
+                String.valueOf(stats.count(radio)), 0);
+        statsHeader(radio ? "Most played stations" : "Most watched channels");
+        List<Stats.Entry> top = stats.top(radio, 5);
+        if (top.isEmpty()) statsRow(I18n.t("Nothing yet"), null, "", 0);
+        for (int i = 0; i < top.size(); i++) {
+            Stats.Entry en = top.get(i);
+            String where = en.country != null && en.country.length() == 2
+                    ? Util.flag(en.country) + "  " + I18n.country(en.country, I18n.countryEnglish(en.country)) : "";
+            statsRow((i + 1) + ".  " + en.name, where, duration(en.ms), (float) en.ms / top.get(0).ms);
+        }
+    }
+
+    private void showStats() {
+        if (fullscreen) return;
+        recordPlayTime(); // include what's playing right now
+        statsCol.removeAllViews();
+        TextView title = text(24, TEXT, true);
+        title.setText("📊  " + I18n.t("Stats"));
+        statsCol.addView(title);
+        TextView sub = text(14, MUTED, false);
+        sub.setText(I18n.t("Time spent watching and listening on this TV  ·  BACK to close"));
+        sub.setPadding(0, dp(4), 0, dp(4));
+        statsCol.addView(sub);
+        statsSection(false);
+        statsSection(true);
+        List<Map.Entry<String, Long>> countries = stats.topCountries(5);
+        if (!countries.isEmpty()) {
+            statsHeader("Top countries");
+            for (Map.Entry<String, Long> c : countries) {
+                statsRow(Util.flag(c.getKey()) + "  " + I18n.country(c.getKey(), I18n.countryEnglish(c.getKey())), null,
+                        duration(c.getValue()), (float) c.getValue() / countries.get(0).getValue());
+            }
+        }
+        TextView note = text(13, 0xFF5B6573, false);
+        note.setPadding(dp(4), dp(20), 0, 0);
+        note.setText(I18n.t("Stats are kept only on this TV."));
+        statsCol.addView(note);
+        statsOverlay.setVisibility(View.VISIBLE);
+        statsScroll.scrollTo(0, 0);
+        for (int i = 0; i < statsCol.getChildCount(); i++) {
+            if (statsCol.getChildAt(i).isFocusable()) {
+                statsCol.getChildAt(i).requestFocus();
+                break;
+            }
+        }
+    }
+
+    private void hideStats() {
+        statsOverlay.setVisibility(View.GONE);
+        focusLeft();
     }
 
     private boolean settingsShowing() {
@@ -1043,9 +1752,11 @@ public class MainActivity extends Activity {
         List<Group> g = new ArrayList<>();
         g.add(new Group(Group.FAVORITES, "fav", "★  " + I18n.t("Favorites"), 0));
         if (settingInt("recentCount", 10) > 0) g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
+        g.add(new Group(Group.CUSTOM, "custom", "➕  " + I18n.t(radioMode ? "My stations" : "My channels"), 0));
         g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search"), 0));
         g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
         g.add(new Group(Group.RANDOM, "random", "🎲  " + I18n.t("Random channel"), 0));
+        g.add(new Group(Group.STATS, "stats", "📊  " + I18n.t("Stats"), 0));
         g.add(new Group(Group.SETTINGS, "settings", "⚙  " + I18n.t("Settings"), 0));
         if (d != null) {
             g.add(Group.header(I18n.upper("TV channels by country")));
@@ -1087,10 +1798,12 @@ public class MainActivity extends Activity {
         List<Group> g = new ArrayList<>();
         g.add(new Group(Group.FAVORITES, "fav", "★  " + I18n.t("Favorites"), 0));
         if (settingInt("recentCount", 10) > 0) g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
+        g.add(new Group(Group.CUSTOM, "custom", "➕  " + I18n.t(radioMode ? "My stations" : "My channels"), 0));
         g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search"), 0));
         g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
         g.add(new Group(Group.RANDOM, "random", "🎲  " + I18n.t("Random station"), 0));
         g.add(new Group(Group.POPULAR, "popular", "🔥  " + I18n.t("Popular worldwide"), 0));
+        g.add(new Group(Group.STATS, "stats", "📊  " + I18n.t("Stats"), 0));
         g.add(new Group(Group.SETTINGS, "settings", "⚙  " + I18n.t("Settings"), 0));
         if (!countries.isEmpty()) {
             g.add(Group.header(I18n.upper("Radio stations by country")));
@@ -1131,7 +1844,7 @@ public class MainActivity extends Activity {
 
     private void scheduleGroup(Group g) {
         if (g == currentGroup || g.type == Group.HEADER || g.type == Group.RANDOM || g.type == Group.REFRESH
-                || g.type == Group.GLOBE || g.type == Group.SETTINGS) return;
+                || g.type == Group.GLOBE || g.type == Group.SETTINGS || g.type == Group.STATS) return;
         focusChannelsWhenLoaded = false; // browsing the menu; don't pull focus away later
         if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
         pendingGroup = () -> openGroup(g);
@@ -1148,6 +1861,12 @@ public class MainActivity extends Activity {
         final int token = ++loadToken;
         String nothingHere = I18n.t(radioMode ? "No stations here." : "No channels here.");
         switch (g.type) {
+            case Group.CUSTOM: {
+                List<Group> add = new ArrayList<>();
+                add.add(new Group(Group.ADD_CUSTOM, "add", "＋  " + I18n.t(radioMode ? "Add a station" : "Add a channel"), 0));
+                setResults("➕  " + I18n.t(radioMode ? "My stations" : "My channels"), add, customs.list(radioMode), "");
+                break;
+            }
             case Group.RECENT:
                 setChannels("🕘  " + I18n.t("Recent"), recents.list(radioMode, settingInt("recentCount", 10)), I18n.t(radioMode
                         ? "Nothing here yet.\nStations you listen to show up here."
@@ -1178,6 +1897,29 @@ public class MainActivity extends Activity {
             default:
                 break;
         }
+    }
+
+    private boolean sortAz() {
+        return "az".equals(setting("sortOrder", "popular"));
+    }
+
+    /** Saved lists (favorites, recent, your own) keep their own order; Sort lists applies to the rest. */
+    private boolean sortableGroup() {
+        return currentGroup == null || (currentGroup.type != Group.FAVORITES && currentGroup.type != Group.RECENT
+                && currentGroup.type != Group.CUSTOM);
+    }
+
+    private void sortForDisplay(List<Channel> list) {
+        String order = setting("sortOrder", "popular");
+        if (order.equals("az")) {
+            I18n.sortByName(list);
+        } else if ((order.equals("mine") || !radioMode) && !stats.isEmpty()) {
+            // What's been played most on this TV comes first; the stable sort keeps everything else in
+            // its usual order (radio by listener clicks, TV A–Z). TV has no popularity data of its own,
+            // so this is also what "most popular" means for TV.
+            Collections.sort(list, (a, b) -> Long.compare(stats.msFor(b.key()), stats.msFor(a.key())));
+        }
+        // Otherwise radio keeps the directory's own order, which is by listener clicks.
     }
 
     private String noFavorites() {
@@ -1290,10 +2032,15 @@ public class MainActivity extends Activity {
 
     private void setResults(String title, List<Group> countries, List<Channel> list, String emptyMessage) {
         if (list != null && !radioMode && on("hideGeo", false)
-                && (currentGroup == null || (currentGroup.type != Group.FAVORITES && currentGroup.type != Group.RECENT))) {
+                && (currentGroup == null || (currentGroup.type != Group.FAVORITES && currentGroup.type != Group.RECENT
+                        && currentGroup.type != Group.CUSTOM))) {
             List<Channel> open = new ArrayList<>();
             for (Channel c : list) if (!c.allGeoBlocked()) open.add(c);
             list = open;
+        }
+        if (list != null && sortableGroup()) {
+            list = new ArrayList<>(list); // never reorder the repository's own list
+            sortForDisplay(list);
         }
         shownCountries = countries != null ? countries : new ArrayList<>();
         shown = list != null ? list : new ArrayList<>();
@@ -1315,6 +2062,7 @@ public class MainActivity extends Activity {
         } else {
             channelList.setSelection(0);
         }
+        updateHints(getCurrentFocus());
         if (focusChannelsWhenLoaded && channelAdapter.getCount() > 0 && !fullscreen) {
             focusChannelsWhenLoaded = false;
             channelList.requestFocus();
@@ -1324,7 +2072,10 @@ public class MainActivity extends Activity {
     private void updateTitle() {
         int nc = shownCountries.size();
         String count = "";
-        if (nc > 0) count += nc == 1 ? I18n.t("1 country") : I18n.f("%d countries", nc);
+        int realCountries = 0;
+        for (Group g : shownCountries) if (g.type == Group.COUNTRY) realCountries++;
+        if (realCountries > 0) count += realCountries == 1 ? I18n.t("1 country") : I18n.f("%d countries", realCountries);
+        nc = realCountries;
         // Kept short so a long count never squeezes the title down to "…".
         if (!shown.isEmpty()) count += (count.isEmpty() ? "" : " · ") + shown.size();
         if (filterKey != null && countryAll != null) count = shown.size() + " of " + countryAll.size();
@@ -1360,11 +2111,20 @@ public class MainActivity extends Activity {
                             loadingMore = true;
                             updateTitle();
                         } else if (!page.isEmpty()) {
+                            int sel = channelList.getSelectedItemPosition() - shownCountries.size();
+                            Channel keep = sel >= 0 && sel < shown.size() ? shown.get(sel) : null;
                             if (countryAll != null && countryAll != shown) {
                                 countryAll.addAll(page);
                                 for (Channel c : page) if (inCategory(c, filterKey)) shown.add(c);
+                                if (sortAz()) I18n.sortByName(countryAll);
                             } else {
                                 shown.addAll(page);
+                            }
+                            if (sortAz()) {
+                                // A–Z: new pages slot in among the others; keep the highlighted station selected.
+                                I18n.sortByName(shown);
+                                int idx = keep != null ? shown.indexOf(keep) : -1;
+                                if (idx >= 0) channelList.setSelection(idx + shownCountries.size());
                             }
                             if (countryAll != null && chipRow.getChildCount() > 0) {
                                 ((TextView) chipRow.getChildAt(0)).setText(I18n.t("All") + "  " + countryAll.size());
@@ -1676,6 +2436,8 @@ public class MainActivity extends Activity {
             int sel = channelList.getSelectedItemPosition();
             setChannels("★  " + I18n.t("Favorites"), favorites.list(radioMode), noFavorites());
             if (sel >= 0 && !shown.isEmpty()) channelList.setSelection(Math.min(sel, shown.size() - 1));
+            // Removing the last favorite empties the list, which can't hold focus; go back to the menu.
+            if (shown.isEmpty()) focusLeft();
         } else {
             channelAdapter.notifyDataSetChanged();
         }
@@ -1692,7 +2454,38 @@ public class MainActivity extends Activity {
         player = new ExoPlayer.Builder(this).build();
         player.setVideoSurfaceView(surface);
         applyVolume();
+        applyCaptions();
         player.addListener(new Player.Listener() {
+            @Override
+            public void onCues(CueGroup cueGroup) {
+                StringBuilder sb = new StringBuilder();
+                for (Cue c : cueGroup.cues) {
+                    if (c.text == null) continue;
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(c.text);
+                }
+                boolean show = captionsOn() && sb.length() > 0;
+                captionView.setText(sb);
+                captionView.setVisibility(show ? View.VISIBLE : View.GONE);
+            }
+
+            @Override
+            public void onTracksChanged(Tracks tracks) {
+                // If captions are wanted and the stream has a caption track the player didn't pick on its
+                // own (e.g. no language match), pick the first one.
+                if (!captionsOn()) return;
+                Tracks.Group first = null;
+                for (Tracks.Group g : tracks.getGroups()) {
+                    if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+                    if (g.isSelected()) return;
+                    if (first == null && g.isTrackSupported(0)) first = g;
+                }
+                if (first != null) {
+                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                            .setOverrideForType(new TrackSelectionOverride(first.getMediaTrackGroup(), 0)).build());
+                }
+            }
+
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_BUFFERING) {
@@ -1739,6 +2532,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
+                recordPlayTime();
                 if (isPlaying) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             }
@@ -1762,6 +2556,7 @@ public class MainActivity extends Activity {
         if (list == null || index < 0 || index >= list.size()) return;
         playlist = list;
         playIndex = index;
+        recordPlayTime(); // close out the time for the channel being left
         current = list.get(index);
         recorded = false;
         sourceIndex = 0;
@@ -1809,6 +2604,8 @@ public class MainActivity extends Activity {
         videoW = videoH = 0;
         fitVideo();
         videoCover.setVisibility(View.VISIBLE);
+        captionView.setText("");
+        captionView.setVisibility(View.GONE);
         if (current.logo != null) {
             audioLogo.setVisibility(View.VISIBLE);
             images.load(current.logo, audioLogo, 400);
@@ -1944,8 +2741,10 @@ public class MainActivity extends Activity {
         if (current == null) return;
         fullscreen = true;
         applyVolume();
+        captionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         browse.setVisibility(View.INVISIBLE);
         layoutPlayer();
+        playerBox.setFocusable(true);
         playerBox.requestFocus();
         if (failed) status(statusText.getText() + "\n\n" + I18n.t("Press ↑ or ↓ for another one."));
         showInfo();
@@ -1954,6 +2753,7 @@ public class MainActivity extends Activity {
     private void exitFullscreen() {
         fullscreen = false;
         applyVolume();
+        captionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         ui.removeCallbacks(hideInfo);
         infoBar.setVisibility(View.GONE);
         browse.setVisibility(View.VISIBLE);
@@ -1964,6 +2764,7 @@ public class MainActivity extends Activity {
         }
         if (channelAdapter.getCount() > 0) channelList.requestFocus();
         else focusLeft();
+        playerBox.setFocusable(false);
     }
 
     private void showInfo() {
@@ -2041,6 +2842,65 @@ public class MainActivity extends Activity {
                 if (up) hideSettings();
                 return true;
             }
+            // ↑ / ↓ past the first or last row would land on the guide hidden behind the page.
+            // (← / → belong to the rows, which change their value.)
+            if ((k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) && leavesPage(settingsOverlay, k)) return true;
+            return super.dispatchKeyEvent(e);
+        }
+        if (addCustomShowing()) {
+            View f = getCurrentFocus();
+            boolean onButton = f == addSaveButton || f == addCancelButton;
+            switch (k) {
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (up) hideAddCustom();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (down) {
+                        if (f == addName) focusField(addLink);
+                        else if (f == addLink) addSaveButton.requestFocus();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    if (down) {
+                        if (onButton) focusField(addLink);
+                        else if (f == addLink) focusField(addName);
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (!onButton) return super.dispatchKeyEvent(e); // moves the cursor in a field
+                    if (down) (k == KeyEvent.KEYCODE_DPAD_LEFT ? addSaveButton : addCancelButton).requestFocus();
+                    return true;
+                default:
+                    return super.dispatchKeyEvent(e);
+            }
+        }
+        if (updatePopupShowing()) {
+            switch (k) {
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    if (up) hideUpdatePopup();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    if (down) updateInstallButton.requestFocus();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (down) updateLaterButton.requestFocus();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    return true;
+                default:
+                    return super.dispatchKeyEvent(e);
+            }
+        }
+        if (statsShowing()) {
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                if (up) hideStats();
+                return true;
+            }
+            if (isArrow(k) && leavesPage(statsOverlay, k)) return true;
             return super.dispatchKeyEvent(e);
         }
 
@@ -2139,6 +2999,50 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < chipRow.getChildCount(); i++) {
                     if (chipRow.getChildAt(i).isSelected()) chipRow.getChildAt(i).requestFocus();
                 }
+            }
+            return true;
+        }
+        // OK in a list: a short press plays (or opens), holding it is the long action. Handled here rather
+        // than by the list itself, which misses the hold on some remotes (seen on Fire TV).
+        if (!fullscreen && channelList.hasFocus() && isOk(k)) {
+            int pos = channelList.getSelectedItemPosition();
+            if (down) {
+                if (e.getRepeatCount() == 0) {
+                    listLongHandled = false;
+                } else if (!listLongHandled && (e.isLongPress() || e.getRepeatCount() >= 2)) {
+                    listLongHandled = true;
+                    longPressRow(pos);
+                }
+            } else if (up) {
+                if (!listLongHandled && pos != AdapterView.INVALID_POSITION) {
+                    channelList.performItemClick(channelList.getSelectedView(), pos, channelList.getItemIdAtPosition(pos));
+                }
+                listLongHandled = false;
+            }
+            return true;
+        }
+        // → in the menu goes into the list for the highlighted entry. If the menu hasn't opened that entry
+        // yet (it waits a moment while you scroll), open it now, so → never lands on the previous screen.
+        if (k == KeyEvent.KEYCODE_DPAD_RIGHT && leftList.hasFocus() && !fullscreen) {
+            if (down && e.getRepeatCount() == 0) {
+                int pos = leftList.getSelectedItemPosition();
+                Group g = pos >= 0 && pos < groups.size() ? groups.get(pos) : null;
+                if (g != null && g != currentGroup && (g.type == Group.FAVORITES || g.type == Group.RECENT
+                        || g.type == Group.CUSTOM
+                        || g.type == Group.SEARCH || g.type == Group.POPULAR || g.type == Group.COUNTRY
+                        || g.type == Group.CATEGORY)) {
+                    if (pendingGroup != null) ui.removeCallbacks(pendingGroup);
+                    openGroup(g);
+                }
+                if (currentGroup != null && currentGroup.type == Group.SEARCH) {
+                    focusSearchBox();
+                } else if (channelAdapter.getCount() > 0) {
+                    channelList.requestFocus();
+                } else if (radioMode && currentGroup != null
+                        && (currentGroup.type == Group.COUNTRY || currentGroup.type == Group.POPULAR)) {
+                    focusChannelsWhenLoaded = true; // radio lists arrive a moment later
+                }
+                // An empty list (no favorites yet, say) keeps focus in the menu.
             }
             return true;
         }
@@ -2319,8 +3223,13 @@ public class MainActivity extends Activity {
                 h = (TextView[]) row.getTag();
             }
             h[0].setText(g.label);
-            h[1].setText(I18n.t("Country") + "  ·  " + (g.count > 0 ? I18n.count(g.count, radioMode) + "  ·  " : "")
-                + I18n.t("OK to open"));
+            if (g.type == Group.ADD_CUSTOM) {
+                h[1].setText(I18n.t(radioMode ? "A stream link (.mp3, .aac, .m3u8, .pls, .m3u)"
+                        : "A stream link, or an .m3u playlist to add many at once"));
+            } else {
+                h[1].setText(I18n.t("Country") + "  ·  " + (g.count > 0 ? I18n.count(g.count, radioMode) + "  ·  " : "")
+                        + I18n.t("OK to open"));
+            }
             return row;
         }
     }

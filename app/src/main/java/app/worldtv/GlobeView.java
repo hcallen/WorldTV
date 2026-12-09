@@ -61,12 +61,15 @@ final class GlobeView extends View {
     }
 
     private static final int OCEAN_IN = 0xFF1B3C63, OCEAN_OUT = 0xFF0A1729, LAND = 0xFF4F7CA8,
-            LAND_EMPTY = 0xFF22303F, BORDER = 0x66C9D6E3, SELECTED = 0xFF3B82F6, GLOW = 0x553B82F6;
+            LAND_EMPTY = 0xFF22303F, BORDER = 0x66C9D6E3, SELECTED = 0xFF3B82F6, GLOW = 0x553B82F6,
+            EXPLORED = 0xFFE0A33A;
 
     private final List<Country> countries = new ArrayList<>();
     private final Map<String, Country> byCode = new HashMap<>();
     private Country selected;
     private Listener listener;
+    /** Countries drawn in a highlight colour (the ones you've tuned in to, opened from Stats). */
+    private java.util.Set<String> highlighted = java.util.Collections.emptySet();
 
     private double viewLon, viewLat, zoom = 1;
     private double fromLon, fromLat, fromZoom, toLon, toLat, toZoom;
@@ -156,6 +159,11 @@ final class GlobeView extends View {
     void setGroups(Map<String, Group> groupsByIsoCode) {
         for (Country c : countries) c.group = groupsByIsoCode.get(c.code);
         if (selected != null && selected.group == null) selected = null;
+        invalidate();
+    }
+
+    void setHighlighted(java.util.Set<String> isoCodes) {
+        highlighted = isoCodes == null ? java.util.Collections.emptySet() : isoCodes;
         invalidate();
     }
 
@@ -305,7 +313,7 @@ final class GlobeView extends View {
         stroke.setStrokeWidth(Math.max(1f, 0.6f * density));
         for (Country c : countries) {
             if (c == selected) continue;
-            fill.setColor(c.group != null ? LAND : LAND_EMPTY);
+            fill.setColor(highlighted.contains(c.code) ? EXPLORED : c.group != null ? LAND : LAND_EMPTY);
             drawCountry(canvas, c, cx, cy, R, cl, sl, cp, sp, true);
         }
         if (selected != null) {

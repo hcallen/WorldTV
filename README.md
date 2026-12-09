@@ -16,8 +16,10 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | **Search:** countries and channels together | **Radio:** over 12,000 stations in the US alone, with genre chips |
 | ![The left menu, with the TV / Radio switch focused](docs/screenshots/menu.jpg) | ![The small banner shown when switching from TV to Radio](docs/screenshots/mode-switch.jpg) |
 | **Menu:** the TV / Radio switch has its own row; 🔍 and 🌍 sit beside the title | **Switching modes** shows the new mode and anything still playing |
-| ![My channels, with an Add a channel row and channels imported from a playlist](docs/screenshots/my-channels.jpg) | ![The Stats page with watch times and most-watched channels](docs/screenshots/stats.jpg) |
-| **My channels / My stations:** add your own links and playlists | **Stats:** time spent watching and listening |
+| ![My channels, with an Add a channel row and channels imported from a playlist](docs/screenshots/my-channels.jpg) | ![The Stats page with the yearly recap, a 14-day chart and habits](docs/screenshots/stats.jpg) |
+| **My channels / My stations:** add your own links and playlists | **Stats:** a 14-day chart, streaks, favorites and more |
+| ![The yearly recap: time tuned in, days, streak, countries and month by month](docs/screenshots/recap.jpg) | ![The globe with the countries you've tuned in to highlighted](docs/screenshots/globe-explored.jpg) |
+| **Your year in WorldTV:** a recap of the year so far | **Countries explored**, highlighted on the globe |
 | ![The Settings page](docs/screenshots/settings.jpg) | ![The guide in Japanese](docs/screenshots/language.jpg) |
 | **Settings** | **14 menu languages**, with translated country names |
 | ![Closed captions in full screen](docs/screenshots/captions.jpg) | ![The update pop-up offering a newer version](docs/screenshots/update.jpg) |
@@ -39,7 +41,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **🔍 Search:** by channel, station or country name. Countries appear above the channels in the results; open one to see everything from that country. Accents are ignored, and codes and common names work too ("uk", "usa", "turkey", "holland"), as do English country names in any menu language.
 - **Category filters:** when browsing a country, a row of chips (All, Animation, Movies, News, Sports…) narrows the list, with a count on each. TV uses the iptv-org categories; radio sorts stations into genres (Rock, Jazz, Talk, Christian & gospel…) from their tags.
 - **Sort lists:** most popular (listener counts for radio, your own viewing for TV), most played by you, or A–Z.
-- **★ Favorites** (hold OK to add or remove), **🕘 Recent** (the last channels and stations that actually played), **🎲 Random channel**, and **🔥 Popular worldwide** for radio.
+- **★ Favorites** (hold OK to add or remove), **🕘 Recent** (the last channels and stations that actually played), **🎲 Random channel** (it keeps picking until a stream plays, from every country or just the one you're on), and **🔥 Popular worldwide** for radio.
 
 ### Your own channels and stations
 - **➕ My channels / My stations:** add a stream link (HLS `.m3u8`, `.mp3`, `.aac`…) or import a whole `.m3u` playlist, which brings in every channel with its name, logo and group. Radio `.pls` and `.m3u` files work too. Hold OK on one of your entries to remove it.
@@ -53,7 +55,14 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **Hold ↑** in the menu to jump to the TV / Radio switch, or in a list to jump to its top.
 
 ### Stats, languages and updates
-- **📊 Stats:** total and last-7-day watch and listen time, how many channels and stations you've played, and the most-played channels, stations and countries. Kept only on the TV; clear them in Settings.
+- **📊 Stats:**
+  - a chart of the last 14 days, TV and radio stacked; your current and longest streak, daily average, and how your time splits between TV and radio
+  - total and last-7-day time, and your most-watched channels and most-played stations: press OK on one to play it
+  - **Countries explored:** how many, your top countries, and OK shows them all highlighted on the globe
+  - **Your year in WorldTV:** time tuned in, days you tuned in, longest streak, month by month, busiest month and day, and the year's favorites
+  - **Streams that failed most**, with how often (press OK to try one again)
+
+  Kept only on the TV; clear them in Settings.
 - **14 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย, Bahasa Indonesia, or the device language. Country names are translated for every country and the lists re-sort in the new language.
 - **Updates:** WorldTV checks GitHub a few seconds after it opens and shows a pop-up when a newer version is out; **Check for updates** in Settings does the same on demand. Installing downloads the new version and hands it to Android's installer, which asks you to confirm (and, the first time, to allow WorldTV to install apps). Updates keep your settings, favorites, Recent, stats and your own channels.
 
@@ -83,7 +92,9 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | Globe | ◀ ▲ ▼ ▶ | Move to the next country in that direction |
 | | OK / BACK | Open the selected country / close the globe |
 | Settings | OK or ← / → | Change the highlighted setting |
-| Stats | ↑ / ↓ | Scroll the page |
+| Stats | ↑ / ↓ | Move between the rows you can select (the recap, channels, stations, Countries explored), scrolling through the rest |
+| | OK | Play the channel or station; open the recap; show the countries on the globe |
+| | BACK in the recap, or on the globe | Back to Stats |
 | Settings, Stats | BACK | Close the page |
 | Update pop-up | ← / →, OK | Pick Install now or Later; BACK is Later |
 | Full screen | ↑ / ↓, CH+ / CH− | Previous / next channel |
@@ -108,6 +119,8 @@ Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then 
 | **Browsing** | | |
 | Fold the menu while browsing | On, Off | On |
 | Hide region-locked TV channels | On, Off | Off |
+| Hide streams that failed (didn't play the last time; tried again after a week. Favorites, Recent and your own channels always show everything) | On, Off | Off |
+| Random picks from | All countries, The country you're on | All countries |
 | Sort lists | Most popular, Most played by you, A–Z | Most popular |
 | Recently played (how many Recent shows, for TV and for radio) | Off, 5, 10, 20, 50 | 10 |
 | **Playback** | | |
@@ -131,7 +144,7 @@ WorldTV comes in two builds, one for each kind of TV. They're the same app; the 
 | Google TV / Android TV | `https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV-GoogleTV.apk` | **6337239** (`aftv.news/6337239`) |
 | Amazon Fire TV | `https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV-FireTV.apk` | **7208950** (`aftv.news/7208950`) |
 
-Every push to `main` builds both with GitHub Actions and publishes them under **Releases** as the version set in `app/build.gradle` (for example `v1.1.7`). The newest three versions are kept.
+Every push to `main` builds both with GitHub Actions and publishes them under **Releases** as the version set in `app/build.gradle` (for example `v1.1.8`). The newest three versions are kept.
 
 Once WorldTV is installed, later versions can be installed from inside the app (see **Updates** above); each build updates from its own file. Either build also installs over the other and keeps your settings.
 
@@ -207,7 +220,7 @@ docs/screenshots/                    images used in this README
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Versions:** each release raises `versionName` by one small step (1.1.6 → 1.1.7) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
+- **Versions:** each release raises `versionName` by one small step (1.1.7 → 1.1.8) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
 - **Your data stays on the TV:** settings, favorites, Recent, stats and your own channels are stored on the device and survive updates. Nothing about you is sent anywhere; the network is used only for the channel lists, channel logos, the streams themselves, and the update check on GitHub.
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.

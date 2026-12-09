@@ -8,7 +8,9 @@ import android.os.Build;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -795,6 +797,18 @@ public class MainActivity extends Activity {
                     }
                 });
 
+        choice("hideFailed", "Hide streams that failed", "Channels and stations that didn't play the last time; they're tried again after a week",
+                ON_OFF, new String[]{"On", "Off"}, "off", () -> {
+                    if (currentGroup != null) {
+                        Group g = currentGroup;
+                        currentGroup = null;
+                        openGroup(g);
+                    }
+                });
+
+        choice("randomFrom", "Random picks from", "Where Random channel and Random station choose from",
+                new String[]{"all", "country"}, new String[]{"All countries", "The country you're on"}, "all", null);
+
         choice("sortOrder", "Sort lists", "Radio popularity uses listener counts; TV has none, so it uses your viewing",
                 new String[]{"popular", "mine", "az"}, new String[]{"Most popular", "Most played by you", "A–Z"},
                 "popular", () -> {
@@ -1398,9 +1412,18 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ stats
 
+    private TextView globeHeading;
+    private boolean globeFromStats; // the globe was opened from Stats to show the countries you've explored
     private FrameLayout statsOverlay;
     private ScrollView statsScroll;
     private LinearLayout statsCol;
+    /** The rows on the Stats page that do something with OK, top to bottom. */
+    private final List<View> statsActions = new ArrayList<>();
+    private boolean statsRecap; // showing the yearly recap instead of the main page
+    /** The row last selected, so ↑ ↓ continue from it after scrolling instead of landing on it again. */
+    private View lastStatsRow;
+    private int statsLeaveDir; // which way the page was going when it scrolled away from lastStatsRow
+    private static final int RADIO_COLOR = 0xFFE0A33A;
 
     private void buildStats() {
         statsOverlay = new FrameLayout(this);
@@ -1412,8 +1435,9 @@ public class MainActivity extends Activity {
         statsScroll.setFadingEdgeLength(dp(56));
         // Keep the content inside the padding: drawing into it put the edge fade across a row on Fire TV.
         statsScroll.setClipToPadding(true);
+        // The page itself holds focus while you scroll; only rows that do something take it.
         statsScroll.setFocusable(true);
-        statsScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        statsScroll.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         statsScroll.setPadding(0, dp(28), 0, dp(28));
         statsCol = vbox();
         statsScroll.addView(statsCol);
@@ -1432,6 +1456,10 @@ public class MainActivity extends Activity {
         return min >= 60 ? I18n.f("%d h %d min", min / 60, min % 60) : I18n.f("%d min", min);
     }
 
+    private static String days(int n) {
+        return n == 1 ? I18n.t("1 day") : I18n.f("%d days", n);
+    }
+
     private void statsHeader(String label) {
         TextView t = text(12, MUTED, true);
         t.setLetterSpacing(0.12f);
@@ -1440,12 +1468,22 @@ public class MainActivity extends Activity {
         statsCol.addView(t);
     }
 
-    /** One line of the stats page. Rows aren't selectable; ↑ ↓ scroll the page. */
-    private void statsRow(String title, String desc, String value, float share) {
+    /** One line of the stats page. With an action, the row can be selected and OK runs it. */
+    private View statsRow(CharSequence title, String desc, String value, float share, Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(8), dp(14), dp(8));
-        row.setBackground(round(PANEL, 0, 0));
+        if (action != null) {
+            StateListDrawable bg = new StateListDrawable();
+            bg.addState(new int[]{android.R.attr.state_focused}, round(0x403B82F6, ACCENT, dp(3)));
+            bg.addState(new int[]{}, round(PANEL, 0, 0));
+            row.setBackground(bg);
+            row.setFocusable(true);
+            row.setTag(action);
+            statsActions.add(row);
+        } else {
+            row.setBackground(round(PANEL, 0, 0));
+        }
         LinearLayout texts = vbox();
         TextView name = text(15, TEXT, true);
         name.setSingleLine(true);
@@ -1455,6 +1493,7 @@ public class MainActivity extends Activity {
         if (desc != null && !desc.isEmpty()) {
             TextView d = text(12, MUTED, false);
             d.setSingleLine(true);
+            d.setEllipsize(TextUtils.TruncateAt.END);
             d.setText(desc);
             texts.addView(d);
         }
@@ -1476,47 +1515,268 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lp.bottomMargin = dp(4);
         statsCol.addView(row, lp);
+        return row;
     }
 
-    private void statsSection(boolean radio) {
-        statsHeader(radio ? "Radio" : "Live TV");
-        statsRow(I18n.t(radio ? "Listened in total" : "Watched in total"), null, duration(stats.total(radio)), 0);
-        statsRow(I18n.t("Last 7 days"), null, duration(stats.lastDays(7, radio)), 0);
-        statsRow(I18n.t(radio ? "Stations listened to" : "Channels watched"), null,
-                String.valueOf(stats.count(radio)), 0);
-        statsHeader(radio ? "Most played stations" : "Most watched channels");
-        List<Stats.Entry> top = stats.top(radio, 5);
-        if (top.isEmpty()) statsRow(I18n.t("Nothing yet"), null, "", 0);
+    /** A stacked bar chart (TV below, radio on top) with a label under each bar. */
+    private static final class BarChart extends View {
+        private final List<long[]> data;
+        private final String[] labels;
+        private final int highlight;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF r = new android.graphics.RectF();
+
+        BarChart(Context ctx, List<long[]> data, String[] labels, int highlight) {
+            super(ctx);
+            this.data = data;
+            this.labels = labels;
+            this.highlight = highlight;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float d = getResources().getDisplayMetrics().density;
+            float w = getWidth(), h = getHeight();
+            float labelH = 22 * d, top = 6 * d, base = h - labelH;
+            long max = 1;
+            for (long[] v : data) max = Math.max(max, v[0] + v[1]);
+            int n = data.size();
+            float slot = w / n, bw = Math.min(slot * 0.62f, 26 * d), rad = 3 * d;
+            paint.setColor(0x22FFFFFF);
+            c.drawRect(0, base, w, base + Math.max(1, d), paint);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(11 * d);
+            for (int i = 0; i < n; i++) {
+                float cx = slot * i + slot / 2, x0 = cx - bw / 2, x1 = cx + bw / 2;
+                long tv = data.get(i)[0], radio = data.get(i)[1];
+                float hTv = (base - top) * tv / max, hRadio = (base - top) * radio / max;
+                if (tv + radio > 0 && hTv + hRadio < 2 * d) hTv = 2 * d; // a sliver still shows
+                if (hTv > 0) {
+                    paint.setColor(ACCENT);
+                    r.set(x0, base - hTv, x1, base);
+                    c.drawRoundRect(r, rad, rad, paint);
+                }
+                if (hRadio > 0) {
+                    paint.setColor(RADIO_COLOR);
+                    r.set(x0, base - hTv - hRadio, x1, base - hTv - (hTv > 0 ? 1.5f * d : 0));
+                    c.drawRoundRect(r, rad, rad, paint);
+                }
+                paint.setColor(i == highlight ? TEXT : MUTED);
+                c.drawText(labels[i], cx, h - 6 * d, paint);
+            }
+        }
+    }
+
+    private void statsChart(List<long[]> data, String[] labels, int highlight) {
+        BarChart chart = new BarChart(this, data, labels, highlight);
+        chart.setBackground(round(PANEL, 0, 0));
+        chart.setPadding(dp(8), dp(8), dp(8), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, dp(150));
+        statsCol.addView(chart, lp);
+        TextView legend = text(12, MUTED, false);
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        appendSwatch(sb, ACCENT);
+        sb.append(I18n.t("Live TV")).append("      ");
+        appendSwatch(sb, RADIO_COLOR);
+        sb.append(I18n.t("Radio"));
+        legend.setText(sb);
+        legend.setPadding(dp(4), dp(6), 0, dp(4));
+        statsCol.addView(legend);
+    }
+
+    private static void appendSwatch(android.text.SpannableStringBuilder sb, int color) {
+        int s = sb.length();
+        sb.append("■  ");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(color), s, s + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    /** "70% TV · 30% radio" as a row with a two-colour bar. */
+    private void statsSplit(long tv, long radio) {
+        long sum = tv + radio;
+        if (sum <= 0) return;
+        int pTv = Math.round(100f * tv / sum), pRadio = 100 - pTv;
+        LinearLayout row = vbox();
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        row.setBackground(round(PANEL, 0, 0));
+        LinearLayout line = new LinearLayout(this);
+        TextView name = text(15, TEXT, true);
+        name.setText(I18n.t("TV and radio"));
+        line.addView(name, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView v = text(15, TEXT, true);
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        int s = sb.length();
+        sb.append(I18n.t("TV")).append(" ").append(String.valueOf(pTv)).append("%");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), s, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.append("   ·   ");
+        s = sb.length();
+        sb.append(I18n.t("Radio")).append(" ").append(String.valueOf(pRadio)).append("%");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(RADIO_COLOR), s, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        v.setText(sb);
+        line.addView(v);
+        row.addView(line);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setClipToOutline(true);
+        bar.setBackground(round(0x22FFFFFF, 0, 0));
+        View a = new View(this);
+        a.setBackgroundColor(ACCENT);
+        View b = new View(this);
+        b.setBackgroundColor(RADIO_COLOR);
+        bar.addView(a, new LinearLayout.LayoutParams(0, MATCH, Math.max(pTv, 0)));
+        bar.addView(b, new LinearLayout.LayoutParams(0, MATCH, Math.max(pRadio, 0)));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(MATCH, dp(8));
+        blp.topMargin = dp(8);
+        row.addView(bar, blp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.bottomMargin = dp(4);
+        statsCol.addView(row, lp);
+    }
+
+    /** "🇺🇸  United States", or "" when the country isn't known. */
+    private static String place(String code) {
+        return code != null && code.length() == 2 ? Util.flag(code) + "  " + I18n.country(code, I18n.countryEnglish(code)) : "";
+    }
+
+    /** Ranked channel or station rows; OK plays one (and ↑ ↓ in full screen go through the list). */
+    private void statsTopList(List<Stats.Entry> top, boolean yearOnly, int year) {
+        if (top.isEmpty()) {
+            statsRow(I18n.t("Nothing yet"), null, "", 0, null);
+            return;
+        }
+        List<Channel> playable = new ArrayList<>();
+        for (Stats.Entry en : top) {
+            Channel c = statsChannel(en);
+            if (c != null) playable.add(c);
+        }
+        long first = yearOnly ? top.get(0).yearMs(year) : top.get(0).ms;
         for (int i = 0; i < top.size(); i++) {
             Stats.Entry en = top.get(i);
-            String where = en.country != null && en.country.length() == 2
-                    ? Util.flag(en.country) + "  " + I18n.country(en.country, I18n.countryEnglish(en.country)) : "";
-            statsRow((i + 1) + ".  " + en.name, where, duration(en.ms), (float) en.ms / top.get(0).ms);
+            long ms = yearOnly ? en.yearMs(year) : en.ms;
+            Channel c = statsChannel(en);
+            int idx = c == null ? -1 : indexOfKey(playable, c.key());
+            statsRow((i + 1) + ".  " + en.name, place(en.country), duration(ms), (float) ms / Math.max(1, first),
+                    idx < 0 ? null : () -> playFromStats(playable, idx));
         }
+    }
+
+    /**
+     * The channel for a stats entry. Entries recorded before Stats kept the channel itself are looked up
+     * in the TV list, Recent, Favorites and your own channels.
+     */
+    private Channel statsChannel(Stats.Entry en) {
+        Channel c = stats.channel(en);
+        if (c != null) return c;
+        List<List<Channel>> sources = new ArrayList<>();
+        if (!en.radio) {
+            TvRepository.Data d = tv.data();
+            if (d != null) sources.add(d.all);
+        }
+        sources.add(recents.list(en.radio, 50));
+        sources.add(favorites.list(en.radio));
+        sources.add(customs.list(en.radio));
+        for (List<Channel> l : sources) {
+            int i = indexOfKey(l, en.key);
+            if (i >= 0) return l.get(i);
+        }
+        return null;
+    }
+
+    private static int indexOfKey(List<Channel> list, String key) {
+        for (int i = 0; i < list.size(); i++) if (list.get(i).key().equals(key)) return i;
+        return -1;
+    }
+
+    private void playFromStats(List<Channel> list, int index) {
+        statsOverlay.setVisibility(View.GONE);
+        statsRecap = false;
+        play(list, index, true);
+    }
+
+    private void statsTitle(String title, String subtitle) {
+        TextView t = text(24, TEXT, true);
+        t.setText(title);
+        statsCol.addView(t);
+        TextView sub = text(14, MUTED, false);
+        sub.setText(bigArrows(subtitle));
+        sub.setPadding(0, dp(4), 0, dp(4));
+        sub.setLineSpacing(dp(2), 1f);
+        statsCol.addView(sub);
+    }
+
+    private static int year() {
+        return java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
     }
 
     private void showStats() {
         if (fullscreen) return;
         recordPlayTime(); // include what's playing right now
+        statsRecap = false;
         statsCol.removeAllViews();
-        TextView title = text(24, TEXT, true);
-        title.setText("📊  " + I18n.t("Stats"));
-        statsCol.addView(title);
-        TextView sub = text(14, MUTED, false);
-        sub.setText(bigArrows(I18n.t("Time spent watching and listening on this TV  ·  BACK to close")
-                + "  ·  " + I18n.t("↑ ↓  scroll")));
-        sub.setPadding(0, dp(4), 0, dp(4));
-        statsCol.addView(sub);
-        statsSection(false);
-        statsSection(true);
-        List<Map.Entry<String, Long>> countries = stats.topCountries(5);
-        if (!countries.isEmpty()) {
+        statsActions.clear();
+        lastStatsRow = null;
+        statsTitle("📊  " + I18n.t("Stats"), I18n.t("Time spent watching and listening on this TV  ·  BACK to close")
+                + "  ·  " + I18n.t("↑ ↓  scroll") + "\n" + I18n.t("OK on a channel or station plays it"));
+        int y = year();
+        statsRow("✨  " + I18n.f("Your %d in WorldTV", y), I18n.t("Time, busiest month, favorites and more"), "›", 0,
+                this::showRecap);
+
+        // The last two weeks, as a chart.
+        statsHeader("Last 14 days");
+        List<long[]> series = stats.dailySeries(14);
+        String[] labels = new String[14];
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -13);
+        java.text.SimpleDateFormat dow = new java.text.SimpleDateFormat("EEEEE", I18n.locale());
+        for (int i = 0; i < 14; i++) {
+            labels[i] = dow.format(cal.getTime());
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+        }
+        statsChart(series, labels, 13);
+
+        statsHeader("Habits");
+        statsRow(I18n.t("Current streak"), null, days(stats.currentStreak()), 0, null);
+        statsRow(I18n.t("Longest streak"), null, days(stats.longestStreak(0)), 0, null);
+        statsRow(I18n.t("Daily average"), I18n.t("on days you tune in"), duration(stats.averagePerActiveDay(30)), 0, null);
+        statsSplit(stats.total(false), stats.total(true));
+
+        for (boolean radio : new boolean[]{false, true}) {
+            statsHeader(radio ? "Radio" : "Live TV");
+            statsRow(I18n.t(radio ? "Listened in total" : "Watched in total"), null, duration(stats.total(radio)), 0, null);
+            statsRow(I18n.t("Last 7 days"), null, duration(stats.lastDays(7, radio)), 0, null);
+            statsRow(I18n.t(radio ? "Stations listened to" : "Channels watched"), null,
+                    String.valueOf(stats.count(radio)), 0, null);
+            statsHeader(radio ? "Most played stations" : "Most watched channels");
+            statsTopList(stats.top(radio, 5), false, 0);
+        }
+
+        List<Map.Entry<String, Long>> explored = stats.countriesBy(0, 0);
+        if (!explored.isEmpty()) {
             statsHeader("Top countries");
-            for (Map.Entry<String, Long> c : countries) {
-                statsRow(Util.flag(c.getKey()) + "  " + I18n.country(c.getKey(), I18n.countryEnglish(c.getKey())), null,
-                        duration(c.getValue()), (float) c.getValue() / countries.get(0).getValue());
+            statsRow("🌍  " + I18n.t("Countries explored"), I18n.t("OK to see them on the globe"),
+                    String.valueOf(explored.size()), 0, this::showExploredGlobe);
+            List<Map.Entry<String, Long>> top = explored.size() > 5 ? explored.subList(0, 5) : explored;
+            for (Map.Entry<String, Long> c : top) {
+                statsRow(place(c.getKey()), null, duration(c.getValue()), (float) c.getValue() / top.get(0).getValue(), null);
             }
         }
+
+        List<Stats.Entry> failing = stats.failing(5);
+        if (!failing.isEmpty()) {
+            statsHeader("Streams that failed most");
+            List<Channel> playable = new ArrayList<>();
+            for (Stats.Entry en : failing) {
+                Channel c = statsChannel(en);
+                if (c != null) playable.add(c);
+            }
+            for (Stats.Entry en : failing) {
+                Channel c = statsChannel(en);
+                int idx = c == null ? -1 : indexOfKey(playable, c.key());
+                String where = place(en.country);
+                String tries = I18n.f("Failed %d of %d tries", en.fails, Math.max(en.tries, en.fails));
+                statsRow((en.radio ? "📻  " : "📺  ") + en.name, where.isEmpty() ? tries : where + "  ·  " + tries,
+                        "", 0, idx < 0 ? null : () -> playFromStats(playable, idx));
+            }
+        }
+
         TextView note = text(13, 0xFF5B6573, false);
         note.setPadding(dp(4), dp(20), 0, 0);
         note.setText(I18n.t("Stats are kept only on this TV."));
@@ -1526,9 +1786,155 @@ public class MainActivity extends Activity {
         statsScroll.requestFocus();
     }
 
+    /** The yearly recap: time, days, streak, month by month, busiest month and day, favourites. */
+    private void showRecap() {
+        statsRecap = true;
+        statsCol.removeAllViews();
+        statsActions.clear();
+        lastStatsRow = null;
+        int y = year();
+        statsTitle("✨  " + I18n.f("Your %d in WorldTV", y), I18n.t("BACK to return to Stats") + "  ·  "
+                + I18n.t("↑ ↓  scroll") + "\n" + I18n.t("OK on a channel or station plays it"));
+        long tv = stats.yearTotal(y, false), radio = stats.yearTotal(y, true);
+        statsRow(I18n.t("Time tuned in"), null, duration(tv + radio), 0, null);
+        statsSplit(tv, radio);
+        statsRow(I18n.t("Days you tuned in"), null, days(stats.activeDays(y)), 0, null);
+        statsRow(I18n.t("Longest streak"), null, days(stats.longestStreak(y)), 0, null);
+        List<Map.Entry<String, Long>> countries = stats.countriesBy(y, 0);
+        statsRow("🌍  " + I18n.t("Countries explored"), countries.isEmpty() ? null : I18n.t("OK to see them on the globe"),
+                String.valueOf(countries.size()), 0, countries.isEmpty() ? null : this::showExploredGlobe);
+
+        statsHeader("Month by month");
+        List<long[]> months = stats.monthlySeries(y);
+        String[] labels = new String[12];
+        java.text.SimpleDateFormat mf = new java.text.SimpleDateFormat("LLLLL", I18n.locale());
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int thisMonth = cal.get(java.util.Calendar.MONTH);
+        for (int m = 0; m < 12; m++) {
+            cal.set(y, m, 1);
+            labels[m] = mf.format(cal.getTime());
+        }
+        statsChart(months, labels, thisMonth);
+        int best = -1;
+        long bestMs = 0;
+        for (int m = 0; m < 12; m++) {
+            long t = months.get(m)[0] + months.get(m)[1];
+            if (t > bestMs) {
+                bestMs = t;
+                best = m;
+            }
+        }
+        if (best >= 0) {
+            cal.set(y, best, 1);
+            String name = new java.text.SimpleDateFormat("LLLL", I18n.locale()).format(cal.getTime());
+            statsRow(I18n.t("Busiest month"), name.substring(0, 1).toUpperCase(I18n.locale()) + name.substring(1),
+                    duration(bestMs), 0, null);
+        }
+        String day = stats.busiestDay(y);
+        if (day != null) {
+            String label = day;
+            try {
+                java.util.Date d = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).parse(day);
+                label = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, I18n.locale()).format(d);
+            } catch (java.text.ParseException ignored) {
+            }
+            statsRow(I18n.t("Busiest day"), label, duration(stats.dayTotal(day)), 0, null);
+        }
+
+        statsHeader("Most watched channels");
+        statsTopList(stats.topForYear(false, y, 5), true, y);
+        statsHeader("Most played stations");
+        statsTopList(stats.topForYear(true, y, 5), true, y);
+
+        TextView note = text(13, 0xFF5B6573, false);
+        note.setPadding(dp(4), dp(20), 0, 0);
+        note.setText(I18n.t("Stats are kept only on this TV."));
+        statsCol.addView(note);
+        statsScroll.scrollTo(0, 0);
+        statsScroll.requestFocus();
+    }
+
+    /**
+     * ↑ / ↓ on the Stats page: move to the next row that does something if it's on screen (or just past
+     * the edge); otherwise scroll the page. So you can read everything, and still pick a row.
+     */
+    private void statsMove(int dir) {
+        View cur = getCurrentFocus();
+        boolean onRow = cur != null && statsActions.contains(cur);
+        View anchor = onRow ? cur : lastStatsRow != null && statsActions.contains(lastStatsRow) ? lastStatsRow : null;
+        // Turning back after scrolling past a row picks that row again first.
+        boolean anchorIsNext = !onRow && anchor != null && dir != statsLeaveDir;
+        int top = statsScroll.getScrollY();
+        int bottom = top + statsScroll.getHeight() - statsScroll.getPaddingTop() - statsScroll.getPaddingBottom();
+        int step = dp(140);
+        View target = null;
+        if (dir > 0) {
+            // Rows below the last one selected (or below the top of the screen, if none was).
+            int from = anchor == null ? top - 1 : anchorIsNext ? anchor.getTop() : anchor.getBottom();
+            for (View r : statsActions) {
+                if (r.getTop() >= from) {
+                    target = r;
+                    break;
+                }
+            }
+            if (target != null && target.getBottom() > bottom + step) target = null;
+        } else {
+            int from = anchor == null ? bottom + 1 : anchorIsNext ? anchor.getBottom() : anchor.getTop();
+            for (int i = statsActions.size() - 1; i >= 0; i--) {
+                View r = statsActions.get(i);
+                if (r.getBottom() <= from) {
+                    target = r;
+                    break;
+                }
+            }
+            if (target != null && target.getTop() < top - step) target = null;
+        }
+        if (target != null) {
+            lastStatsRow = target;
+            target.requestFocus(); // the page scrolls to show it
+        } else {
+            if (onRow) {
+                statsScroll.requestFocus();
+                statsLeaveDir = dir;
+            }
+            statsScroll.smoothScrollBy(0, dir * step);
+        }
+    }
+
     private void hideStats() {
         statsOverlay.setVisibility(View.GONE);
+        statsRecap = false;
         focusLeft();
+    }
+
+    /** Opens the globe from Stats, with every country you've tuned in to highlighted. */
+    private void showExploredGlobe() {
+        java.util.Set<String> codes = new java.util.HashSet<>();
+        List<Map.Entry<String, Long>> list = stats.countriesBy(statsRecap ? year() : 0, 0);
+        for (Map.Entry<String, Long> c : list) {
+            String code = c.getKey().toUpperCase(Locale.ROOT);
+            codes.add(code.equals("UK") ? "GB" : code);
+        }
+        if (codes.isEmpty()) return;
+        globeFromStats = true;
+        globe.setHighlighted(codes);
+        globeHeading.setText(I18n.upper("Countries you've tuned in to") + "  ·  " + codes.size());
+        statsOverlay.setVisibility(View.GONE);
+        String first = list.get(0).getKey().toUpperCase(Locale.ROOT);
+        showGlobe(first.equals("UK") ? "GB" : first);
+        if (!globeShowing()) leaveExploredGlobe(true); // the lists haven't loaded yet
+    }
+
+    /** Clears the Stats highlight from the globe; back to Stats unless a country was opened. */
+    private void leaveExploredGlobe(boolean backToStats) {
+        globeFromStats = false;
+        globe.setHighlighted(null);
+        globeHeading.setText(I18n.upper("Pick a country"));
+        if (backToStats) {
+            statsOverlay.setVisibility(View.VISIBLE);
+            if (lastStatsRow != null && statsActions.contains(lastStatsRow)) lastStatsRow.requestFocus();
+            else statsScroll.requestFocus();
+        }
     }
 
     private boolean settingsShowing() {
@@ -1563,6 +1969,7 @@ public class MainActivity extends Activity {
         info.setPadding(dp(16), dp(12), dp(18), dp(13));
         info.setBackground(round(0xD90D1117, 0x333B82F6, dp(1)));
         TextView heading = text(10, MUTED, true);
+        globeHeading = heading;
         heading.setLetterSpacing(0.1f);
         heading.setText(I18n.upper("Pick a country"));
         globeName = text(19, TEXT, true);
@@ -1594,6 +2001,10 @@ public class MainActivity extends Activity {
 
     /** Opens the globe on the current country (or this TV's country), for whichever mode is active. */
     private void showGlobe() {
+        showGlobe(null);
+    }
+
+    private void showGlobe(String startCode) {
         if (fullscreen) return;
         try {
             globe.load();
@@ -1614,7 +2025,8 @@ public class MainActivity extends Activity {
         focusChannelsWhenLoaded = false;
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(searchBox.getWindowToken(), 0);
-        String start = currentGroup != null && currentGroup.type == Group.COUNTRY ? currentGroup.id : deviceCountry();
+        String start = startCode != null ? startCode
+                : currentGroup != null && currentGroup.type == Group.COUNTRY ? currentGroup.id : deviceCountry();
         if (start.equalsIgnoreCase("UK")) start = "GB";
         globeOverlay.setVisibility(View.VISIBLE);
         globe.requestFocus();
@@ -1623,7 +2035,8 @@ public class MainActivity extends Activity {
 
     private void hideGlobe() {
         globeOverlay.setVisibility(View.GONE);
-        focusLeft();
+        if (globeFromStats) leaveExploredGlobe(true);
+        else focusLeft();
     }
 
     private int dp(float v) {
@@ -1901,6 +2314,10 @@ public class MainActivity extends Activity {
 
     private void openGroup(Group g) {
         currentGroup = g;
+        if (g.type == Group.COUNTRY) {
+            if (radioMode) lastRadioCountry = g.id;
+            else lastTvCountry = g.id;
+        }
         int pos = groups.indexOf(g);
         if (pos >= 0) leftList.setItemChecked(pos, true);
         // Hiding a focused view lets Android pick any focusable (often the 🔍 button), so hand focus over first.
@@ -2085,6 +2502,14 @@ public class MainActivity extends Activity {
             List<Channel> open = new ArrayList<>();
             for (Channel c : list) if (!c.allGeoBlocked()) open.add(c);
             list = open;
+        }
+        if (list != null && on("hideFailed", false)
+                && (currentGroup == null || (currentGroup.type != Group.FAVORITES && currentGroup.type != Group.RECENT
+                        && currentGroup.type != Group.CUSTOM))) {
+            // Streams that didn't play the last time (within a week); your own lists always show everything.
+            List<Channel> working = new ArrayList<>();
+            for (Channel c : list) if (!stats.recentlyFailed(c.key()) || c == current) working.add(c);
+            list = working;
         }
         if (list != null && sortableGroup()) {
             list = new ArrayList<>(list); // never reorder the repository's own list
@@ -2433,13 +2858,46 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** The last country opened in each mode, for random picks limited to "the country you're on". */
+    private String lastTvCountry, lastRadioCountry;
+
+    /** Random picks so far for the current Random channel / station press; -1 when not picking. */
+    private int randomAttempts = -1;
+    private boolean pickingRandom;
+    private static final int RANDOM_MAX_ATTEMPTS = 25;
+
+    /** A random index, skipping streams that recently failed (and region-locked ones when those are hidden). */
+    private int randomPick(List<Channel> l) {
+        int pick = random.nextInt(l.size());
+        for (int tries = 0; tries < 50 && (stats.recentlyFailed(l.get(pick).key())
+                || (on("hideGeo", false) && l.get(pick).allGeoBlocked())); tries++) {
+            pick = random.nextInt(l.size());
+        }
+        return pick;
+    }
+
+    private void playRandomPick(List<Channel> l) {
+        pickingRandom = true;
+        play(l, randomPick(l), true);
+        pickingRandom = false;
+    }
+
+    /** Random channel / station: keeps picking another one until a stream actually plays. */
     private void playRandom() {
+        randomAttempts = 0;
+        playRandomNext();
+    }
+
+    private void playRandomNext() {
+        boolean oneCountry = setting("randomFrom", "all").equals("country");
         if (radioMode) {
+            String country = lastRadioCountry != null ? lastRadioCountry : deviceCountry();
             runBg(() -> {
                 try {
-                    List<Channel> l = radio.popular();
+                    List<Channel> fromCountry = oneCountry ? radio.byCountry(country, added -> true) : null;
+                    List<Channel> l = fromCountry != null && !fromCountry.isEmpty() ? fromCountry : radio.popular();
                     ui.post(() -> {
-                        if (!l.isEmpty()) play(l, random.nextInt(l.size()), true);
+                        if (!l.isEmpty()) playRandomPick(l);
                     });
                 } catch (Exception e) {
                     ui.post(() -> toast(I18n.t("Couldn't reach the radio directory")));
@@ -2452,11 +2910,12 @@ public class MainActivity extends Activity {
             toast(I18n.t("The channel list is still loading"));
             return;
         }
-        int pick = random.nextInt(d.all.size());
-        for (int tries = 0; tries < 50 && on("hideGeo", false) && d.all.get(pick).allGeoBlocked(); tries++) {
-            pick = random.nextInt(d.all.size());
+        List<Channel> pool = d.all;
+        if (oneCountry) {
+            List<Channel> c = d.byCountry.get(lastTvCountry != null ? lastTvCountry : deviceCountry());
+            if (c != null && !c.isEmpty()) pool = c;
         }
-        play(d.all, pick, true);
+        playRandomPick(pool);
     }
 
     private void resumeLastChannel() {
@@ -2541,6 +3000,8 @@ public class MainActivity extends Activity {
                 } else if (state == Player.STATE_READY) {
                     if (!recorded && current != null) {
                         recorded = true;
+                        stats.worked(current);
+                        randomAttempts = -1;
                         int limit = settingInt("recentCount", 10);
                         // Only channels that actually played; the open Recent list isn't reshuffled under you.
                         if (limit > 0) recents.add(current);
@@ -2604,6 +3065,8 @@ public class MainActivity extends Activity {
         playIndex = index;
         recordPlayTime(); // close out the time for the channel being left
         current = list.get(index);
+        stats.tried(current);
+        if (!pickingRandom) randomAttempts = -1;
         recorded = false;
         sourceIndex = 0;
         failed = false;
@@ -2680,6 +3143,16 @@ public class MainActivity extends Activity {
             return;
         }
         failed = true;
+        stats.failed(current);
+        stats.save();
+        if (randomAttempts >= 0 && randomAttempts < RANDOM_MAX_ATTEMPTS) {
+            randomAttempts++;
+            player.stop();
+            status(I18n.t(current.radio ? "That station isn't working. Trying another…" : "That channel isn't working. Trying another…"));
+            ui.postDelayed(() -> { if (randomAttempts >= 0) playRandomNext(); }, 600);
+            return;
+        }
+        randomAttempts = -1;
         player.stop();
         spinner.setVisibility(View.GONE);
         status(I18n.t(current.radio ? "This station isn't working right now.\nIt may be offline or blocked in your region."
@@ -2877,6 +3350,7 @@ public class MainActivity extends Activity {
                     if (up) {
                         GlobeView.Country c = globe.selected();
                         if (c != null && c.group != null) {
+                            if (globeFromStats) leaveExploredGlobe(false);
                             hideGlobe();
                             openCountry(c.group);
                         }
@@ -2951,15 +3425,23 @@ public class MainActivity extends Activity {
         }
         if (statsShowing()) {
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
-                if (up) hideStats();
+                if (up) {
+                    if (statsRecap) showStats(); // from the recap, back to the main page
+                    else hideStats();
+                }
                 return true;
             }
-            // The page scrolls with ↑ ↓; nothing on it is selectable, so other keys do nothing.
+            // ↑ ↓ move between the rows that do something, scrolling through everything in between.
             if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (down) statsScroll.smoothScrollBy(0, (k == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1) * dp(140));
+                if (down) statsMove(k == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
                 return true;
             }
-            if (isArrow(k) || isOk(k)) return true;
+            if (isOk(k)) {
+                View f = getCurrentFocus();
+                if (up && f != null && statsActions.contains(f) && f.getTag() instanceof Runnable) ((Runnable) f.getTag()).run();
+                return true;
+            }
+            if (isArrow(k)) return true;
             return super.dispatchKeyEvent(e);
         }
 

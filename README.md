@@ -218,4 +218,4 @@ docs/screenshots/                    images used in this README
 
 ## License
 
-WorldTV is released under the [MIT License](LICENSE). The channel and station lists, logos and streams belong to their respective owners and sources (see **Credits**).
+WorldTV is released under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You're free to use, study, change and share it for any noncommercial purpose; selling it or using it commercially isn't permitted. The channel and station lists, logos and streams belong to their respective owners and sources (see **Credits**).

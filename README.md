@@ -2,6 +2,8 @@
 
 **Free live TV and radio from around the world, built for TV remotes: Google TV, Android TV and Amazon Fire TV.**
 
+> **Roku TV user?** There is a separate native BrightScript/SceneGraph Roku build at **[hcallen/WorldTV-Roku](https://github.com/hcallen/WorldTV-Roku)**.
+
 WorldTV is a lightweight Android TV app, inspired by Famelack, that plays public live TV channels and internet radio stations from every country. Browse by country or category, search by name, spin a 3D globe, or add your own stream links and playlists.
 
 WorldTV hosts no video or audio; it only plays publicly listed streams. Some channels will be offline or blocked in your region.

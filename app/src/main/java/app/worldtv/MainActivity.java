@@ -83,6 +83,8 @@ public class MainActivity extends Activity {
     private TvRepository tv;
     private RadioRepository radio;
     private Favorites favorites;
+    private Recents recents;
+    private boolean recorded; // whether the current channel has been added to Recent yet
     private ImageLoader images;
     private ExoPlayer player;
 
@@ -143,6 +145,7 @@ public class MainActivity extends Activity {
         tv = new TvRepository();
         radio = new RadioRepository();
         favorites = new Favorites(prefs);
+        recents = new Recents(prefs);
         images = new ImageLoader();
         I18n.set(setting("lang", "auto"));
         buildUi();
@@ -305,16 +308,13 @@ public class MainActivity extends Activity {
         hints.setPadding(0, dp(22), 0, 0);
         hints.setText(I18n.t("OK  ·  play, then full screen") + "\n"
                 + I18n.t("←  ·  show the menu, again for search") + "\n"
+                + I18n.t("Hold ↑  ·  jump to the top (TV, Radio, 🔍, 🌍)") + "\n"
                 + I18n.t("BACK in the menu  ·  🌍 globe") + "\n"
                 + I18n.t("Hold OK  ·  add / remove favorite") + "\n"
                 + I18n.t("↑ ↓ in full screen  ·  change channel") + "\n"
                 + I18n.t("BACK  ·  return to the guide"));
         right.addView(hints);
-        TextView credit = text(12, 0xFF5B6573, false);
-        credit.setPadding(0, dp(22), 0, 0);
-        credit.setText(I18n.t("Streams: iptv-org community list and radio-browser.info. "
-                + "WorldTV hosts no video; some channels may be offline or region-locked."));
-        right.addView(credit);
+        // The data sources and disclaimer are on the Settings page; here they would run off the bottom.
         browse.addView(right, new LinearLayout.LayoutParams(dp(320), MATCH));
         rightPane = right;
         // The menu folds away while browsing a list, so the list and preview get the whole screen.
@@ -496,6 +496,10 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int recentShown() {
+        return recents.count(settingInt("recentCount", 10));
+    }
+
     private static String secs(int n) {
         return I18n.f("%d seconds", n);
     }
@@ -566,6 +570,18 @@ public class MainActivity extends Activity {
                     }
                 });
 
+        choice("recentCount", "Recently played", "How many to remember, for TV and for radio",
+                new String[]{"0", "5", "10", "20", "50"}, new String[]{"Off", "5", "10", "20", "50"}, "10", () -> {
+                    int limit = settingInt("recentCount", 10);
+                    // The Recent entry is hidden when set to Off: rebuild the menu only when that flips.
+                    boolean shown = false;
+                    for (Group g : groups) if (g.type == Group.RECENT) shown = true;
+                    if (shown != (limit > 0)) {
+                        if (radioMode) buildRadioGroups();
+                        else if (tv.data() != null) buildTvGroups();
+                    }
+                });
+
         header("Playback");
         choice("previewSound", "Sound in the preview", "Turn off to hear sound only in full screen",
                 ON_OFF, new String[]{"On", "Off"}, "on", this::applyVolume);
@@ -594,6 +610,22 @@ public class MainActivity extends Activity {
                         channelAdapter.notifyDataSetChanged();
                     }
                 }, () -> presses[0] = 0);
+        final int[] recentPresses = {0};
+        action("Clear recently played", () -> recentShown() == 0 ? I18n.t("Nothing played yet")
+                        : I18n.f("Removes %d recently played channels and stations", recentShown()),
+                () -> recentPresses[0] == 1 ? I18n.t("Press OK again") : recentShown() == 0 ? "" : I18n.t("Clear"),
+                () -> {
+                    if (recentShown() == 0) return;
+                    if (++recentPresses[0] < 2) return;
+                    recentPresses[0] = 0;
+                    recents.clear();
+                    toast(I18n.t("Recently played cleared"));
+                    if (currentGroup != null && currentGroup.type == Group.RECENT) {
+                        Group g = currentGroup;
+                        currentGroup = null;
+                        openGroup(g);
+                    }
+                }, () -> recentPresses[0] = 0);
 
         String version = "";
         try {
@@ -982,6 +1014,7 @@ public class MainActivity extends Activity {
         TvRepository.Data d = tv.data();
         List<Group> g = new ArrayList<>();
         g.add(new Group(Group.FAVORITES, "fav", "★  " + I18n.t("Favorites"), 0));
+        if (settingInt("recentCount", 10) > 0) g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
         g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search"), 0));
         g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
         g.add(new Group(Group.RANDOM, "random", "🎲  " + I18n.t("Random channel"), 0));
@@ -1025,6 +1058,7 @@ public class MainActivity extends Activity {
     private void setRadioGroups(List<Group> countries) {
         List<Group> g = new ArrayList<>();
         g.add(new Group(Group.FAVORITES, "fav", "★  " + I18n.t("Favorites"), 0));
+        if (settingInt("recentCount", 10) > 0) g.add(new Group(Group.RECENT, "recent", "🕘  " + I18n.t("Recent"), 0));
         g.add(new Group(Group.SEARCH, "search", "🔍  " + I18n.t("Search"), 0));
         g.add(new Group(Group.GLOBE, "globe", "🌍  " + I18n.t("Globe"), 0));
         g.add(new Group(Group.RANDOM, "random", "🎲  " + I18n.t("Random station"), 0));
@@ -1086,6 +1120,11 @@ public class MainActivity extends Activity {
         final int token = ++loadToken;
         String nothingHere = I18n.t(radioMode ? "No stations here." : "No channels here.");
         switch (g.type) {
+            case Group.RECENT:
+                setChannels("🕘  " + I18n.t("Recent"), recents.list(radioMode, settingInt("recentCount", 10)), I18n.t(radioMode
+                        ? "Nothing here yet.\nStations you listen to show up here."
+                        : "Nothing here yet.\nChannels you watch show up here."));
+                break;
             case Group.FAVORITES:
                 setChannels("★  " + I18n.t("Favorites"), favorites.list(radioMode), noFavorites());
                 break;
@@ -1223,7 +1262,7 @@ public class MainActivity extends Activity {
 
     private void setResults(String title, List<Group> countries, List<Channel> list, String emptyMessage) {
         if (list != null && !radioMode && on("hideGeo", false)
-                && (currentGroup == null || currentGroup.type != Group.FAVORITES)) {
+                && (currentGroup == null || (currentGroup.type != Group.FAVORITES && currentGroup.type != Group.RECENT))) {
             List<Channel> open = new ArrayList<>();
             for (Channel c : list) if (!c.allGeoBlocked()) open.add(c);
             list = open;
@@ -1618,6 +1657,12 @@ public class MainActivity extends Activity {
                     ui.removeCallbacks(stallCheck);
                     ui.postDelayed(stallCheck, settingInt("stallSecs", 25) * 1000L);
                 } else if (state == Player.STATE_READY) {
+                    if (!recorded && current != null) {
+                        recorded = true;
+                        int limit = settingInt("recentCount", 10);
+                        // Only channels that actually played; the open Recent list isn't reshuffled under you.
+                        if (limit > 0) recents.add(current);
+                    }
                     spinner.setVisibility(View.GONE);
                     ui.removeCallbacks(stallCheck);
                     failed = false;
@@ -1675,6 +1720,7 @@ public class MainActivity extends Activity {
         playlist = list;
         playIndex = index;
         current = list.get(index);
+        recorded = false;
         sourceIndex = 0;
         failed = false;
         status(null);

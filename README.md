@@ -31,7 +31,8 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **TV-style channel surfing:** in full screen, ↑/↓ or CH+/CH− change channel.
 - **Automatic backup streams:** if a channel has more than one stream, the next one is tried when the first fails.
 - **Favorites**, a random channel button, and the last channel resumes on launch.
-- **Clear on-screen cues:** solid blue marks what is active (TV or Radio, the chosen filter) and a ring marks where you are, so there is only ever one focus mark. Switching between TV and Radio shows a banner saying what changed.
+- **🕘 Recent:** the last channels you watched and stations you listened to (10 of each by default), newest first. Only streams that actually played are added.
+- **Clear on-screen cues:** solid blue marks what is active (TV or Radio, the chosen filter) and a ring marks where you are, so there is only ever one focus mark. Switching between TV and Radio shows a banner saying what changed. The main remote shortcuts, including hold ↑, are listed under the preview.
 - **⚙ Settings** and **six menu languages** (see below).
 
 ## Remote controls
@@ -46,7 +47,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | | ← (at the left edge) or BACK | Bring back the left menu |
 | Left menu | → | Into the list (the menu folds away) |
 | | ← | Jump to Search |
-| | Hold ↑ | Jump to the TV / Radio / 🔍 / 🌍 row; the menu moves to its top (Favorites, Search, Globe, Settings…) |
+| | Hold ↑ | Jump to the TV / Radio / 🔍 / 🌍 row; the menu moves to its top (Favorites, Recent, Search, Globe, Settings…) |
 | | BACK | Jump to the top row (lands on 🌍); BACK again exits |
 | Top row | OK on 📺 TV / 📻 Radio | Switch mode |
 | | OK on 🔍 / 🌍 | Search / open the globe |
@@ -74,10 +75,12 @@ Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then 
 | Start in full screen (when resuming) | On, Off | Off |
 | Fold the menu while browsing | On, Off | On |
 | Hide region-locked TV channels | On, Off | Off |
+| Recently played (how many Recent shows, for TV and for radio) | Off, 5, 10, 20, 50 | 10 |
 | Sound in the preview | On, Off (sound only in full screen) | On |
 | Give up on a stream after | 10, 15, 25, 40 seconds | 25 seconds |
 | Channel info in full screen | 3, 5, 10 seconds | 5 seconds |
 | Clear favorites | Press OK twice | |
+| Clear recently played | Press OK twice | |
 
 ### Languages
 
@@ -141,7 +144,8 @@ app/src/main/java/app/worldtv/
   I18n.java             menu languages: translation table, translated country names, search aliases
   TvRepository.java     iptv-org channel list: download, cache, group by country/category
   RadioRepository.java  radio-browser.info client, paged loading
-  Channel.java, Group.java, Favorites.java, Http.java, ImageLoader.java, Util.java
+  Favorites.java, Recents.java   saved favorites and recently played
+  Channel.java, Group.java, Http.java, ImageLoader.java, Util.java
 app/src/main/assets/countries.json   simplified country borders for the globe
 docs/screenshots/                    images used in this README
 .github/workflows/build.yml          builds the APK and publishes a release on every push

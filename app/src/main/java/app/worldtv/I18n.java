@@ -120,6 +120,15 @@ final class I18n {
         // ---- Menu and guide
         m("Radio", "Radio", "Radio", "Radio", "Rádio", "Radio");
         m("Favorites", "Favoritos", "Favoris", "Favoriten", "Favoritos", "Preferiti");
+        m("Recent", "Recientes", "Récents", "Zuletzt gesehen", "Recentes", "Recenti");
+        m("Nothing here yet.\nChannels you watch show up here.", "Aún no hay nada.\nAquí aparecerán los canales que veas.", "Rien pour l'instant.\nLes chaînes que vous regardez apparaîtront ici.", "Noch nichts hier.\nHier erscheinen Sender, die du ansiehst.", "Nada aqui ainda.\nOs canais que você assistir aparecem aqui.", "Ancora niente.\nQui compariranno i canali che guardi.");
+        m("Nothing here yet.\nStations you listen to show up here.", "Aún no hay nada.\nAquí aparecerán las emisoras que escuches.", "Rien pour l'instant.\nLes stations que vous écoutez apparaîtront ici.", "Noch nichts hier.\nHier erscheinen Sender, die du hörst.", "Nada aqui ainda.\nAs estações que você ouvir aparecem aqui.", "Ancora niente.\nQui compariranno le stazioni che ascolti.");
+        m("Recently played", "Reproducidos recientemente", "Lus récemment", "Zuletzt gespielt", "Tocados recentemente", "Riprodotti di recente");
+        m("How many to remember, for TV and for radio", "Cuántos recordar, para TV y para radio", "Combien en garder, pour la TV et pour la radio", "Wie viele gemerkt werden, je für TV und Radio", "Quantos lembrar, para TV e para rádio", "Quanti ricordarne, per TV e per radio");
+        m("Clear recently played", "Borrar reproducidos recientemente", "Effacer l'historique", "Verlauf löschen", "Limpar os recentes", "Cancella i recenti");
+        m("Removes %d recently played channels and stations", "Quita %d canales y emisoras recientes", "Retire %d chaînes et stations récentes", "Entfernt %d zuletzt gespielte Sender", "Remove %d canais e estações recentes", "Rimuove %d canali e stazioni recenti");
+        m("Nothing played yet", "Aún no se ha reproducido nada", "Rien n'a encore été lu", "Noch nichts abgespielt", "Nada tocado ainda", "Ancora niente riprodotto");
+        m("Recently played cleared", "Recientes borrados", "Historique effacé", "Verlauf gelöscht", "Recentes limpos", "Recenti cancellati");
         m("Search", "Buscar", "Rechercher", "Suche", "Pesquisar", "Cerca");
         m("Globe", "Globo", "Globe", "Globus", "Globo", "Globo");
         m("Random channel", "Canal al azar", "Chaîne au hasard", "Zufälliger Sender", "Canal aleatório", "Canale a caso");
@@ -137,6 +146,7 @@ final class I18n {
         m("Pick a channel", "Elige un canal", "Choisissez une chaîne", "Wähle einen Sender", "Escolha um canal", "Scegli un canale");
         m("OK  ·  play, then full screen", "OK  ·  reproducir, luego pantalla completa", "OK  ·  lire, puis plein écran", "OK  ·  abspielen, dann Vollbild", "OK  ·  tocar, depois tela cheia", "OK  ·  riproduci, poi schermo intero");
         m("←  ·  show the menu, again for search", "←  ·  mostrar el menú, otra vez para buscar", "←  ·  afficher le menu, encore pour rechercher", "←  ·  Menü zeigen, nochmal für Suche", "←  ·  mostrar o menu, de novo para pesquisar", "←  ·  mostra il menu, ancora per cercare");
+        m("Hold ↑  ·  jump to the top (TV, Radio, 🔍, 🌍)", "Mantén ↑  ·  ir arriba del todo (TV, Radio, 🔍, 🌍)", "↑ maintenu  ·  aller tout en haut (TV, Radio, 🔍, 🌍)", "↑ halten  ·  ganz nach oben (TV, Radio, 🔍, 🌍)", "Segure ↑  ·  ir para o topo (TV, Rádio, 🔍, 🌍)", "Tieni premuto ↑  ·  vai in cima (TV, Radio, 🔍, 🌍)");
         m("BACK in the menu  ·  🌍 globe", "ATRÁS en el menú  ·  🌍 globo", "RETOUR dans le menu  ·  🌍 globe", "ZURÜCK im Menü  ·  🌍 Globus", "VOLTAR no menu  ·  🌍 globo", "INDIETRO nel menu  ·  🌍 globo");
         m("Hold OK  ·  add / remove favorite", "Mantén OK  ·  añadir / quitar favorito", "OK maintenu  ·  ajouter / retirer des favoris", "OK halten  ·  Favorit hinzufügen / entfernen", "Segure OK  ·  adicionar / remover favorito", "Tieni premuto OK  ·  aggiungi / togli preferito");
         m("↑ ↓ in full screen  ·  change channel", "↑ ↓ en pantalla completa  ·  cambiar de canal", "↑ ↓ en plein écran  ·  changer de chaîne", "↑ ↓ im Vollbild  ·  Sender wechseln", "↑ ↓ em tela cheia  ·  mudar de canal", "↑ ↓ a schermo intero  ·  cambia canale");

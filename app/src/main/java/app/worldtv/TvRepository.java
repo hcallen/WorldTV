@@ -69,7 +69,7 @@ final class TvRepository {
         File fChannels = fetch("channels.json", dir, force, p);
         File fLogos = fetch("logos.json", dir, force, p);
         File fStreams = fetch("streams.json", dir, force, p);
-        p.update("Sorting channels…");
+        p.update(I18n.t("Sorting channels…"));
 
         final Map<String, String[]> countries = new HashMap<>();
         forEachObject(fCountries, r -> {
@@ -177,7 +177,7 @@ final class TvRepository {
                     for (String cat : c.categories) {
                         if (tags.length() > 0) tags.append(", ");
                         String n = categoryNames.get(cat);
-                        tags.append(n != null ? n : cat);
+                        tags.append(I18n.t(n != null ? n : cat));
                     }
                     c.tags = tags.toString();
                     c.logo = logos.get(ch);
@@ -220,23 +220,23 @@ final class TvRepository {
         for (Map.Entry<String, List<Channel>> e : byCountry.entrySet()) {
             String code = e.getKey();
             if (code.equals(UNSORTED)) {
-                unsorted = new Group(Group.COUNTRY, code, "🌐  Other / unsorted", e.getValue().size());
+                unsorted = new Group(Group.COUNTRY, code, "🌐  " + I18n.t("Other / unsorted"), e.getValue().size());
                 continue;
             }
             String[] cn = countries.get(code);
-            String name = cn != null ? cn[0] : code;
+            String name = I18n.country(code, cn != null ? cn[0] : code);
             String flag = cn != null && cn[1] != null ? cn[1] : Util.flag(code);
             countryGroups.add(new Group(Group.COUNTRY, code, flag + "  " + name, e.getValue().size()));
         }
-        Collections.sort(countryGroups, (a, b) -> stripFlag(a.label).compareToIgnoreCase(stripFlag(b.label)));
+        Collections.sort(countryGroups, (a, b) -> I18n.compare(stripFlag(a.label), stripFlag(b.label)));
         if (unsorted != null) countryGroups.add(unsorted);
 
         List<Group> categoryGroups = new ArrayList<>();
         for (Map.Entry<String, List<Channel>> e : byCategory.entrySet()) {
             String n = categoryNames.get(e.getKey());
-            categoryGroups.add(new Group(Group.CATEGORY, e.getKey(), n != null ? n : e.getKey(), e.getValue().size()));
+            categoryGroups.add(new Group(Group.CATEGORY, e.getKey(), I18n.t(n != null ? n : e.getKey()), e.getValue().size()));
         }
-        Collections.sort(categoryGroups, (a, b) -> a.label.compareToIgnoreCase(b.label));
+        Collections.sort(categoryGroups, (a, b) -> I18n.compare(a.label, b.label));
 
         data = new Data(all, byCountry, byCategory, countryGroups, categoryGroups);
     }
@@ -259,7 +259,7 @@ final class TvRepository {
         File f = new File(dir, name);
         boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < MAX_AGE_MS;
         if (fresh && !force) return f;
-        p.update("Downloading the channel list (" + name + ")…");
+        p.update(I18n.f("Downloading the channel list (%s)…", name));
         try {
             Http.download(API + name, f);
         } catch (IOException e) {

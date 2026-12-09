@@ -223,6 +223,8 @@ final class GlobeView extends View {
             return selected != null;
         }
         double want = dir * 90.0;
+        double w = wrap180(want);
+        int vertical = Math.abs(w) < 1 ? 1 : Math.abs(Math.abs(w) - 180) < 1 ? -1 : 0;
         Country best = null;
         double bestScore = Double.MAX_VALUE;
         for (int pass = 0; pass < 2 && best == null; pass++) {
@@ -231,6 +233,10 @@ final class GlobeView extends View {
                 if (c == selected || c.group == null) continue;
                 double d = distance(selected, c);
                 if (d < 1e-6) continue;
+                // Up/down must really go north/south: a great circle heading north from Canada
+                // crosses the pole into Scandinavia, and pressing up again would bounce back.
+                if (vertical != 0 && ((c.lat - selected.lat) * vertical < 1
+                        || Math.abs(wrap180(c.lon - selected.lon)) > 90)) continue;
                 double dev = Math.abs(wrap180(bearing(selected, c) - want));
                 if (dev > maxDev) continue;
                 double score = d * (1 + Math.pow(dev / 40.0, 2));

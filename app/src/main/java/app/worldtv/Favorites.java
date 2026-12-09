@@ -50,6 +50,15 @@ final class Favorites {
         return out;
     }
 
+    int size() {
+        return map.size();
+    }
+
+    void clear() {
+        map.clear();
+        save();
+    }
+
     private void save() {
         JSONArray a = new JSONArray();
         try {

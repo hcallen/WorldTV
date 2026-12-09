@@ -45,7 +45,8 @@ public class Channel {
     public final String name;
     public String country = "";      // ISO code
     public String countryName = "";
-    public String tags = "";         // category names (TV) or genre tags (radio)
+    public String tags = "";         // category names (TV) or genre tags (radio), shortened for display
+    public String allTags = "";      // radio: every tag from the directory, used for genre filters
     public String logo;              // may be null
     public String[] categories = new String[0];
     public final List<Source> sources = new ArrayList<>();
@@ -68,10 +69,10 @@ public class Channel {
 
     public String meta() {
         StringBuilder sb = new StringBuilder();
-        if (!countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(countryName);
+        if (!countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
         if (!tags.isEmpty()) sep(sb).append(tags);
         if (!sources.isEmpty() && sources.get(0).quality != null) sep(sb).append(sources.get(0).quality);
-        if (allGeoBlocked()) sep(sb).append("🔒 region-locked");
+        if (allGeoBlocked()) sep(sb).append("🔒 ").append(I18n.t("region-locked"));
         return sb.toString();
     }
 

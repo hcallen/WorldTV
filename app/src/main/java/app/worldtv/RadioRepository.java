@@ -49,10 +49,10 @@ final class RadioRepository {
                 JSONObject o = a.getJSONObject(i);
                 String code = Util.opt(o, "iso_3166_1");
                 int count = o.optInt("stationcount");
-                if (code.length() != 2 || count <= 0) continue;
-                out.add(new Group(Group.COUNTRY, code, Util.flag(code) + "  " + Util.opt(o, "name"), count));
+                if (code.length() != 2 || count <= 0 || Util.opt(o, "name").trim().isEmpty()) continue;
+                out.add(new Group(Group.COUNTRY, code, Util.flag(code) + "  " + I18n.country(code, Util.opt(o, "name")), count));
             }
-            Collections.sort(out, (x, y) -> afterFlag(x.label).compareToIgnoreCase(afterFlag(y.label)));
+            Collections.sort(out, (x, y) -> I18n.compare(afterFlag(x.label), afterFlag(y.label)));
             countries = out;
             return out;
         } catch (JSONException e) {
@@ -157,6 +157,7 @@ final class RadioRepository {
             if (++n == 2) break;
         }
         c.tags = tags.toString();
+        c.allTags = Util.opt(o, "tags").toLowerCase(java.util.Locale.ROOT);
         int bitrate = o.optInt("bitrate");
         String codec = Util.opt(o, "codec");
         String quality = bitrate > 0 ? (codec.isEmpty() ? "" : codec + " ") + bitrate + " kbps" : null;

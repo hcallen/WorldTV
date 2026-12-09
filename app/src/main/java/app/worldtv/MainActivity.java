@@ -144,6 +144,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("worldtv", MODE_PRIVATE);
         tv = new TvRepository();
         radio = new RadioRepository();
+        applyRefreshInterval();
         favorites = new Favorites(prefs);
         recents = new Recents(prefs);
         images = new ImageLoader();
@@ -196,29 +197,36 @@ public class MainActivity extends Activity {
         browse.setPadding(dp(40), dp(24), dp(40), dp(24));
         root.addView(browse, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        // Left column: title, mode switch, countries/categories
+        // Left column: title with the 🔍 / 🌍 shortcuts, the TV / Radio switch, then countries/categories
         LinearLayout left = vbox();
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text(22, TEXT, true);
         title.setText("🌍  WorldTV");
-        title.setPadding(dp(6), 0, 0, dp(12));
-        left.addView(title);
-
-        LinearLayout modes = new LinearLayout(this);
-        modeTv = modeButton("📺 TV");
-        modeRadio = modeButton("📻 " + I18n.t("Radio"));
+        title.setSingleLine(true);
+        title.setPadding(dp(6), 0, 0, 0);
+        header.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
         searchButton = modeButton("🔍");
         globeButton = modeButton("🌍");
+        LinearLayout.LayoutParams h1 = new LinearLayout.LayoutParams(dp(46), WRAP);
+        h1.rightMargin = dp(6);
+        header.addView(searchButton, h1);
+        header.addView(globeButton, new LinearLayout.LayoutParams(dp(46), WRAP));
+        left.addView(header);
+
+        // TV / Radio sit on their own row, in one tray, so they read as a switch rather than more buttons.
+        LinearLayout modes = new LinearLayout(this);
+        modes.setPadding(dp(4), dp(4), dp(4), dp(4));
+        modes.setBackground(round(PANEL, 0xFF2A3341, dp(1)));
+        modeTv = modeButton("📺 TV");
+        modeRadio = modeButton("📻 " + I18n.t("Radio"));
         LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, WRAP, 1);
-        m1.rightMargin = dp(6);
+        m1.rightMargin = dp(4);
         modes.addView(modeTv, m1);
-        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, WRAP, 1);
-        m2.rightMargin = dp(6);
-        modes.addView(modeRadio, m2);
-        LinearLayout.LayoutParams m3 = new LinearLayout.LayoutParams(dp(46), WRAP);
-        m3.rightMargin = dp(6);
-        modes.addView(searchButton, m3);
-        modes.addView(globeButton, new LinearLayout.LayoutParams(dp(46), WRAP));
-        left.addView(modes);
+        modes.addView(modeRadio, new LinearLayout.LayoutParams(0, WRAP, 1));
+        LinearLayout.LayoutParams mlpModes = new LinearLayout.LayoutParams(MATCH, WRAP);
+        mlpModes.topMargin = dp(12);
+        left.addView(modes, mlpModes);
 
         leftList = list();
         groupAdapter = new GroupAdapter();
@@ -308,7 +316,7 @@ public class MainActivity extends Activity {
         hints.setPadding(0, dp(22), 0, 0);
         hints.setText(I18n.t("OK  ·  play, then full screen") + "\n"
                 + I18n.t("←  ·  show the menu, again for search") + "\n"
-                + I18n.t("Hold ↑  ·  jump to the top (TV, Radio, 🔍, 🌍)") + "\n"
+                + I18n.t("Hold ↑  ·  jump to the TV / Radio switch") + "\n"
                 + I18n.t("BACK in the menu  ·  🌍 globe") + "\n"
                 + I18n.t("Hold OK  ·  add / remove favorite") + "\n"
                 + I18n.t("↑ ↓ in full screen  ·  change channel") + "\n"
@@ -496,6 +504,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Settings, Refresh lists: hours between downloads of the TV and radio lists (default weekly). */
+    private void applyRefreshInterval() {
+        long ms = settingInt("refreshHours", 168) * 60L * 60 * 1000;
+        TvRepository.maxAgeMs = ms;
+        radio.setMaxAge(ms);
+    }
+
     private int recentShown() {
         return recents.count(settingInt("recentCount", 10));
     }
@@ -592,6 +607,16 @@ public class MainActivity extends Activity {
                 new String[]{"3", "5", "10"}, new String[]{secs(3), secs(5), secs(10)}, "5", null);
 
         header("Data");
+        choice("refreshHours", "Refresh lists", "How often the TV and radio lists are downloaded again",
+                new String[]{"6", "12", "24", "72", "168"},
+                new String[]{I18n.f("Every %d hours", 6), I18n.f("Every %d hours", 12), I18n.t("Daily"),
+                        I18n.f("Every %d days", 3), I18n.t("Weekly")}, "168", this::applyRefreshInterval);
+        action("Refresh lists now", () -> I18n.t("Download the latest TV channels and radio stations"),
+                () -> I18n.t("Refresh"), () -> {
+                    hideSettings();
+                    toast(I18n.t("Refreshing the lists…"));
+                    refreshAllNow();
+                }, () -> { });
         final int[] presses = {0};
         action("Clear favorites", () -> favorites.size() == 0 ? I18n.t("No favorites saved")
                         : I18n.f("Removes all %d TV and radio favorites", favorites.size()),
@@ -935,38 +960,38 @@ public class MainActivity extends Activity {
             .withEndAction(() -> modeBanner.setVisibility(View.GONE)).start();
 
     private void buildModeBanner() {
+        // A small pill near the bottom, like a toast: just the new mode, and what's still playing if anything.
         modeBanner = vbox();
         modeBanner.setGravity(Gravity.CENTER_HORIZONTAL);
-        modeBanner.setPadding(dp(36), dp(22), dp(36), dp(24));
-        modeBanner.setBackground(round(0xF2161B22, ACCENT, dp(2)));
-        modeBannerTitle = text(30, TEXT, true);
+        modeBanner.setPadding(dp(20), dp(9), dp(20), dp(10));
+        modeBanner.setBackground(round(0xF2161B22, ACCENT, dp(1)));
+        modeBannerTitle = text(17, TEXT, true);
         modeBannerTitle.setGravity(Gravity.CENTER);
-        modeBannerText = text(15, MUTED, false);
+        modeBannerText = text(12, MUTED, false);
         modeBannerText.setGravity(Gravity.CENTER);
-        modeBannerText.setPadding(0, dp(6), 0, 0);
-        modeBannerText.setLineSpacing(dp(3), 1f);
+        modeBannerText.setSingleLine(true);
+        modeBannerText.setEllipsize(TextUtils.TruncateAt.END);
+        modeBannerText.setMaxWidth(dp(360));
         modeBanner.addView(modeBannerTitle);
         modeBanner.addView(modeBannerText);
         modeBanner.setVisibility(View.GONE);
-        root.addView(modeBanner, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        blp.bottomMargin = dp(28);
+        root.addView(modeBanner, blp);
     }
 
     /** Says plainly which mode is now on, and that the old channel keeps playing until a new one is picked. */
     private void showModeBanner() {
         modeBannerTitle.setText(radioMode ? "📻  " + I18n.t("Radio") : "📺  " + I18n.t("Live TV"));
-        String text = I18n.t(radioMode ? "Now browsing internet radio stations from every country"
-                : "Now browsing live TV channels from every country");
-        if (current != null && current.radio != radioMode) {
-            text += "\n" + I18n.f(radioMode ? "“%s” keeps playing until you pick a station"
-                    : "“%s” keeps playing until you pick a channel", current.name);
-        }
-        modeBannerText.setText(text);
+        boolean otherPlaying = current != null && current.radio != radioMode;
+        modeBannerText.setText(otherPlaying ? I18n.f("Still playing: %s", current.name) : "");
+        modeBannerText.setVisibility(otherPlaying ? View.VISIBLE : View.GONE);
         ui.removeCallbacks(hideModeBanner);
         modeBanner.animate().cancel();
         modeBanner.setAlpha(0f);
         modeBanner.setVisibility(View.VISIBLE);
         modeBanner.animate().alpha(1f).setDuration(150).start();
-        ui.postDelayed(hideModeBanner, 2600);
+        ui.postDelayed(hideModeBanner, 1800);
     }
 
     private void showMode() {
@@ -976,8 +1001,11 @@ public class MainActivity extends Activity {
         searchBox.setText("");
         searchBox.setVisibility(View.GONE);
         if (radioMode) buildRadioGroups();
-        else if (tv.data() != null) buildTvGroups();
-        else startTvLoad(false);
+        else if (tv.data() != null && !tvRefreshPending) buildTvGroups();
+        else {
+            startTvLoad(tvRefreshPending);
+            tvRefreshPending = false;
+        }
     }
 
     private void startTvLoad(boolean force) {
@@ -1538,6 +1566,11 @@ public class MainActivity extends Activity {
         searchBox.selectAll();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.showSoftInput(searchBox, InputMethodManager.SHOW_IMPLICIT);
+        // Fire TV ignores an implicit request made while focus is still moving; ask again explicitly
+        // once the box has focus. Google TV's keyboard is already up by then, so this changes nothing there.
+        ui.postDelayed(() -> {
+            if (imm != null && searchBox.hasFocus()) imm.showSoftInput(searchBox, 0);
+        }, 150);
         // The on-screen keyboard moves the cursor to the end when it attaches; select again after.
         ui.postDelayed(() -> { if (searchBox.hasFocus()) searchBox.selectAll(); }, 250);
     }
@@ -1573,6 +1606,16 @@ public class MainActivity extends Activity {
         String key = c.key();
         for (int i = 0; i < list.size(); i++) if (list.get(i).key().equals(key)) return i;
         return -1;
+    }
+
+    /** Set by "Refresh lists now" in radio mode: the TV list downloads afresh on the next switch to TV. */
+    private boolean tvRefreshPending;
+
+    /** Settings, Refresh lists now: fresh TV and radio lists, ignoring the refresh interval. */
+    private void refreshAllNow() {
+        radio.clear();
+        if (radioMode) tvRefreshPending = true;
+        refresh();
     }
 
     private void refresh() {
@@ -2001,11 +2044,22 @@ public class MainActivity extends Activity {
             return super.dispatchKeyEvent(e);
         }
 
-        // The TV / Radio / 🔍 / 🌍 row is the top of the screen. Without this, ↑ there (or the rest of a held ↑)
-        // would hop sideways into the list column's chips or search box at about the same height.
-        if (k == KeyEvent.KEYCODE_DPAD_UP && !fullscreen && (modeTv.hasFocus() || modeRadio.hasFocus()
-                || searchButton.hasFocus() || globeButton.hasFocus())) {
-            return true;
+        // Moves around the header are fixed, since the list column has focusable chips and a search box
+        // at about the same height and Android's nearest-view search would otherwise hop sideways into them.
+        if (!fullscreen && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            boolean upKey = k == KeyEvent.KEYCODE_DPAD_UP;
+            if (searchButton.hasFocus() || globeButton.hasFocus()) {
+                // 🔍 / 🌍 are the top of the screen; ↓ goes to the TV / Radio switch.
+                if (down && !upKey) (searchButton.hasFocus() ? modeTv : modeRadio).requestFocus();
+                return true;
+            }
+            if (modeTv.hasFocus() || modeRadio.hasFocus()) {
+                if (down && e.getRepeatCount() == 0) {
+                    if (upKey) (modeTv.hasFocus() ? searchButton : globeButton).requestFocus();
+                    else focusLeft();
+                }
+                return true; // the rest of a held ↑ stays on the switch
+            }
         }
 
         // Holding ↑: in the menu, jump straight to the TV / Radio / 🔍 / 🌍 row; in a list, to its top.

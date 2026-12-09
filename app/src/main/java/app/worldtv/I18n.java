@@ -146,7 +146,7 @@ final class I18n {
         m("Pick a channel", "Elige un canal", "Choisissez une chaîne", "Wähle einen Sender", "Escolha um canal", "Scegli un canale");
         m("OK  ·  play, then full screen", "OK  ·  reproducir, luego pantalla completa", "OK  ·  lire, puis plein écran", "OK  ·  abspielen, dann Vollbild", "OK  ·  tocar, depois tela cheia", "OK  ·  riproduci, poi schermo intero");
         m("←  ·  show the menu, again for search", "←  ·  mostrar el menú, otra vez para buscar", "←  ·  afficher le menu, encore pour rechercher", "←  ·  Menü zeigen, nochmal für Suche", "←  ·  mostrar o menu, de novo para pesquisar", "←  ·  mostra il menu, ancora per cercare");
-        m("Hold ↑  ·  jump to the top (TV, Radio, 🔍, 🌍)", "Mantén ↑  ·  ir arriba del todo (TV, Radio, 🔍, 🌍)", "↑ maintenu  ·  aller tout en haut (TV, Radio, 🔍, 🌍)", "↑ halten  ·  ganz nach oben (TV, Radio, 🔍, 🌍)", "Segure ↑  ·  ir para o topo (TV, Rádio, 🔍, 🌍)", "Tieni premuto ↑  ·  vai in cima (TV, Radio, 🔍, 🌍)");
+        m("Hold ↑  ·  jump to the TV / Radio switch", "Mantén ↑  ·  ir al selector TV / Radio", "↑ maintenu  ·  aller au choix TV / Radio", "↑ halten  ·  zum TV-/Radio-Schalter", "Segure ↑  ·  ir ao seletor TV / Rádio", "Tieni premuto ↑  ·  vai al selettore TV / Radio");
         m("BACK in the menu  ·  🌍 globe", "ATRÁS en el menú  ·  🌍 globo", "RETOUR dans le menu  ·  🌍 globe", "ZURÜCK im Menü  ·  🌍 Globus", "VOLTAR no menu  ·  🌍 globo", "INDIETRO nel menu  ·  🌍 globo");
         m("Hold OK  ·  add / remove favorite", "Mantén OK  ·  añadir / quitar favorito", "OK maintenu  ·  ajouter / retirer des favoris", "OK halten  ·  Favorit hinzufügen / entfernen", "Segure OK  ·  adicionar / remover favorito", "Tieni premuto OK  ·  aggiungi / togli preferito");
         m("↑ ↓ in full screen  ·  change channel", "↑ ↓ en pantalla completa  ·  cambiar de canal", "↑ ↓ en plein écran  ·  changer de chaîne", "↑ ↓ im Vollbild  ·  Sender wechseln", "↑ ↓ em tela cheia  ·  mudar de canal", "↑ ↓ a schermo intero  ·  cambia canale");
@@ -251,6 +251,17 @@ final class I18n {
         m("Channel info in full screen", "Info del canal en pantalla completa", "Infos de la chaîne en plein écran", "Senderinfo im Vollbild", "Informações do canal em tela cheia", "Info canale a schermo intero");
         m("How long the name stays up after changing channel", "Cuánto tiempo se ve el nombre al cambiar de canal", "Durée d'affichage du nom après un changement de chaîne", "Wie lange der Name nach dem Umschalten bleibt", "Quanto tempo o nome fica na tela ao mudar de canal", "Per quanto resta il nome dopo il cambio canale");
         m("Data", "Datos", "Données", "Daten", "Dados", "Dati");
+        m("Refresh lists", "Actualizar listas", "Actualiser les listes", "Listen aktualisieren", "Atualizar listas", "Aggiorna gli elenchi");
+        m("How often the TV and radio lists are downloaded again", "Cada cuánto se vuelven a descargar las listas de TV y radio", "Fréquence de téléchargement des listes TV et radio", "Wie oft die TV- und Radiolisten neu geladen werden", "Com que frequência as listas de TV e rádio são baixadas de novo", "Ogni quanto si riscaricano gli elenchi TV e radio");
+        m("Every %d hours", "Cada %d horas", "Toutes les %d heures", "Alle %d Stunden", "A cada %d horas", "Ogni %d ore");
+        m("Daily", "A diario", "Chaque jour", "Täglich", "Diariamente", "Ogni giorno");
+        m("Every %d days", "Cada %d días", "Tous les %d jours", "Alle %d Tage", "A cada %d dias", "Ogni %d giorni");
+        m("Weekly", "Cada semana", "Chaque semaine", "Wöchentlich", "Semanalmente", "Ogni settimana");
+        m("Refresh lists now", "Actualizar listas ahora", "Actualiser les listes maintenant", "Listen jetzt aktualisieren", "Atualizar listas agora", "Aggiorna gli elenchi ora");
+        m("Download the latest TV channels and radio stations", "Descarga los últimos canales de TV y emisoras de radio", "Télécharge les dernières chaînes TV et stations de radio", "Lädt die neuesten TV- und Radiosender", "Baixa os canais de TV e estações de rádio mais recentes", "Scarica gli ultimi canali TV e stazioni radio");
+        m("Refresh", "Actualizar", "Actualiser", "Aktualisieren", "Atualizar", "Aggiorna");
+        m("Refreshing the lists…", "Actualizando las listas…", "Actualisation des listes…", "Listen werden aktualisiert…", "Atualizando as listas…", "Aggiornamento degli elenchi…");
+        m("Still playing: %s", "Sigue sonando: %s", "Toujours en lecture : %s", "Läuft weiter: %s", "Ainda tocando: %s", "Ancora in riproduzione: %s");
         m("Clear favorites", "Borrar favoritos", "Effacer les favoris", "Favoriten löschen", "Limpar favoritos", "Cancella i preferiti");
         m("No favorites saved", "No hay favoritos guardados", "Aucun favori enregistré", "Keine Favoriten gespeichert", "Nenhum favorito salvo", "Nessun preferito salvato");
         m("Removes all %d TV and radio favorites", "Quita los %d favoritos de TV y radio", "Retire les %d favoris TV et radio", "Entfernt alle %d TV- und Radio-Favoriten", "Remove os %d favoritos de TV e rádio", "Rimuove tutti i %d preferiti TV e radio");

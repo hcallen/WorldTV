@@ -23,7 +23,8 @@ import java.util.Map;
  */
 final class TvRepository {
     static final String API = "https://iptv-org.github.io/api/";
-    static final long MAX_AGE_MS = 24L * 60 * 60 * 1000;
+    /** How old the downloaded lists may get before they are fetched again (Settings, Refresh lists). */
+    static volatile long maxAgeMs = 24L * 60 * 60 * 1000;
     static final String UNSORTED = "ZZ";
 
     interface Progress {
@@ -257,7 +258,7 @@ final class TvRepository {
 
     private static File fetch(String name, File dir, boolean force, Progress p) throws IOException {
         File f = new File(dir, name);
-        boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < MAX_AGE_MS;
+        boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < maxAgeMs;
         if (fresh && !force) return f;
         p.update(I18n.f("Downloading the channel list (%s)…", name));
         try {

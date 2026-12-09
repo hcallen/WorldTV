@@ -1,6 +1,6 @@
 # WorldTV
 
-**Free live TV and radio from around the world, built for Google TV and Android TV remotes.**
+**Free live TV and radio from around the world, built for TV remotes: Google TV, Android TV and Amazon Fire TV.**
 
 WorldTV is a lightweight Android TV app, inspired by Famelack, that plays public live TV channels and internet radio stations from every country. Browse by country or category, search by name, or spin a 3D globe and pick a country.
 
@@ -14,13 +14,14 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | **Globe:** the arrow keys hop from country to country | It zooms in to fit the selected country |
 | ![Search results with a country above matching channels](docs/screenshots/search.jpg) | ![Radio stations in the United States, with genre chips](docs/screenshots/radio.jpg) |
 | **Search:** countries and channels together | **Radio:** over 12,000 stations in the US alone, with genre chips |
-| ![The left menu, with the TV button focused](docs/screenshots/menu.jpg) | ![The banner shown when switching from TV to Radio](docs/screenshots/mode-switch.jpg) |
-| **Menu:** hold ↑ to jump to the TV / Radio / 🔍 / 🌍 row | **Switching modes** says what changed and what keeps playing |
+| ![The left menu, with the TV / Radio switch focused](docs/screenshots/menu.jpg) | ![The banner shown when switching from TV to Radio](docs/screenshots/mode-switch.jpg) |
+| **Menu:** the TV / Radio switch has its own row; 🔍 and 🌍 sit beside the title | **Switching modes** says what changed and what keeps playing |
 | ![The Settings page](docs/screenshots/settings.jpg) | ![The guide in Spanish](docs/screenshots/language.jpg) |
 | **Settings** | **Six menu languages**, with translated country names |
 
 ## Features
 
+- **Runs on Google TV, Android TV and Amazon Fire TV** (tested on a Fire TV Stick 4K Max with Fire OS 8), with the same remote controls everywhere.
 - **Live TV:** thousands of public channels from the [iptv-org](https://github.com/iptv-org/iptv) community list, by country or category.
 - **Radio:** every station in the [radio-browser.info](https://www.radio-browser.info) directory, tens of thousands in all. Big countries load in pages, so the first stations appear within a second or two while the rest fill in.
 - **🌍 Globe:** a 3D globe you steer with the arrow keys. Each press hops to the next country in that direction, and the globe turns and zooms to fit it, so even Malta or Luxembourg is easy to reach. Countries without channels are dimmed and skipped.
@@ -32,7 +33,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **Automatic backup streams:** if a channel has more than one stream, the next one is tried when the first fails.
 - **Favorites**, a random channel button, and the last channel resumes on launch.
 - **🕘 Recent:** the last channels you watched and stations you listened to (10 of each by default), newest first. Only streams that actually played are added.
-- **Clear on-screen cues:** solid blue marks what is active (TV or Radio, the chosen filter) and a ring marks where you are, so there is only ever one focus mark. Switching between TV and Radio shows a banner saying what changed. The main remote shortcuts, including hold ↑, are listed under the preview.
+- **Clear on-screen cues:** TV / Radio is a switch on its own row, and solid blue marks what is active (TV or Radio, the chosen filter) and a ring marks where you are, so there is only ever one focus mark. Switching between TV and Radio shows a small banner with the new mode and anything still playing. The main remote shortcuts, including hold ↑, are listed under the preview.
 - **⚙ Settings** and **six menu languages** (see below).
 
 ## Remote controls
@@ -47,10 +48,11 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | | ← (at the left edge) or BACK | Bring back the left menu |
 | Left menu | → | Into the list (the menu folds away) |
 | | ← | Jump to Search |
-| | Hold ↑ | Jump to the TV / Radio / 🔍 / 🌍 row; the menu moves to its top (Favorites, Recent, Search, Globe, Settings…) |
-| | BACK | Jump to the top row (lands on 🌍); BACK again exits |
-| Top row | OK on 📺 TV / 📻 Radio | Switch mode |
-| | OK on 🔍 / 🌍 | Search / open the globe |
+| | Hold ↑ | Jump to the TV / Radio switch; the menu moves to its top (Favorites, Recent, Search, Globe, Settings…) |
+| | BACK | Jump to 🌍 beside the title; BACK again exits |
+| TV / Radio switch | OK on 📺 TV or 📻 Radio | Switch mode |
+| | ↑ | Up to 🔍 / 🌍 beside the title |
+| 🔍 / 🌍 (beside the title) | OK | Search / open the globe |
 | Search results | OK on a country | Open that country's list |
 | Globe | ◀ ▲ ▼ ▶ | Move to the next country in that direction |
 | | OK | Open the selected country |
@@ -79,6 +81,8 @@ Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then 
 | Sound in the preview | On, Off (sound only in full screen) | On |
 | Give up on a stream after | 10, 15, 25, 40 seconds | 25 seconds |
 | Channel info in full screen | 3, 5, 10 seconds | 5 seconds |
+| Refresh lists (how often the TV and radio lists are downloaded again) | Every 6 or 12 hours, daily, every 3 days, weekly | Weekly |
+| Refresh lists now | Press OK: downloads the latest lists straight away | |
 | Clear favorites | Press OK twice | |
 | Clear recently played | Press OK twice | |
 
@@ -88,26 +92,36 @@ Menus, hints, messages, settings, categories and radio genres are translated; ch
 
 The translations live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java). Corrections, and new languages, only need a new column there.
 
-## Install on a Google TV
+## Install
 
-Every push to `main` builds the APK with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1`). The newest one is always at the same link:
+Every push to `main` builds the APK with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1.2`). The newest one is always at the same link:
 
 ```
 https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
 ```
 
-**First, on the TV:** Settings → System → About → click **Android TV OS build** 7 times to turn on Developer options.
+It also has a short form that's easier to type with a remote: **`aftv.news/4461597`**, or just the code **`4461597`** in the Downloader app.
 
-### A. Downloader app
-1. Install **Downloader** (by AFTVnews) from the Play Store on the TV.
-2. Settings → Apps → Security & restrictions → **Unknown sources** → allow **Downloader**.
-3. Open Downloader, enter the release link above, and choose **Install**.
+### A. Downloader app (easiest)
+
+**Google TV / Android TV**
+1. Settings → System → About → click **Android TV OS build** 7 times to turn on Developer options.
+2. Install **Downloader** (by AFTVnews) from the Play Store.
+3. Settings → Apps → Security & restrictions → **Unknown sources** → allow **Downloader**.
+4. Open Downloader, enter **4461597**, and choose **Install**.
+
+**Amazon Fire TV**
+1. Install **Downloader** (by AFTVnews) from the Amazon Appstore.
+2. Settings → My Fire TV → **Developer options** → **Install unknown apps** → turn on **Downloader**. If Developer options is missing: Settings → My Fire TV → **About** → click your device's name 7 times.
+3. Open Downloader, enter **4461597**, and choose **Install**.
 
 ### B. From a computer with ADB
 
 **TV on Ethernet (or Wi-Fi):**
-1. On the TV: Settings → System → Developer options → turn on **USB debugging**. This also enables ADB over the network.
-2. Find the TV's IP address under Settings → Network & Internet.
+1. On the TV, turn on ADB:
+   - Google TV: Settings → System → Developer options → **USB debugging**. This also enables ADB over the network.
+   - Fire TV: Settings → My Fire TV → Developer options → **ADB debugging**.
+2. Find the TV's IP address: Settings → Network & Internet (Google TV) or Settings → My Fire TV → About → Network (Fire TV).
 3. On the computer: `adb connect <tv-ip>:5555`, then accept the **Allow USB debugging?** prompt on the TV.
 4. `adb install -r WorldTV.apk`
 
@@ -119,7 +133,7 @@ https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
 ### C. From a phone
 Send the APK with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
 
-WorldTV appears in the TV's app row. New versions install over the old one and keep your favorites and settings.
+WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). New versions install over the old one and keep your favorites and settings.
 
 ## Build it yourself
 
@@ -156,7 +170,7 @@ docs/screenshots/                    images used in this README
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
 - **Versions:** each release raises `versionName` by one small step (1.1 → 1.2) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
-- The TV channel list is cached on the device and refreshed once a day. Use **Refresh channel list** in the menu to force an update.
+- The TV channel and radio station lists are cached and downloaded again once a week by default (Settings → **Refresh lists**). **Refresh lists now** in Settings, or **Refresh** at the bottom of the menu, fetches them straight away.
 - Webcams (a Famelack feature) are not included; there is no open directory of webcam streams.
 
 ## Credits

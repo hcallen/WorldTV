@@ -28,8 +28,23 @@ final class RadioRepository {
     private volatile List<Channel> popular;
     private final Map<String, List<Channel>> byCountry = Collections.synchronizedMap(new HashMap<>());
     private int hostIndex = 0;
+    private volatile long maxAgeMs = 24L * 60 * 60 * 1000;
+    private volatile long cachedSince;
+
+    /** How long downloaded station lists are kept before being fetched again (Settings, Refresh lists). */
+    void setMaxAge(long ms) {
+        maxAgeMs = ms;
+    }
+
+    /** Drops everything once it is older than the refresh interval, so the next request downloads afresh. */
+    private void expire() {
+        long now = System.currentTimeMillis();
+        if (cachedSince == 0) cachedSince = now;
+        else if (now - cachedSince > maxAgeMs) clear();
+    }
 
     List<Group> cachedCountries() {
+        expire();
         return countries;
     }
 
@@ -37,9 +52,11 @@ final class RadioRepository {
         countries = null;
         popular = null;
         byCountry.clear();
+        cachedSince = System.currentTimeMillis();
     }
 
     List<Group> countries() throws IOException {
+        expire();
         List<Group> c = countries;
         if (c != null) return c;
         try {
@@ -77,6 +94,7 @@ final class RadioRepository {
 
     /** Every station in a country, fetched in pages. Cached once complete. */
     List<Channel> byCountry(String code, PageListener listener) throws IOException {
+        expire();
         List<Channel> l = byCountry.get(code);
         if (l != null) {
             listener.onPage(l);
@@ -88,6 +106,7 @@ final class RadioRepository {
     }
 
     List<Channel> popular() throws IOException {
+        expire();
         List<Channel> l = popular;
         if (l != null) return l;
         l = stations("/json/stations/search?" + FILTER + "&limit=300");

@@ -10,29 +10,43 @@ android {
         applicationId = 'app.worldtv'
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = '1.2'
+        versionCode = 4
+        versionName = '1.3'
     }
 
-    // A fixed key so each new build installs over the old one on your TV.
-    // It's only for sideloading. Don't reuse it for anything you publish.
+    // Release signing key. It is never stored in this repository:
+    //  - GitHub Actions passes it in through WORLDTV_* environment variables (from repository secrets)
+    //  - locally it is read from ~/.config/worldtv-signing/keystore.properties
+    // Without either, release builds use Android's standard debug key. They still install,
+    // but not over a copy signed with the release key.
+    def signing = new Properties()
+    if (System.getenv('WORLDTV_KEYSTORE')) {
+        signing['storeFile'] = System.getenv('WORLDTV_KEYSTORE')
+        signing['storePassword'] = System.getenv('WORLDTV_KEYSTORE_PASSWORD')
+        signing['keyAlias'] = System.getenv('WORLDTV_KEY_ALIAS') ?: 'worldtv'
+        signing['keyPassword'] = System.getenv('WORLDTV_KEY_PASSWORD') ?: System.getenv('WORLDTV_KEYSTORE_PASSWORD')
+    } else {
+        def local = new File(System.getProperty('user.home'), '.config/worldtv-signing/keystore.properties')
+        if (local.exists()) local.withInputStream { signing.load(it) }
+    }
+    def hasReleaseKey = signing['storeFile'] != null
+
     signingConfigs {
-        sideload {
-            storeFile = file('sideload.keystore')
-            storeType = 'pkcs12'
-            storePassword = 'worldtv'
-            keyAlias = 'worldtv'
-            keyPassword = 'worldtv'
+        if (hasReleaseKey) {
+            release {
+                storeFile = file(signing['storeFile'])
+                storeType = 'pkcs12'
+                storePassword = signing['storePassword']
+                keyAlias = signing['keyAlias']
+                keyPassword = signing['keyPassword']
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled = false
-            signingConfig = signingConfigs.sideload
-        }
-        debug {
-            signingConfig = signingConfigs.sideload
+            signingConfig = hasReleaseKey ? signingConfigs.release : signingConfigs.debug
         }
     }
 

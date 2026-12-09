@@ -83,6 +83,8 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # path to your Android SDK
 
 Or open the folder in Android Studio and choose **Build → Build APK(s)**.
 
+To sign with your own release key, create `~/.config/worldtv-signing/keystore.properties` (see **Notes** below). If you fork this repository, add your own key as the two repository secrets so GitHub Actions can publish releases.
+
 ## Project layout
 
 ```
@@ -98,7 +100,7 @@ app/src/main/assets/countries.json   simplified country borders for the globe
 
 ## Notes
 
-- `app/sideload.keystore` signs every build with the same key, so updates install over each other. It is only for sideloading; don't use it for anything you publish to a store. Its password is in `app/build.gradle`, so anyone with this repository can sign an APK that installs over yours. Keep the repository private if that matters to you.
+- **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
 - The TV channel list is cached on the device and refreshed once a day. Use **Refresh channel list** in the menu to force an update.
 - Webcams (a Famelack feature) are not included; there is no open directory of webcam streams.
 

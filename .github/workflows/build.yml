@@ -21,11 +21,31 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The signing key lives only in repository secrets. Refuse to publish an APK signed with
+      # anything else, since it wouldn't install over the copy already on the TV.
+      - name: Set up the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.WORLDTV_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Repository secret WORLDTV_KEYSTORE_BASE64 is not set"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/worldtv-release.p12"
+          echo "WORLDTV_KEYSTORE=$RUNNER_TEMP/worldtv-release.p12" >> "$GITHUB_ENV"
+
       - name: Build APK
+        env:
+          WORLDTV_KEYSTORE_PASSWORD: ${{ secrets.WORLDTV_KEYSTORE_PASSWORD }}
+          WORLDTV_KEY_ALIAS: worldtv
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk WorldTV.apk
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/worldtv-release.p12"
 
       - name: Keep APK as a build artifact
         uses: actions/upload-artifact@v4

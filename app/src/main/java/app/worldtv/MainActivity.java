@@ -738,6 +738,8 @@ public class MainActivity extends Activity {
     private FrameLayout settingsOverlay;
     private ScrollView settingsScroll;
     private LinearLayout settingsRows;
+    private final List<View> settingsFocusRows = new ArrayList<>();
+    private int settingsFocusIndex;
     private final List<Runnable> settingsRefreshers = new ArrayList<>();
 
     private String setting(String key, String def) {
@@ -826,6 +828,7 @@ public class MainActivity extends Activity {
         settingsOverlay.setBackgroundColor(BG);
         settingsOverlay.setVisibility(View.GONE);
         settingsScroll = new ScrollView(this);
+        settingsScroll.setFocusable(false);
         settingsScroll.setVerticalScrollBarEnabled(false);
         // Keeps the focused row clear of the screen edges (and fades rows scrolling out of view).
         settingsScroll.setVerticalFadingEdgeEnabled(true);
@@ -1438,10 +1441,36 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lp.bottomMargin = dp(4);
         settingsRows.addView(row, lp);
+        settingsFocusRows.add(row);
         out[0] = name;
         out[1] = desc;
         out[2] = value;
         return row;
+    }
+
+    /** Moves Settings focus explicitly by ±1 row and keeps it centered inside the ScrollView. */
+    private void moveSettingsFocus(int delta) {
+        if (settingsFocusRows.isEmpty()) return;
+        View cur = getCurrentFocus();
+        int idx = settingsFocusRows.indexOf(cur);
+        if (idx < 0) idx = Math.max(0, Math.min(settingsFocusIndex, settingsFocusRows.size() - 1));
+        int next = Math.max(0, Math.min(settingsFocusRows.size() - 1, idx + delta));
+        settingsFocusIndex = next;
+        View target = settingsFocusRows.get(next);
+        target.requestFocus();
+        if (next == 0) {
+            settingsScroll.smoothScrollTo(0, 0);
+        } else if (next == settingsFocusRows.size() - 1) {
+            settingsScroll.smoothScrollTo(0, settingsScroll.getChildAt(0).getHeight());
+        } else {
+            int y = target.getTop();
+            for (android.view.ViewParent p = target.getParent(); p instanceof View && p != settingsScroll; p = p.getParent()) {
+                y += ((View) p).getTop();
+            }
+            int vh = settingsScroll.getHeight() - settingsScroll.getPaddingTop() - settingsScroll.getPaddingBottom();
+            int desired = Math.max(0, y - (vh - target.getHeight()) / 2);
+            settingsScroll.smoothScrollTo(0, desired);
+        }
     }
 
     private static boolean isOk(int code) {
@@ -1872,7 +1901,10 @@ public class MainActivity extends Activity {
         if (imm != null) imm.hideSoftInputFromWindow(backupRemoteInput.getWindowToken(), 0);
         if (backupServer != null) backupServer.stop();
         backupOverlay.setVisibility(View.GONE);
-        if (settingsShowing()) settingsScroll.requestFocus();
+        if (settingsShowing() && !settingsFocusRows.isEmpty()) {
+            int idx = Math.max(0, Math.min(settingsFocusIndex, settingsFocusRows.size() - 1));
+            settingsFocusRows.get(idx).requestFocus();
+        }
     }
 
     private void restoreFromOtherTv() {
@@ -2438,13 +2470,8 @@ public class MainActivity extends Activity {
         for (Runnable r : settingsRefreshers) r.run();
         settingsOverlay.setVisibility(View.VISIBLE);
         settingsScroll.scrollTo(0, 0);
-        for (int i = 0; i < settingsRows.getChildCount(); i++) {
-            View v = settingsRows.getChildAt(i);
-            if (v.isFocusable()) {
-                v.requestFocus();
-                break;
-            }
-        }
+        settingsFocusIndex = 0;
+        if (!settingsFocusRows.isEmpty()) settingsFocusRows.get(0).requestFocus();
     }
 
     private void hideSettings() {
@@ -5554,9 +5581,17 @@ public class MainActivity extends Activity {
                 if (up) hideSettings();
                 return true;
             }
-            // ↑ / ↓ past the first or last row would land on the guide hidden behind the page.
-            // (← / → belong to the rows, which change their value.)
-            if ((k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) && leavesPage(settingsOverlay, k)) return true;
+            // Explicit row-by-row navigation avoids FocusFinder getting stuck on off-screen ScrollView rows.
+            if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down) moveSettingsFocus(k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
+                return true;
+            }
+            if (getCurrentFocus() == null || !isInside(getCurrentFocus(), settingsOverlay)) {
+                if (!settingsFocusRows.isEmpty()) {
+                    int idx = Math.max(0, Math.min(settingsFocusIndex, settingsFocusRows.size() - 1));
+                    settingsFocusRows.get(idx).requestFocus();
+                }
+            }
             return super.dispatchKeyEvent(e);
         }
         if (addCustomShowing()) {
@@ -5727,7 +5762,18 @@ public class MainActivity extends Activity {
                 if ((k == KeyEvent.KEYCODE_DPAD_LEFT && down) || (k != KeyEvent.KEYCODE_DPAD_LEFT && up)) hideQuickMenu();
                 return true;
             }
-            if ((k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) && leavesPage(quickMenuOverlay, k)) return true;
+            if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down) {
+                    int n = quickMenuRows.getChildCount();
+                    if (n > 0) {
+                        int idx = quickMenuRows.indexOfChild(getCurrentFocus());
+                        if (idx < 0) idx = 0;
+                        int next = Math.max(0, Math.min(n - 1, idx + (k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1)));
+                        quickMenuRows.getChildAt(next).requestFocus();
+                    }
+                }
+                return true;
+            }
             if (k == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
             return super.dispatchKeyEvent(e);
         }

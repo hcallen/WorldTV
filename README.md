@@ -86,7 +86,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | Channel list | OK on a channel | Play it in the preview |
 | | OK on the playing channel | Full screen |
 | | → (while something plays) | Full screen |
-| | Hold OK (or Menu) | Add or remove a favorite |
+| | Hold OK (or Menu / Bookmark) | Add or remove a favorite |
 | | Hold OK in My channels / My stations | Remove the entry |
 | | ↑ from the top of a country's list | Jump to the category chips (← / → to pick, OK to filter, ↓ back to the list) |
 | | Hold ↑ | Jump to the top of the list |
@@ -113,6 +113,8 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | Full screen | ↑ / ↓, CH+ / CH− | Previous / next channel |
 | | OK, → | Show / hide channel info |
 | | Hold OK (or Menu) | Open options (change stream, previous channel, backup stream, audio track, captions, add stream, sleep timer, favorite) |
+| | Last channel / ⏮ (on remotes that have them) | Previous channel |
+| | Bookmark (on remotes that have it) | Add or remove a favorite |
 | | ← | Back to the guide, with the menu open |
 | | BACK | Back to the guide, in the list |
 | Multi-view (2–4 streams) | ◀ ▲ ▼ ▶ | Move sound and focus between streams |
@@ -245,7 +247,7 @@ docs/screenshots/                    images used in this README
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
 - **Versions:** each release raises `versionName` by one small step (1.1.11 → 1.1.12) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
-- **Your data stays on the TV:** settings, favorites, Recent, stats and your own channels are stored on the device and survive updates. Nothing about you is sent anywhere; the network is used only for the channel lists, channel logos, the streams themselves, and the update check on GitHub.
+- **Your data stays on the TV:** settings, favorites, Recent, stats and your own channels are stored on the device and survive updates. Nothing about you is sent anywhere; the network is used only for the channel lists, channel logos, the streams themselves, the update check on GitHub, and, only while **Backup & restore** is open, a page on your home Wi-Fi (or the other TV you sync from).
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.
 - **Lists** are cached and downloaded again once a week by default (Settings → **Refresh lists**). **Refresh lists now** in Settings, or **Refresh** at the bottom of the menu, fetches them straight away.

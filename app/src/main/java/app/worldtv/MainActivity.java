@@ -86,7 +86,7 @@ import java.util.regex.Pattern;
 import java.util.concurrent.Executors;
 
 /**
- * WorldTV: a remote-friendly live TV + radio guide for Google TV / Android TV.
+ * WorldTV: a remote-friendly live TV + radio guide for Google TV / Android TV and Fire TV.
  * Left: TV/Radio switch and countries/categories. Middle: channels. Right: live preview.
  */
 public class MainActivity extends Activity {
@@ -330,10 +330,9 @@ public class MainActivity extends Activity {
         LinearLayout left = vbox();
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        // The app's globe icon, with slightly rounded corners, then the name. (Its own copy: the Fire TV
-        // build's launcher icon carries the name, which would be unreadable at this size.)
+        // The app's own icon, with slightly rounded corners, then the name.
         android.widget.ImageView logo = new android.widget.ImageView(this);
-        logo.setImageResource(R.drawable.app_logo);
+        logo.setImageResource(R.mipmap.ic_launcher);
         logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         logo.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -1082,8 +1081,7 @@ public class MainActivity extends Activity {
                 if (assets != null) {
                     for (int i = 0; i < assets.length(); i++) {
                         JSONObject a = assets.getJSONObject(i);
-                        // Each build updates from its own file (Google TV / Fire TV), so it never switches to the other.
-                        if (BuildConfig.UPDATE_FILE.equals(a.optString("name"))) url = a.optString("browser_download_url");
+                        if ("WorldTV.apk".equals(a.optString("name"))) url = a.optString("browser_download_url");
                     }
                 }
             } catch (Exception e) {

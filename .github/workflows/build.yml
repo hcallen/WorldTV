@@ -40,9 +40,13 @@ jobs:
           WORLDTV_KEY_ALIAS: worldtv
         run: |
           chmod +x gradlew
-          ./gradlew assembleGoogletvRelease assembleFiretvRelease --no-daemon
-          cp app/build/outputs/apk/googletv/release/app-googletv-release.apk WorldTV-GoogleTV.apk
-          cp app/build/outputs/apk/firetv/release/app-firetv-release.apk WorldTV-FireTV.apk
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk WorldTV.apk
+          # Versions 1.1.6 to 1.1.12 came in separate Google TV and Fire TV builds, each updating from its own
+          # file. Keep publishing the one APK under those names too, so those installs (and the links and
+          # Downloader codes pointing at them) keep working and move over to the single build.
+          cp WorldTV.apk WorldTV-GoogleTV.apk
+          cp WorldTV.apk WorldTV-FireTV.apk
 
       - name: Remove the signing key
         if: always()
@@ -52,15 +56,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: WorldTV-apk
-          path: |
-            WorldTV-GoogleTV.apk
-            WorldTV-FireTV.apk
+          path: WorldTV.apk
 
       # One release per version, tagged v<versionName> from app/build.gradle. Pushing again without
       # changing the version replaces that release, so the list stays one entry per version.
-      # The newest APKs are always at the same links (Google TV / Android TV, and Fire TV):
-      # https://github.com/<you>/<repo>/releases/latest/download/WorldTV-GoogleTV.apk
-      # https://github.com/<you>/<repo>/releases/latest/download/WorldTV-FireTV.apk
+      # The newest APK (for Google TV / Android TV and Fire TV alike) is always at the same link:
+      # https://github.com/<you>/<repo>/releases/latest/download/WorldTV.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,7 +73,7 @@ jobs:
           fi
           git log -1 --pretty=%B | grep -v '^Co-Authored-By:' > notes.md
           gh release delete "v$VERSION" --cleanup-tag --yes 2>/dev/null || true
-          gh release create "v$VERSION" WorldTV-GoogleTV.apk WorldTV-FireTV.apk --title "WorldTV $VERSION" \
+          gh release create "v$VERSION" WorldTV.apk WorldTV-GoogleTV.apk WorldTV-FireTV.apk --title "WorldTV $VERSION" \
             --notes-file notes.md --target "$GITHUB_SHA" --latest
 
       # Only the newest three releases are kept; older ones (and their tags) are removed.

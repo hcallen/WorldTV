@@ -42,11 +42,6 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk WorldTV.apk
-          # Versions 1.1.6 to 1.1.12 came in separate Google TV and Fire TV builds, each updating from its own
-          # file. Keep publishing the one APK under those names too, so those installs (and the links and
-          # Downloader codes pointing at them) keep working and move over to the single build.
-          cp WorldTV.apk WorldTV-GoogleTV.apk
-          cp WorldTV.apk WorldTV-FireTV.apk
 
       - name: Remove the signing key
         if: always()
@@ -73,7 +68,7 @@ jobs:
           fi
           git log -1 --pretty=%B | grep -v '^Co-Authored-By:' > notes.md
           gh release delete "v$VERSION" --cleanup-tag --yes 2>/dev/null || true
-          gh release create "v$VERSION" WorldTV.apk WorldTV-GoogleTV.apk WorldTV-FireTV.apk --title "WorldTV $VERSION" \
+          gh release create "v$VERSION" WorldTV.apk --title "WorldTV $VERSION" \
             --notes-file notes.md --target "$GITHUB_SHA" --latest
 
       # Only the newest three releases are kept; older ones (and their tags) are removed.

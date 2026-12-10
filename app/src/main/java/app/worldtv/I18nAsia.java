@@ -153,6 +153,9 @@ final class I18nAsia {
         a("Connecting…", "正在连接…", "接続中…", "연결 중…", "कनेक्ट हो रहा है…", "Đang kết nối…", "กำลังเชื่อมต่อ…", "Menghubungkan…");
         a("Backup restored", "备份已恢复", "バックアップを復元しました", "백업이 복원되었습니다", "बैकअप रीस्टोर हो गया", "Đã khôi phục sao lưu", "กู้คืนข้อมูลสำรองแล้ว", "Cadangan dipulihkan");
         a("Couldn't restore from that address", "无法从该地址恢复", "そのアドレスから復元できませんでした", "해당 주소에서 복원할 수 없습니다", "उस पते से रीस्टोर नहीं हो सका", "Không thể khôi phục từ địa chỉ đó", "ไม่สามารถกู้คืนจากที่อยู่นั้นได้", "Gagal memulihkan dari alamat tersebut");
+        a("Category", "类别", "カテゴリ", "카테고리", "श्रेणी", "Thể loại", "หมวดหมู่", "Kategori");
+        a("All categories", "所有类别", "すべてのカテゴリ", "모든 카테고리", "सभी श्रेणियाँ", "Tất cả thể loại", "ทุกหมวดหมู่", "Semua kategori");
+        a("Clear filters", "清除筛选", "フィルターを解除", "필터 지우기", "फ़िल्टर हटाएँ", "Xóa bộ lọc", "ล้างตัวกรอง", "Hapus filter");
         a("↑ ↓  scroll", "↑ ↓  滚动", "↑ ↓  スクロール", "↑ ↓  스크롤", "↑ ↓  स्क्रॉल करें", "↑ ↓  cuộn", "↑ ↓  เลื่อน", "↑ ↓  gulir");
         a("↑ ↓ in full screen  ·  change channel", "全屏时 ↑ ↓  ·  换台", "全画面で ↑ ↓  ·  チャンネル切替", "전체 화면에서 ↑ ↓  ·  채널 변경", "फ़ुल स्क्रीन में ↑ ↓  ·  चैनल बदलें", "↑ ↓ khi toàn màn hình  ·  đổi kênh", "↑ ↓ ขณะเต็มจอ  ·  เปลี่ยนช่อง", "↑ ↓ di layar penuh  ·  ganti saluran");
         a("Country", "国家/地区", "国", "국가", "देश", "Quốc gia", "ประเทศ", "Negara");

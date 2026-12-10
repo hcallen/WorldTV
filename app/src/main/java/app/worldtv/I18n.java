@@ -293,6 +293,9 @@ final class I18n {
         m("Connecting…", "Conectando…", "Connexion…", "Verbinden…", "Conectando…", "Connessione…");
         m("Backup restored", "Copia restaurada", "Sauvegarde restaurée", "Sicherung wiederhergestellt", "Backup restaurado", "Backup ripristinato");
         m("Couldn't restore from that address", "No se pudo restaurar desde esa dirección", "Impossible de restaurer depuis cette adresse", "Wiederherstellung von dieser Adresse fehlgeschlagen", "Não foi possível restaurar desse endereço", "Impossibile ripristinare da questo indirizzo");
+        m("Category", "Categoría", "Catégorie", "Kategorie", "Categoria", "Categoria");
+        m("All categories", "Todas las categorías", "Toutes les catégories", "Alle Kategorien", "Todas as categorias", "Tutte le categorie");
+        m("Clear filters", "Quitar filtros", "Effacer les filtres", "Filter löschen", "Limpar filtros", "Rimuovi filtri");
         m("↑ ↓  scroll", "↑ ↓  desplazar", "↑ ↓  faire défiler", "↑ ↓  blättern", "↑ ↓  rolar", "↑ ↓  scorri");
         m("↑ ↓ in full screen  ·  change channel", "↑ ↓ en pantalla completa  ·  cambiar de canal", "↑ ↓ en plein écran  ·  changer de chaîne", "↑ ↓ im Vollbild  ·  Sender wechseln", "↑ ↓ em tela cheia  ·  mudar de canal", "↑ ↓ a schermo intero  ·  cambia canale");
         m("Country", "País", "Pays", "Land", "País", "Paese");

@@ -181,6 +181,13 @@ public class MainActivity extends Activity {
     private final List<Channel> splitPickerChannels = new ArrayList<>();
     private final List<Group> splitPickerCountries = new ArrayList<>();
     private BaseAdapter splitPickerAdapter;
+    // Filters for the picker: a category and/or a country, across every TV channel (kept between openings).
+    private LinearLayout splitPickerFilterRow;
+    private TextView splitPickerCatBtn, splitPickerCountryBtn, splitPickerClearBtn;
+    private String splitPickerCat;               // category id, or null for all
+    private Group splitPickerCountryFilter;      // country, or null for all
+    private int splitPickerChoosing;             // 0 = channels, 1 = choosing a category, 2 = choosing a country
+    private final List<Group> splitPickerOptions = new ArrayList<>();
 
     // Backup & restore overlay
     private FrameLayout backupOverlay;
@@ -5301,6 +5308,28 @@ public class MainActivity extends Activity {
         slp.bottomMargin = dp(10);
         panel.addView(splitPickerSearch, slp);
 
+        splitPickerFilterRow = new LinearLayout(this);
+        splitPickerFilterRow.setOrientation(LinearLayout.HORIZONTAL);
+        splitPickerCatBtn = filterPill(() -> startSplitPickerChoosing(1));
+        splitPickerCountryBtn = filterPill(() -> startSplitPickerChoosing(2));
+        splitPickerClearBtn = filterPill(() -> {
+            splitPickerCat = null;
+            splitPickerCountryFilter = null;
+            updateSplitPickerFilters();
+            refreshSplitPickerList();
+            splitPickerCatBtn.requestFocus();
+        });
+        splitPickerClearBtn.setText("✕  " + I18n.t("Clear filters"));
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        fp.rightMargin = dp(6);
+        splitPickerFilterRow.addView(splitPickerCatBtn, fp);
+        splitPickerFilterRow.addView(splitPickerCountryBtn, new LinearLayout.LayoutParams(fp));
+        splitPickerFilterRow.addView(splitPickerClearBtn, new LinearLayout.LayoutParams(fp));
+        LinearLayout.LayoutParams frp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        frp.bottomMargin = dp(10);
+        panel.addView(splitPickerFilterRow, frp);
+        updateSplitPickerFilters();
+
         FrameLayout listWrap = new FrameLayout(this);
         splitPickerList = new ListView(this);
         splitPickerList.setDivider(new ColorDrawable(Color.TRANSPARENT));
@@ -5314,9 +5343,11 @@ public class MainActivity extends Activity {
         splitPickerList.setEmptyView(splitPickerEmpty);
         splitPickerAdapter = new BaseAdapter() {
             @Override public int getCount() {
+                if (splitPickerChoosing != 0) return splitPickerOptions.size();
                 return !splitPickerCountries.isEmpty() ? splitPickerCountries.size() : splitPickerChannels.size();
             }
             @Override public Object getItem(int i) {
+                if (splitPickerChoosing != 0) return splitPickerOptions.get(i);
                 return !splitPickerCountries.isEmpty() ? splitPickerCountries.get(i) : splitPickerChannels.get(i);
             }
             @Override public long getItemId(int i) { return i; }
@@ -5343,7 +5374,16 @@ public class MainActivity extends Activity {
                     name = views[0];
                     meta = views[1];
                 }
-                if (!splitPickerCountries.isEmpty()) {
+                if (splitPickerChoosing != 0) {
+                    Group g = splitPickerOptions.get(pos);
+                    boolean chosen = splitPickerChoosing == 1
+                            ? (g.id.isEmpty() ? splitPickerCat == null : g.id.equals(splitPickerCat))
+                            : (g.id.isEmpty() ? splitPickerCountryFilter == null
+                                    : splitPickerCountryFilter != null && g.id.equals(splitPickerCountryFilter.id));
+                    name.setText((chosen ? "✓  " : "") + g.label);
+                    meta.setText(g.count == 1 ? I18n.t("1 channel") : I18n.f("%d channels", g.count));
+                    meta.setVisibility(View.VISIBLE);
+                } else if (!splitPickerCountries.isEmpty()) {
                     Group g = splitPickerCountries.get(pos);
                     name.setText(g.label);
                     meta.setText(g.count == 1 ? I18n.t("1 channel") : I18n.f("%d channels", g.count));
@@ -5360,6 +5400,24 @@ public class MainActivity extends Activity {
         };
         splitPickerList.setAdapter(splitPickerAdapter);
         splitPickerList.setOnItemClickListener((parent, view, position, id) -> {
+            if (splitPickerChoosing != 0) {
+                if (position >= 0 && position < splitPickerOptions.size()) {
+                    Group g = splitPickerOptions.get(position);
+                    if (splitPickerChoosing == 1) splitPickerCat = g.id.isEmpty() ? null : g.id;
+                    else splitPickerCountryFilter = g.id.isEmpty() ? null : g;
+                    TextView back = splitPickerChoosing == 1 ? splitPickerCatBtn : splitPickerCountryBtn;
+                    splitPickerChoosing = 0;
+                    updateSplitPickerFilters();
+                    refreshSplitPickerList();
+                    if (splitPickerAdapter.getCount() > 0) {
+                        splitPickerList.setSelection(0);
+                        splitPickerList.requestFocus();
+                    } else {
+                        back.requestFocus();
+                    }
+                }
+                return;
+            }
             if (!splitPickerCountries.isEmpty()) {
                 if (position >= 0 && position < splitPickerCountries.size()) {
                     splitPickerCountry = splitPickerCountries.get(position);
@@ -5430,20 +5488,120 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** A pill button in the picker's filter row. */
+    private TextView filterPill(Runnable onClick) {
+        TextView b = text(13, TEXT, true);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setMaxWidth(dp(230));
+        b.setPadding(dp(10), dp(6), dp(10), dp(6));
+        b.setFocusable(true);
+        b.setClickable(true);
+        stylePill(b);
+        b.setOnClickListener(v -> onClick.run());
+        return b;
+    }
+
+    private boolean splitPickerFiltered() {
+        return splitPickerCat != null || splitPickerCountryFilter != null;
+    }
+
+    private String splitPickerCatLabel() {
+        TvRepository.Data d = tv.data();
+        if (splitPickerCat == null || d == null) return I18n.t("All");
+        for (Group g : d.categories) if (g.id.equals(splitPickerCat)) return g.label;
+        return splitPickerCat;
+    }
+
+    /** Shows the current filters on the pills; the clear button only appears while one is set. */
+    private void updateSplitPickerFilters() {
+        splitPickerCatBtn.setText("🏷  " + I18n.t("Category") + ": " + splitPickerCatLabel());
+        splitPickerCountryBtn.setText("🌍  " + I18n.t("Country") + ": "
+                + (splitPickerCountryFilter != null ? splitPickerCountryFilter.label : I18n.t("All")));
+        splitPickerCatBtn.setSelected(splitPickerCat != null);
+        splitPickerCountryBtn.setSelected(splitPickerCountryFilter != null);
+        splitPickerClearBtn.setVisibility(splitPickerFiltered() ? View.VISIBLE : View.GONE);
+    }
+
+    /** Lists the categories (1) or countries (2) to filter by, each with how many channels it would show. */
+    private void startSplitPickerChoosing(int what) {
+        TvRepository.Data d = tv.data();
+        if (d == null) {
+            toast(I18n.t("The channel list is still loading"));
+            return;
+        }
+        splitPickerChoosing = what;
+        splitPickerOptions.clear();
+        // Count against the other filter, so "Sports" under Japan shows Japan's sports channels.
+        java.util.Set<String> inCountry = null;
+        if (what == 1 && splitPickerCountryFilter != null) inCountry = keysOf(d.byCountry.get(splitPickerCountryFilter.id));
+        Map<String, Integer> counts = new HashMap<>();
+        int total = 0;
+        for (Channel c : d.all) {
+            if (what == 1) {
+                if (inCountry != null && !inCountry.contains(c.key())) continue;
+                for (String cat : c.categories) counts.put(cat, counts.getOrDefault(cat, 0) + 1);
+                total++;
+            } else {
+                if (splitPickerCat != null && !Arrays.asList(c.categories).contains(splitPickerCat)) continue;
+                total++;
+            }
+        }
+        if (what == 1) {
+            splitPickerOptions.add(new Group(Group.CATEGORY, "", I18n.t("All categories"), total));
+            for (Group g : d.categories) {
+                Integer n = counts.get(g.id);
+                if (n != null && n > 0) splitPickerOptions.add(new Group(Group.CATEGORY, g.id, g.label, n));
+            }
+        } else {
+            java.util.Set<String> inCat = splitPickerCat == null ? null : keysOf(d.byCategory.get(splitPickerCat));
+            splitPickerOptions.add(new Group(Group.COUNTRY, "", I18n.t("All countries"), total));
+            for (Group g : d.countries) {
+                List<Channel> l = d.byCountry.get(g.id);
+                if (l == null) continue;
+                int n = 0;
+                if (inCat == null) n = l.size();
+                else for (Channel c : l) if (inCat.contains(c.key())) n++;
+                if (n > 0) splitPickerOptions.add(new Group(Group.COUNTRY, g.id, g.label, n));
+            }
+        }
+        splitPickerAdapter.notifyDataSetChanged();
+        // Start on the current choice.
+        int sel = 0;
+        for (int i = 0; i < splitPickerOptions.size(); i++) {
+            String id = splitPickerOptions.get(i).id;
+            if (what == 1 ? id.equals(splitPickerCat) : splitPickerCountryFilter != null && id.equals(splitPickerCountryFilter.id)) sel = i;
+        }
+        splitPickerList.setSelection(sel);
+        splitPickerList.requestFocus();
+    }
+
+    private static java.util.Set<String> keysOf(List<Channel> list) {
+        java.util.Set<String> s = new java.util.HashSet<>();
+        if (list != null) for (Channel c : list) s.add(c.key());
+        return s;
+    }
+
     private void refreshSplitPickerList() {
         splitPickerChannels.clear();
         splitPickerCountries.clear();
+        splitPickerChoosing = 0;
         String q = splitPickerSearch.getText().toString().trim();
         TvRepository.Data d = tv.data();
-        if (!q.isEmpty()) {
+        if (!q.isEmpty() || splitPickerFiltered()) {
+            // Search and filters look through every TV channel.
             if (d != null) {
                 String nq = norm(q);
-                for (Channel c : d.all) {
-                    if (norm(c.name).contains(nq) || norm(c.countryName).contains(nq)
-                            || norm(I18n.country(c.country, c.countryName)).contains(nq)) {
-                        splitPickerChannels.add(c);
-                        if (splitPickerChannels.size() >= 200) break;
-                    }
+                java.util.Set<String> inCountry = splitPickerCountryFilter == null ? null
+                        : keysOf(d.byCountry.get(splitPickerCountryFilter.id));
+                List<Channel> source = splitPickerCat != null && d.byCategory.get(splitPickerCat) != null
+                        ? d.byCategory.get(splitPickerCat) : d.all;
+                for (Channel c : source) {
+                    if (inCountry != null && !inCountry.contains(c.key())) continue;
+                    if (!nq.isEmpty() && !(norm(c.name).contains(nq) || norm(c.countryName).contains(nq)
+                            || norm(I18n.country(c.country, c.countryName)).contains(nq))) continue;
+                    splitPickerChannels.add(c);
+                    if (splitPickerChannels.size() >= 500) break;
                 }
             }
         } else if (splitPickerTab == 0) {
@@ -5699,6 +5857,40 @@ public class MainActivity extends Activity {
 
         if (splitPickerShowing()) {
             View f = getCurrentFocus();
+            boolean inFilters = f != null && isInside(f, splitPickerFilterRow);
+            if ((k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) && splitPickerChoosing != 0) {
+                // Leave the category / country list without changing anything.
+                if (up) {
+                    TextView back = splitPickerChoosing == 1 ? splitPickerCatBtn : splitPickerCountryBtn;
+                    refreshSplitPickerList();
+                    back.requestFocus();
+                }
+                return true;
+            }
+            if (inFilters && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                if (down) {
+                    List<View> pills = new ArrayList<>();
+                    for (int i = 0; i < splitPickerFilterRow.getChildCount(); i++) {
+                        View v = splitPickerFilterRow.getChildAt(i);
+                        if (v.getVisibility() == View.VISIBLE) pills.add(v);
+                    }
+                    int i = pills.indexOf(f) + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                    if (i >= 0 && i < pills.size()) pills.get(i).requestFocus();
+                }
+                return true;
+            }
+            if (inFilters && k == KeyEvent.KEYCODE_DPAD_UP) {
+                if (down) splitPickerSearch.requestFocus();
+                return true;
+            }
+            if (inFilters && k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down && splitPickerAdapter.getCount() > 0) splitPickerList.requestFocus();
+                return true;
+            }
+            if (splitPickerChoosing != 0 && f == splitPickerList
+                    && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                return true; // no tab switching while choosing a filter
+            }
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
                 if (up) {
                     if (splitPickerTab == 3 && splitPickerCountry != null && splitPickerSearch.getText().length() == 0) {
@@ -5738,7 +5930,7 @@ public class MainActivity extends Activity {
             }
             if (f == splitPickerList && k == KeyEvent.KEYCODE_DPAD_UP && down
                     && splitPickerList.getSelectedItemPosition() <= 0) {
-                splitPickerSearch.requestFocus();
+                (splitPickerChoosing == 2 ? splitPickerCountryBtn : splitPickerCatBtn).requestFocus();
                 return true;
             }
             if (f == splitPickerSearch && k == KeyEvent.KEYCODE_DPAD_UP && down) {
@@ -5746,7 +5938,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             if (f == splitPickerSearch && k == KeyEvent.KEYCODE_DPAD_DOWN && down) {
-                if (splitPickerAdapter.getCount() > 0) splitPickerList.requestFocus();
+                splitPickerCatBtn.requestFocus();
                 return true;
             }
             if (f != null && isInside(f, splitPickerTabs) && k == KeyEvent.KEYCODE_DPAD_DOWN && down) {

@@ -127,7 +127,6 @@ final class I18nAsia {
         a("← →  switch sound", "← →  切换声音", "← →  音声切替", "← →  소리 전환", "← →  आवाज़ बदलें", "← →  đổi âm thanh", "← →  สลับเสียง", "← →  ganti suara");
         a("Hold OK  streams", "按住 OK  调整画面", "OK 長押し  画面数", "OK 길게  화면 조절", "OK दबाएँ  स्ट्रीम", "Giữ OK  số màn hình", "กด OK ค้าง  จัดการช่อง", "Tahan OK  atur siaran");
         a("Change stream", "更换频道", "チャンネルを変更", "스트림 변경", "चैनल बदलें", "Đổi kênh", "เปลี่ยนช่อง", "Ganti siaran");
-        a("Search, favorites, recent or countries", "搜索、收藏、最近观看或按国家浏览", "検索、お気に入り、履歴、国から選択", "검색, 즐겨찾기, 최근 항목 또는 국가", "खोजें, पसंदीदा, हाल ही में या देश", "Tìm kiếm, yêu thích, gần đây hoặc quốc gia", "ค้นหา รายการโปรด ล่าสุด หรือประเทศ", "Cari, favorit, terbaru, atau negara");
         a("Pick a random channel for this pane", "为此画面随机挑选一个频道", "この画面にランダムなチャンネルを選ぶ", "이 화면에 무작위 채널 선택", "इस हिस्से के लिए रैंडम चैनल चुनें", "Chọn một kênh ngẫu nhiên cho khung này", "สุ่มช่องสำหรับหน้าจอนี้", "Pilih saluran acak untuk panel ini");
         a("OK  change stream", "OK  更换频道", "OK  チャンネル変更", "OK  스트림 변경", "OK  चैनल बदलें", "OK  đổi kênh", "OK  เปลี่ยนช่อง", "OK  ganti siaran");
         a("Hold OK  options", "按住 OK  选项", "OK 長押し  オプション", "OK 길게  옵션", "OK दबाएँ  विकल्प", "Giữ OK  tùy chọn", "กด OK ค้าง  ตัวเลือก", "Tahan OK  opsi");
@@ -156,6 +155,8 @@ final class I18nAsia {
         a("Category", "类别", "カテゴリ", "카테고리", "श्रेणी", "Thể loại", "หมวดหมู่", "Kategori");
         a("All categories", "所有类别", "すべてのカテゴリ", "모든 카테고리", "सभी श्रेणियाँ", "Tất cả thể loại", "ทุกหมวดหมู่", "Semua kategori");
         a("Clear filters", "清除筛选", "フィルターを解除", "필터 지우기", "फ़िल्टर हटाएँ", "Xóa bộ lọc", "ล้างตัวกรอง", "Hapus filter");
+        a("By country", "按国家", "国別", "국가별", "देश के अनुसार", "Theo quốc gia", "ตามประเทศ", "Per negara");
+        a("Search, favorites, recent, or by country", "搜索、收藏、最近或按国家", "検索、お気に入り、最近、国別", "검색, 즐겨찾기, 최근 또는 국가별", "खोजें, पसंदीदा, हाल के या देश के अनुसार", "Tìm kiếm, yêu thích, gần đây hoặc theo quốc gia", "ค้นหา รายการโปรด ล่าสุด หรือตามประเทศ", "Cari, favorit, terbaru, atau per negara");
         a("↑ ↓  scroll", "↑ ↓  滚动", "↑ ↓  スクロール", "↑ ↓  스크롤", "↑ ↓  स्क्रॉल करें", "↑ ↓  cuộn", "↑ ↓  เลื่อน", "↑ ↓  gulir");
         a("↑ ↓ in full screen  ·  change channel", "全屏时 ↑ ↓  ·  换台", "全画面で ↑ ↓  ·  チャンネル切替", "전체 화면에서 ↑ ↓  ·  채널 변경", "फ़ुल स्क्रीन में ↑ ↓  ·  चैनल बदलें", "↑ ↓ khi toàn màn hình  ·  đổi kênh", "↑ ↓ ขณะเต็มจอ  ·  เปลี่ยนช่อง", "↑ ↓ di layar penuh  ·  ganti saluran");
         a("Country", "国家/地区", "国", "국가", "देश", "Quốc gia", "ประเทศ", "Negara");

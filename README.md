@@ -25,7 +25,7 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | ![The Settings page](docs/screenshots/settings.jpg) | ![The guide in Japanese](docs/screenshots/language.jpg) |
 | **Settings** | **14 menu languages**, with translated country names |
 | ![Closed captions in full screen](docs/screenshots/captions.jpg) | ![Full-screen quick options menu](docs/screenshots/options.jpg) |
-| **Closed captions** when a channel includes them | **Full-screen options (`Hold OK` / `Menu`):** captions, add stream, sleep timer, audio & backup streams |
+| **Closed captions** when a channel includes them | **Full-screen options (`Hold OK` / `Menu`):** change stream, captions, add stream, sleep timer, audio & backup streams |
 | ![Multi-view playing four live TV streams in a 2x2 grid](docs/screenshots/multiview.jpg) | ![The multi-view stream picker filtered to Sports channels from every country](docs/screenshots/stream-picker.jpg) |
 | **Multi-view:** watch up to 4 channels at once, steer sound with `◀ ▲ ▼ ▶` | **Stream picker (`OK`):** swap any pane's channel, filtered by category and country |
 | ![Full-screen radio Now Playing display with live track metadata](docs/screenshots/radio-playing.jpg) | ![Random picks from country picker with jump by letter](docs/screenshots/random-country.jpg) |
@@ -40,8 +40,8 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 - **Radio:** every station in the [radio-browser.info](https://www.radio-browser.info) directory, tens of thousands in all. Big countries load in pages, so the first stations appear within a second or two while the rest fill in.
 - **Live preview** in the guide; press OK again for full screen.
 - **TV-style channel surfing:** in full screen, ↑/↓ or CH+/CH− change channel, with the channel name and details shown for a few seconds. Optionally skips broken streams automatically while surfing.
-- **Full-screen quick options (`Hold OK` or `Menu`):** without leaving full screen, jump back to the **previous channel**, switch **backup stream sources**, change **audio track**, toggle **closed captions**, **add a stream** (up to 4 at once), set a **sleep timer**, or favorite the channel.
-- **Multi-view (up to 4 streams at once):** in full screen, hold `OK` (or press `Menu`) → **Add stream** to add a 2nd stream, and repeat to add a 3rd or 4th in a 2×2 grid. Use `◀ ▲ ▼ ▶` to move sound and focus between streams, `OK` to open the floating stream picker (List, Favorites, Recent, Countries, Search, Random) while the other streams keep playing — its **Category** and **Country** filters search every TV channel, on their own or together (all Sports channels, everything from Japan, or Sports in Argentina), `Hold OK` or `Menu` for options (add/remove streams, favorite, random), and `BACK` to exit keeping the active channel. Adaptive streams automatically cap to 540p when 3–4 streams run together, and broken panes automatically skip to working streams.
+- **Full-screen quick options (`Hold OK` or `Menu`):** without leaving full screen, **change stream** with the same picker as multi-view (search, category and country filters, favorites, recent, by country), jump back to the **previous channel**, switch **backup stream sources**, change **audio track**, toggle **closed captions**, **add a stream** (up to 4 at once), set a **sleep timer**, or favorite the channel.
+- **Multi-view (up to 4 streams at once):** in full screen, hold `OK` (or press `Menu`) → **Add stream** to add a 2nd stream, and repeat to add a 3rd or 4th in a 2×2 grid. Use `◀ ▲ ▼ ▶` to move sound and focus between streams, `OK` to open the floating stream picker (List, Favorites, Recent, By country, Search, Random) while the other streams keep playing — its **Category** and **Country** filters search every TV channel, on their own or together (all Sports channels, everything from Japan, or Sports in Argentina), `Hold OK` or `Menu` for options (add/remove streams, favorite, random), and `BACK` to exit keeping the active channel. Adaptive streams automatically cap to 540p when 3–4 streams run together, and broken panes automatically skip to working streams.
 - **Radio "Now Playing" screen:** full-screen radio shows the station logo, live song/artist metadata (ICY/Shoutcast when broadcast), local clock and sleep timer countdown, with gentle pixel shift to protect OLED screens.
 - **Sleep timer:** stop playback automatically after 15, 30, 45, 60 or 90 minutes, with a 1-minute warning and countdown badge.
 - **Automatic backup streams:** if a channel has more than one stream, the next one is tried when the first fails or stalls.
@@ -112,11 +112,11 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 | Update pop-up | ← / →, OK | Pick Install now or Later; BACK is Later |
 | Full screen | ↑ / ↓, CH+ / CH− | Previous / next channel |
 | | OK, → | Show / hide channel info |
-| | Hold OK (or Menu) | Open options (previous channel, backup stream, audio track, captions, add stream, sleep timer, favorite) |
+| | Hold OK (or Menu) | Open options (change stream, previous channel, backup stream, audio track, captions, add stream, sleep timer, favorite) |
 | | ← | Back to the guide, with the menu open |
 | | BACK | Back to the guide, in the list |
 | Multi-view (2–4 streams) | ◀ ▲ ▼ ▶ | Move sound and focus between streams |
-| | OK | Open the stream picker for the active stream (List, Favorites, Recent, Countries, Search, Random). ↓ from the search box reaches the **Category** and **Country** filters: OK shows the choices with channel counts |
+| | OK | Open the stream picker for the active stream (List, Favorites, Recent, By country, Search, Random). ↓ from the search box reaches the **Category** and **Country** filters: OK shows the choices with channel counts |
 | | Hold OK (or Menu) | Open options (change stream, pick random, add/remove a stream, favorite, exit multi-view) |
 | | CH+ / CH− | Change the channel on the active stream |
 | | BACK | Exit multi-view (keeps the active stream in full screen) |
@@ -168,7 +168,7 @@ WorldTV comes in two builds, one for each kind of TV. They're the same app; the 
 | Google TV / Android TV | `https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV-GoogleTV.apk` | **6337239** (`aftv.news/6337239`) |
 | Amazon Fire TV | `https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV-FireTV.apk` | **7208950** (`aftv.news/7208950`) |
 
-Every push to `main` builds both with GitHub Actions and publishes them under **Releases** as the version set in `app/build.gradle` (for example `v1.1.11`). The newest three versions are kept.
+Every push to `main` builds both with GitHub Actions and publishes them under **Releases** as the version set in `app/build.gradle` (for example `v1.1.12`). The newest three versions are kept.
 
 Once WorldTV is installed, later versions can be installed from inside the app (see **Updates** above); each build updates from its own file. Either build also installs over the other and keeps your settings.
 
@@ -244,7 +244,7 @@ docs/screenshots/                    images used in this README
 ## Notes
 
 - **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- **Versions:** each release raises `versionName` by one small step (1.1.10 → 1.1.11) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
+- **Versions:** each release raises `versionName` by one small step (1.1.11 → 1.1.12) and `versionCode` by 1. Pushing without changing the version replaces that version's release.
 - **Your data stays on the TV:** settings, favorites, Recent, stats and your own channels are stored on the device and survive updates. Nothing about you is sent anywhere; the network is used only for the channel lists, channel logos, the streams themselves, and the update check on GitHub.
 - **Country names** follow the data sources, which use current official names (for example Türkiye and Czechia). Search also accepts the familiar names ("turkey", "czech republic").
 - **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java) and [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java); corrections are welcome.

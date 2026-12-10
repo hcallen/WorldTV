@@ -4533,7 +4533,7 @@ public class MainActivity extends Activity {
 
         if (splitMode) {
             quickRow("📺  " + I18n.t("Change stream"),
-                    I18n.t("Search, favorites, recent or countries"), () -> {
+                    I18n.t("Search, favorites, recent, or by country"), () -> {
                         hideQuickMenu();
                         showSplitPicker();
                     });
@@ -4571,6 +4571,14 @@ public class MainActivity extends Activity {
             return;
         }
 
+        if (current != null && !current.radio) {
+            // The same picker as in multi-view, for the one stream that's playing.
+            quickRow("📺  " + I18n.t("Change stream"),
+                    I18n.t("Search, favorites, recent, or by country"), () -> {
+                        hideQuickMenu();
+                        showSplitPicker();
+                    });
+        }
         if (prevChannel != null) {
             String prevLabel = (prevChannel.country != null && prevChannel.country.length() == 2
                     ? Util.flag(prevChannel.country) + " " : "") + prevChannel.name;
@@ -5165,7 +5173,11 @@ public class MainActivity extends Activity {
 
     /** Assigns a chosen TV channel to the active Multi-View pane (main player or extra pane). */
     private void assignChannelToActivePane(List<Channel> list, int idx) {
-        if (!splitMode || list == null || idx < 0 || idx >= list.size()) return;
+        if (list == null || idx < 0 || idx >= list.size()) return;
+        if (!splitMode) {
+            play(list, idx, false); // single stream in full screen
+            return;
+        }
         if (splitActive == 0) {
             play(list, idx, false);
         } else {
@@ -5250,7 +5262,7 @@ public class MainActivity extends Activity {
                 "📋 " + I18n.t("List"),
                 "★ " + I18n.t("Favorites"),
                 "🕘 " + I18n.t("Recent"),
-                "🌍 " + I18n.t("Countries"),
+                "🌍 " + I18n.t("By country"),
                 "🎲 " + I18n.t("Random"),
         };
         for (int i = 0; i < tabLabels.length; i++) {
@@ -5447,8 +5459,9 @@ public class MainActivity extends Activity {
         return splitPickerOverlay != null && splitPickerOverlay.getVisibility() == View.VISIBLE;
     }
 
+    /** The stream picker: for the active pane in multi-view, or the one stream playing in full screen. */
     private void showSplitPicker() {
-        if (!splitMode) return;
+        if (!splitMode && !fullscreen) return;
         ui.removeCallbacks(hideSplitBar);
         Channel activeCh = splitActive == 0 ? current
                 : (extraPanes[splitActive - 1] != null ? extraPanes[splitActive - 1].channel : null);
@@ -5457,6 +5470,11 @@ public class MainActivity extends Activity {
         splitPickerCountry = null;
         splitPickerSearch.setText("");
         selectSplitPickerTab(0);
+        // Start on the channel that's playing, when it's in the list.
+        if (activeCh != null && splitPickerChoosing == 0) {
+            int at = indexOfKey(splitPickerChannels, activeCh.key());
+            if (at >= 0) splitPickerList.setSelection(at);
+        }
         splitPickerOverlay.setVisibility(View.VISIBLE);
         if (splitPickerAdapter.getCount() > 0) {
             splitPickerList.requestFocus();

@@ -267,7 +267,6 @@ final class I18n {
         m("← →  switch sound", "← →  cambiar sonido", "← →  changer le son", "← →  Ton wechseln", "← →  trocar som", "← →  cambia audio");
         m("Hold OK  streams", "Mantén OK  canales", "OK maintenu  flux", "OK halten  Streams", "Segure OK  canais", "Tieni OK  canali");
         m("Change stream", "Cambiar canal", "Changer de flux", "Stream wechseln", "Trocar canal", "Cambia canale");
-        m("Search, favorites, recent or countries", "Buscar, favoritos, recientes o países", "Recherche, favoris, récents ou pays", "Suche, Favoriten, Verlauf oder Länder", "Pesquisar, favoritos, recentes ou países", "Cerca, preferiti, recenti o paesi");
         m("Pick a random channel for this pane", "Elige un canal al azar para esta vista", "Choisit une chaîne au hasard pour ce cadre", "Wählt einen zufälligen Sender für dieses Feld", "Escolhe um canal aleatório para esta tela", "Sceglie un canale a caso per questo riquadro");
         m("OK  change stream", "OK  cambiar canal", "OK  changer de flux", "OK  Stream wechseln", "OK  trocar canal", "OK  cambia canale");
         m("Hold OK  options", "Mantén OK  opciones", "OK maintenu  options", "OK halten  Optionen", "Segure OK  opções", "Tieni OK  opzioni");
@@ -296,6 +295,8 @@ final class I18n {
         m("Category", "Categoría", "Catégorie", "Kategorie", "Categoria", "Categoria");
         m("All categories", "Todas las categorías", "Toutes les catégories", "Alle Kategorien", "Todas as categorias", "Tutte le categorie");
         m("Clear filters", "Quitar filtros", "Effacer les filtres", "Filter löschen", "Limpar filtros", "Rimuovi filtri");
+        m("By country", "Por país", "Par pays", "Nach Land", "Por país", "Per paese");
+        m("Search, favorites, recent, or by country", "Buscar, favoritos, recientes o por país", "Recherche, favoris, récents ou par pays", "Suche, Favoriten, Verlauf oder nach Land", "Pesquisa, favoritos, recentes ou por país", "Cerca, preferiti, recenti o per paese");
         m("↑ ↓  scroll", "↑ ↓  desplazar", "↑ ↓  faire défiler", "↑ ↓  blättern", "↑ ↓  rolar", "↑ ↓  scorri");
         m("↑ ↓ in full screen  ·  change channel", "↑ ↓ en pantalla completa  ·  cambiar de canal", "↑ ↓ en plein écran  ·  changer de chaîne", "↑ ↓ im Vollbild  ·  Sender wechseln", "↑ ↓ em tela cheia  ·  mudar de canal", "↑ ↓ a schermo intero  ·  cambia canale");
         m("Country", "País", "Pays", "Land", "País", "Paese");

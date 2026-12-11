@@ -21,6 +21,7 @@ final class ImageLoader {
             return value.getByteCount();
         }
     };
+    private static final int MAX_FAILED_CACHE = 500;
     private final Set<String> failed = Collections.synchronizedSet(new HashSet<>());
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -49,15 +50,21 @@ final class ImageLoader {
                     o.inJustDecodeBounds = true;
                     BitmapFactory.decodeByteArray(data, 0, data.length, o);
                     int sample = 1;
-                    while (o.outWidth / (sample * 2) >= maxPx && o.outHeight / (sample * 2) >= maxPx / 2) sample *= 2;
+                    while (o.outWidth / (sample * 2) >= maxPx || o.outHeight / (sample * 2) >= maxPx) sample *= 2;
                     o = new BitmapFactory.Options();
                     o.inSampleSize = sample;
                     bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
                 } catch (Exception | OutOfMemoryError ignored) {
                 }
                 final Bitmap result = bmp;
-                if (result == null) failed.add(url);
-                else cache.put(key, result);
+                if (result == null) {
+                    synchronized (failed) {
+                        if (failed.size() >= MAX_FAILED_CACHE) failed.clear();
+                        failed.add(url);
+                    }
+                } else {
+                    cache.put(key, result);
+                }
                 main.post(() -> {
                     if (key.equals(iv.getTag())) iv.setImageBitmap(result);
                 });

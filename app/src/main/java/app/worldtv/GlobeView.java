@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -84,7 +85,12 @@ final class GlobeView extends View {
     private final Paint marker = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final float[] stars;
+    private final RadialGradient oceanShader = new RadialGradient(-0.35f, -0.4f, 1.5f, OCEAN_IN, OCEAN_OUT, Shader.TileMode.CLAMP);
+    private final RadialGradient glowShader = new RadialGradient(0f, 0f, 1.12f, new int[]{GLOW, GLOW, 0x00000000},
+            new float[]{0f, 0.89f, 1f}, Shader.TileMode.CLAMP);
+    private final Matrix shaderMatrix = new Matrix();
     private float shaderR = -1, shaderCx, shaderCy;
+    private volatile boolean loaded;
 
     GlobeView(Context ctx) {
         super(ctx);
@@ -98,6 +104,8 @@ final class GlobeView extends View {
         marker.setStyle(Paint.Style.STROKE);
         marker.setColor(Color.WHITE);
         star.setColor(0xFFFFFFFF);
+        ocean.setShader(oceanShader);
+        glow.setShader(glowShader);
         Random r = new Random(7);
         stars = new float[180 * 3];
         for (int i = 0; i < stars.length; i += 3) {
@@ -121,15 +129,27 @@ final class GlobeView extends View {
         listener = l;
     }
 
-    /** Loads the bundled country shapes. Cheap to call again; only the first call does any work. */
-    void load() throws Exception {
-        if (!countries.isEmpty()) return;
+    @Override
+    protected void onDetachedFromWindow() {
+        anim.cancel();
+        super.onDetachedFromWindow();
+    }
+
+    boolean isLoaded() {
+        return loaded;
+    }
+
+    /** Loads the bundled country shapes. Thread-safe and idempotent; only the first call does any work. */
+    synchronized void load() throws Exception {
+        if (loaded) return;
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (InputStream in = getContext().getAssets().open("countries.json")) {
             byte[] buf = new byte[65536];
             int n;
             while ((n = in.read(buf)) > 0) bytes.write(buf, 0, n);
         }
+        List<Country> parsed = new ArrayList<>();
+        Map<String, Country> map = new HashMap<>();
         JSONArray a = new JSONArray(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.getJSONObject(i);
@@ -150,9 +170,14 @@ final class GlobeView extends View {
             }
             Country c = new Country(o.getString("c"), o.getString("n"), o.getDouble("x"), o.getDouble("y"),
                     o.getDouble("r"), px, py, pz);
-            countries.add(c);
-            byCode.put(c.code, c);
+            parsed.add(c);
+            map.put(c.code, c);
         }
+        countries.clear();
+        countries.addAll(parsed);
+        byCode.clear();
+        byCode.putAll(map);
+        loaded = true;
     }
 
     /** Links each country to its menu entry for the current mode; countries without one are dimmed and skipped. */
@@ -294,9 +319,10 @@ final class GlobeView extends View {
         float cx = w / 2f, cy = h / 2f;
         float R = (float) (baseRadius(w, h) * zoom);
         if (R != shaderR || cx != shaderCx || cy != shaderCy) {
-            ocean.setShader(new RadialGradient(cx - R * 0.35f, cy - R * 0.4f, R * 1.5f, OCEAN_IN, OCEAN_OUT, Shader.TileMode.CLAMP));
-            glow.setShader(new RadialGradient(cx, cy, R * 1.12f, new int[]{GLOW, GLOW, 0x00000000},
-                    new float[]{0f, 0.89f, 1f}, Shader.TileMode.CLAMP));
+            shaderMatrix.setScale(R, R);
+            shaderMatrix.postTranslate(cx, cy);
+            oceanShader.setLocalMatrix(shaderMatrix);
+            glowShader.setLocalMatrix(shaderMatrix);
             shaderR = R;
             shaderCx = cx;
             shaderCy = cy;

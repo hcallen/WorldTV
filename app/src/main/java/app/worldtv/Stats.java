@@ -69,41 +69,54 @@ final class Stats {
             JSONArray a = o.optJSONArray("ch");
             if (a != null) {
                 for (int i = 0; i < a.length(); i++) {
-                    JSONObject e = a.getJSONObject(i);
-                    Entry en = new Entry(e.getString("k"), e.optString("n"), e.optString("c"),
-                            e.optBoolean("r"), e.optLong("ms"));
-                    en.json = e.optString("j", null);
-                    JSONObject y = e.optJSONObject("y");
-                    if (y != null) {
-                        for (Iterator<String> it = y.keys(); it.hasNext(); ) {
-                            String yr = it.next();
-                            try {
-                                en.years.put(Integer.parseInt(yr), y.optLong(yr));
-                            } catch (NumberFormatException ignored) {
+                    try {
+                        JSONObject e = a.getJSONObject(i);
+                        Entry en = new Entry(e.getString("k"), e.optString("n"), e.optString("c"),
+                                e.optBoolean("r"), e.optLong("ms"));
+                        en.json = e.optString("j", null);
+                        JSONObject y = e.optJSONObject("y");
+                        if (y != null) {
+                            for (Iterator<String> it = y.keys(); it.hasNext(); ) {
+                                String yr = it.next();
+                                try {
+                                    en.years.put(Integer.parseInt(yr), y.optLong(yr));
+                                } catch (NumberFormatException ignored) {
+                                }
                             }
                         }
+                        en.tries = e.optInt("t");
+                        en.fails = e.optInt("f");
+                        en.failStreak = e.optInt("fs");
+                        en.lastFail = e.optLong("lf");
+                        entries.put(en.key, en);
+                    } catch (JSONException ignored) {
                     }
-                    en.tries = e.optInt("t");
-                    en.fails = e.optInt("f");
-                    en.failStreak = e.optInt("fs");
-                    en.lastFail = e.optLong("lf");
-                    entries.put(en.key, en);
                 }
             }
             JSONObject d = o.optJSONObject("days");
             if (d != null) {
                 for (Iterator<String> it = d.keys(); it.hasNext(); ) {
-                    String day = it.next();
-                    JSONArray v = d.getJSONArray(day);
-                    days.put(day, new long[]{v.optLong(0), v.optLong(1)});
+                    try {
+                        String day = it.next();
+                        JSONArray v = d.getJSONArray(day);
+                        days.put(day, new long[]{v.optLong(0), v.optLong(1)});
+                    } catch (JSONException ignored) {
+                    }
                 }
             }
         } catch (JSONException ignored) {
         }
     }
 
+    private static final ThreadLocal<SimpleDateFormat> DAY_FMT = new ThreadLocal<SimpleDateFormat>() {
+        @Override
+        protected SimpleDateFormat initialValue() {
+            return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+        }
+    };
+
     static String day(Date d) {
-        return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(d);
+        return DAY_FMT.get().format(d);
     }
 
     private static int thisYear() {
@@ -131,8 +144,9 @@ final class Stats {
         e.ms += ms;
         int y = thisYear();
         e.years.put(y, e.yearMs(y) + ms);
-        long[] t = days.get(day(new Date()));
-        if (t == null) days.put(day(new Date()), t = new long[2]);
+        String today = day(new Date());
+        long[] t = days.get(today);
+        if (t == null) days.put(today, t = new long[2]);
         t[c.radio ? 1 : 0] += ms;
         dirty = true;
     }
@@ -257,9 +271,12 @@ final class Stats {
             boolean follows = false;
             if (prev != null) {
                 try {
-                    cal.setTime(new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(prev));
-                    cal.add(Calendar.DAY_OF_YEAR, 1);
-                    follows = day(cal.getTime()).equals(d);
+                    Date parsed = DAY_FMT.get().parse(prev);
+                    if (parsed != null) {
+                        cal.setTime(parsed);
+                        cal.add(Calendar.DAY_OF_YEAR, 1);
+                        follows = day(cal.getTime()).equals(d);
+                    }
                 } catch (java.text.ParseException ignored) {
                 }
             }

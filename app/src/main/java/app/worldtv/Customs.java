@@ -29,8 +29,11 @@ final class Customs {
         try {
             JSONArray a = new JSONArray(prefs.getString("custom", "[]"));
             for (int i = 0; i < a.length(); i++) {
-                Channel c = Channel.fromJson(a.getJSONObject(i));
-                map.put(c.key(), c);
+                try {
+                    Channel c = Channel.fromJson(a.getJSONObject(i));
+                    map.put(c.key(), c);
+                } catch (JSONException ignored) {
+                }
             }
         } catch (JSONException ignored) {
         }
@@ -96,61 +99,75 @@ final class Customs {
         boolean maybeList = path.endsWith(".m3u") || path.endsWith(".pls") || path.endsWith(".txt");
         if (maybeList) {
             String body = Http.getString(url);
-            if (body.contains("#EXT-X-")) {
-                // Actually an HLS stream that happens to end in .m3u: play it as one.
-                out.add(make(radio, name.isEmpty() ? hostName(url) : name, url, null));
-                return out;
-            }
-            String title = null, logo = null, group = null;
-            java.util.Map<String, String> plsTitles = new java.util.HashMap<>();
-            List<String[]> pls = new ArrayList<>();
-            for (String raw : body.split("\\r?\\n")) {
-                String line = raw.trim();
-                if (line.isEmpty()) continue;
-                if (line.startsWith("#EXTINF")) {
-                    // #EXTINF:-1 tvg-logo="…" group-title="…",Channel name — the name follows the comma
-                    // after the last quoted attribute.
-                    Matcher lm = LOGO.matcher(line);
-                    logo = lm.find() && !lm.group(1).isEmpty() ? lm.group(1) : null;
-                    Matcher gm = GROUP.matcher(line);
-                    group = gm.find() && !gm.group(1).isEmpty() ? gm.group(1).replace(';', ',') : null;
-                    int q = line.lastIndexOf('"');
-                    int comma = line.indexOf(',', Math.max(q, 0));
-                    title = comma >= 0 ? line.substring(comma + 1).trim() : null;
-                    continue;
-                }
-                Matcher f = PLS_FILE.matcher(line);
-                if (f.matches()) {
-                    pls.add(new String[]{f.group(1), f.group(2).trim()});
-                    continue;
-                }
-                Matcher t = PLS_TITLE.matcher(line);
-                if (t.matches()) {
-                    plsTitles.put(t.group(1), t.group(2).trim());
-                    continue;
-                }
-                if (line.startsWith("#")) continue;
-                if (line.startsWith("http://") || line.startsWith("https://")) {
-                    String n = title != null && !title.isEmpty() ? title : hostName(line);
-                    out.add(make(radio, n, line, logo, group));
-                    title = null;
-                    logo = null;
-                    group = null;
-                    if (out.size() >= MAX_IMPORT) break;
-                }
-            }
-            for (String[] p : pls) {
-                String n = plsTitles.get(p[0]);
-                out.add(make(radio, n != null && !n.isEmpty() ? n : hostName(p[1]), p[1], null));
-            }
-            // A playlist holding one stream (common for radio) takes the name the viewer typed.
-            if (out.size() == 1 && !name.isEmpty()) {
-                Channel only = out.get(0);
-                out.set(0, make(radio, name, only.sources.get(0).url, only.logo, null));
-            }
-            if (!out.isEmpty()) return out;
+            List<Channel> parsed = parsePlaylist(radio, name, url, body);
+            if (!parsed.isEmpty()) return parsed;
         }
         out.add(make(radio, name.isEmpty() ? hostName(url) : name, url, null));
+        return out;
+    }
+
+    /** Parses M3U / PLS playlist text into channels (validating http/https schemes and capping at MAX_IMPORT). */
+    static List<Channel> parsePlaylist(boolean radio, String name, String sourceUrl, String body) {
+        List<Channel> out = new ArrayList<>();
+        if (body == null || body.isEmpty()) return out;
+        if (body.contains("#EXT-X-")) {
+            // Actually an HLS stream that happens to end in .m3u: play it as one.
+            out.add(make(radio, name.isEmpty() ? hostName(sourceUrl) : name, sourceUrl, null));
+            return out;
+        }
+        String title = null, logo = null, group = null;
+        java.util.Map<String, String> plsTitles = new java.util.HashMap<>();
+        List<String[]> pls = new ArrayList<>();
+        for (String raw : body.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            if (line.startsWith("#EXTINF")) {
+                // #EXTINF:-1 tvg-logo="…" group-title="…",Channel name — the name follows the comma
+                // after the last quoted attribute.
+                Matcher lm = LOGO.matcher(line);
+                logo = lm.find() && !lm.group(1).isEmpty() ? lm.group(1) : null;
+                Matcher gm = GROUP.matcher(line);
+                group = gm.find() && !gm.group(1).isEmpty() ? gm.group(1).replace(';', ',') : null;
+                int q = line.lastIndexOf('"');
+                int comma = line.indexOf(',', Math.max(q, 0));
+                title = comma >= 0 ? line.substring(comma + 1).trim() : null;
+                continue;
+            }
+            Matcher f = PLS_FILE.matcher(line);
+            if (f.matches()) {
+                String u = f.group(2).trim();
+                String lu = u.toLowerCase(Locale.ROOT);
+                if (lu.startsWith("http://") || lu.startsWith("https://")) {
+                    pls.add(new String[]{f.group(1), u});
+                }
+                continue;
+            }
+            Matcher t = PLS_TITLE.matcher(line);
+            if (t.matches()) {
+                plsTitles.put(t.group(1), t.group(2).trim());
+                continue;
+            }
+            if (line.startsWith("#")) continue;
+            String ll = line.toLowerCase(Locale.ROOT);
+            if (ll.startsWith("http://") || ll.startsWith("https://")) {
+                String n = title != null && !title.isEmpty() ? title : hostName(line);
+                out.add(make(radio, n, line, logo, group));
+                title = null;
+                logo = null;
+                group = null;
+                if (out.size() >= MAX_IMPORT) break;
+            }
+        }
+        for (String[] p : pls) {
+            if (out.size() >= MAX_IMPORT) break;
+            String n = plsTitles.get(p[0]);
+            out.add(make(radio, n != null && !n.isEmpty() ? n : hostName(p[1]), p[1], null));
+        }
+        // A playlist holding one stream (common for radio) takes the name the viewer typed.
+        if (out.size() == 1 && !name.isEmpty()) {
+            Channel only = out.get(0);
+            out.set(0, make(radio, name, only.sources.get(0).url, only.logo, null));
+        }
         return out;
     }
 

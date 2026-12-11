@@ -67,9 +67,13 @@ jobs:
             exit 1
           fi
           git log -1 --pretty=%B | grep -v '^Co-Authored-By:' > notes.md
-          gh release delete "v$VERSION" --cleanup-tag --yes 2>/dev/null || true
-          gh release create "v$VERSION" WorldTV.apk --title "WorldTV $VERSION" \
-            --notes-file notes.md --target "$GITHUB_SHA" --latest
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" WorldTV.apk --clobber
+            gh release edit "v$VERSION" --title "WorldTV $VERSION" --notes-file notes.md --latest
+          else
+            gh release create "v$VERSION" WorldTV.apk --title "WorldTV $VERSION" \
+              --notes-file notes.md --target "$GITHUB_SHA" --latest
+          fi
 
       # Only the newest three releases are kept; older ones (and their tags) are removed.
       - name: Remove old releases

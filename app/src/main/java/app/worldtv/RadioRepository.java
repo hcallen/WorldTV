@@ -29,7 +29,7 @@ final class RadioRepository {
     private final Map<String, List<Channel>> byCountry = Collections.synchronizedMap(new HashMap<>());
     private final Map<String, List<Channel>> byGenre = Collections.synchronizedMap(new HashMap<>());
     private final Map<String, List<Channel>> byLanguage = Collections.synchronizedMap(new HashMap<>());
-    private int hostIndex = 0;
+    private volatile int hostIndex = 0;
     private volatile long maxAgeMs = 24L * 60 * 60 * 1000;
     private volatile long cachedSince;
 
@@ -39,7 +39,7 @@ final class RadioRepository {
     }
 
     /** Drops everything once it is older than the refresh interval, so the next request downloads afresh. */
-    private void expire() {
+    private synchronized void expire() {
         long now = System.currentTimeMillis();
         if (cachedSince == 0) cachedSince = now;
         else if (now - cachedSince > maxAgeMs) clear();
@@ -50,7 +50,7 @@ final class RadioRepository {
         return countries;
     }
 
-    void clear() {
+    synchronized void clear() {
         countries = null;
         popular = null;
         byCountry.clear();
@@ -235,7 +235,7 @@ final class RadioRepository {
 
     private static volatile Map<String, String> langNameMap;
 
-    private static String langNameToIso2(String name) {
+    static String langNameToIso2(String name) {
         if (name == null) return null;
         String n = name.trim().toLowerCase(java.util.Locale.ROOT);
         if (n.isEmpty()) return null;
@@ -243,13 +243,16 @@ final class RadioRepository {
         if (m == null) {
             m = new HashMap<>(256);
             for (String iso2 : java.util.Locale.getISOLanguages()) {
-                String en = new java.util.Locale(iso2).getDisplayLanguage(java.util.Locale.ENGLISH)
+                String norm = TvRepository.normalizeIso2(iso2);
+                String en = new java.util.Locale(norm).getDisplayLanguage(java.util.Locale.ENGLISH)
                         .toLowerCase(java.util.Locale.ROOT);
-                if (!en.isEmpty()) m.put(en, iso2);
+                if (!en.isEmpty()) m.put(en, norm);
             }
             m.put("mandarin", "zh");
             m.put("cantonese", "zh");
             m.put("farsi", "fa");
+            m.put("indonesian", "id");
+            m.put("hebrew", "he");
             langNameMap = m;
         }
         return m.get(n);

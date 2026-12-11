@@ -12,14 +12,37 @@ import java.nio.charset.StandardCharsets;
 
 final class Http {
     static final String UA = "WorldTV/1.0 (Android TV)";
+    private static final long DEFAULT_MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024;
 
     private Http() {}
 
     /** Opens a GET connection, following redirects (including http to https). */
     static HttpURLConnection open(String url) throws IOException {
+        return open(url, true);
+    }
+
+    /** Opens an HTTPS-only GET connection, rejecting cleartext URLs and https-to-http downgrades. */
+    static HttpURLConnection openHttps(String url) throws IOException {
+        return open(url, false);
+    }
+
+    private static HttpURLConnection open(String url, boolean allowHttp) throws IOException {
         String u = url;
         for (int i = 0; i < 6; i++) {
-            HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+            URL parsed = new URL(u);
+            String proto = parsed.getProtocol();
+            if (allowHttp) {
+                if (!"http".equalsIgnoreCase(proto) && !"https".equalsIgnoreCase(proto)) {
+                    throw new IOException("Unsupported URL scheme: " + proto);
+                }
+            } else if (!"https".equalsIgnoreCase(proto)) {
+                throw new IOException("HTTPS required");
+            }
+            java.net.URLConnection conn = parsed.openConnection();
+            if (!(conn instanceof HttpURLConnection)) {
+                throw new IOException("Not an HTTP connection");
+            }
+            HttpURLConnection c = (HttpURLConnection) conn;
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             c.setInstanceFollowRedirects(false);
@@ -29,7 +52,11 @@ final class Http {
                 String loc = c.getHeaderField("Location");
                 c.disconnect();
                 if (loc == null) throw new IOException("Redirect without location");
-                u = new URL(new URL(u), loc).toString();
+                URL next = new URL(parsed, loc);
+                if (!allowHttp && !"https".equalsIgnoreCase(next.getProtocol())) {
+                    throw new IOException("Refusing redirect downgrade to " + next.getProtocol());
+                }
+                u = next.toString();
                 continue;
             }
             if (code >= 400) {
@@ -42,7 +69,15 @@ final class Http {
     }
 
     static byte[] getBytes(String url, int maxBytes) throws IOException {
-        HttpURLConnection c = open(url);
+        return getBytes(url, maxBytes, true);
+    }
+
+    static byte[] getBytesHttps(String url, int maxBytes) throws IOException {
+        return getBytes(url, maxBytes, false);
+    }
+
+    private static byte[] getBytes(String url, int maxBytes, boolean allowHttp) throws IOException {
+        HttpURLConnection c = open(url, allowHttp);
         try (InputStream in = c.getInputStream()) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];
@@ -59,21 +94,49 @@ final class Http {
     }
 
     static String getString(String url) throws IOException {
-        return new String(getBytes(url, 20 * 1024 * 1024), StandardCharsets.UTF_8);
+        return new String(getBytes(url, 20 * 1024 * 1024, true), StandardCharsets.UTF_8);
     }
 
-    /** Downloads to a temp file first, so a failed download never replaces a good cached copy. */
+    static String getStringHttps(String url) throws IOException {
+        return new String(getBytes(url, 20 * 1024 * 1024, false), StandardCharsets.UTF_8);
+    }
+
+    /** Downloads to a unique temp file first, so a failed download never replaces a good cached copy. */
     static void download(String url, File dest) throws IOException {
-        File tmp = new File(dest.getPath() + ".part");
-        HttpURLConnection c = open(url);
-        try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        download(url, dest, true, DEFAULT_MAX_DOWNLOAD_BYTES);
+    }
+
+    /** HTTPS-only download with a maximum size cap. */
+    static void downloadHttps(String url, File dest, long maxBytes) throws IOException {
+        download(url, dest, false, maxBytes);
+    }
+
+    private static void download(String url, File dest, boolean allowHttp, long maxBytes) throws IOException {
+        File parent = dest.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        File tmp = File.createTempFile(dest.getName() + ".", ".part", parent);
+        boolean ok = false;
+        HttpURLConnection c = null;
+        try {
+            c = open(url, allowHttp);
+            long total = 0;
+            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > maxBytes) throw new IOException("Download too large");
+                    out.write(buf, 0, n);
+                }
+            }
+            if (!tmp.renameTo(dest)) {
+                if (dest.exists() && !dest.delete()) throw new IOException("Can't replace " + dest.getName());
+                if (!tmp.renameTo(dest)) throw new IOException("Can't save " + dest.getName());
+            }
+            ok = true;
         } finally {
-            c.disconnect();
+            if (c != null) c.disconnect();
+            if (!ok) tmp.delete();
         }
-        if (dest.exists() && !dest.delete()) throw new IOException("Can't replace " + dest.getName());
-        if (!tmp.renameTo(dest)) throw new IOException("Can't save " + dest.getName());
     }
 }

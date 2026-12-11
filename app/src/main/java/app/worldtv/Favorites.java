@@ -19,8 +19,11 @@ final class Favorites {
         try {
             JSONArray a = new JSONArray(prefs.getString("favorites", "[]"));
             for (int i = 0; i < a.length(); i++) {
-                Channel c = Channel.fromJson(a.getJSONObject(i));
-                map.put(c.key(), c);
+                try {
+                    Channel c = Channel.fromJson(a.getJSONObject(i));
+                    map.put(c.key(), c);
+                } catch (JSONException ignored) {
+                }
             }
         } catch (JSONException ignored) {
         }

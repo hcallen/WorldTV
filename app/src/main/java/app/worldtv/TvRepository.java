@@ -142,7 +142,7 @@ final class TvRepository {
             }
             if (channel == null || url == null) return;
             if (format != null && (format.equalsIgnoreCase("SVG") || format.equalsIgnoreCase("AVIF"))) return;
-            if (url.toLowerCase().endsWith(".svg")) return;
+            if (url.toLowerCase(Locale.ROOT).endsWith(".svg")) return;
             boolean isFeed = feed != null;
             Boolean prev = logoIsFeed.get(channel);
             if (prev == null || (prev && !isFeed)) {
@@ -194,7 +194,7 @@ final class TvRepository {
             }
             if (url == null) return;
             boolean geo = false;
-            if (labels != null) for (String l : labels) if (l != null && l.toLowerCase().contains("geo")) geo = true;
+            if (labels != null) for (String l : labels) if (l != null && l.toLowerCase(Locale.ROOT).contains("geo")) geo = true;
             Channel c;
             if (ch != null) {
                 Info info = infos.get(ch);
@@ -353,14 +353,14 @@ final class TvRepository {
         if (code == null) return null;
         String c = code.trim().toLowerCase(Locale.ROOT);
         if (c.isEmpty()) return null;
-        if (c.length() == 2) return c;
+        if (c.length() == 2) return normalizeIso2(c);
         Map<String, String> m = iso3ToIso2;
         if (m == null) {
             m = new HashMap<>(256);
             for (String iso2 : Locale.getISOLanguages()) {
                 try {
                     String iso3 = new Locale(iso2).getISO3Language();
-                    if (iso3 != null && !iso3.isEmpty()) m.put(iso3.toLowerCase(Locale.ROOT), iso2);
+                    if (iso3 != null && !iso3.isEmpty()) m.put(iso3.toLowerCase(Locale.ROOT), normalizeIso2(iso2));
                 } catch (Exception ignored) {
                 }
             }
@@ -371,16 +371,25 @@ final class TvRepository {
                     {"fas", "fa"}, {"per", "fa"}, {"pes", "fa"},
                     {"msa", "ms"}, {"may", "ms"}, {"zsm", "ms"},
                     {"arb", "ar"}, {"arz", "ar"}, {"ary", "ar"}, {"apc", "ar"}, {"ars", "ar"},
+                    {"ind", "id"}, {"heb", "he"}, {"yid", "yi"},
                     {"fil", "tl"}, {"fre", "fr"}, {"ger", "de"}, {"dut", "nl"}, {"gre", "el"},
                     {"cze", "cs"}, {"rum", "ro"}, {"slo", "sk"}, {"alb", "sq"}, {"arm", "hy"},
                     {"baq", "eu"}, {"bur", "my"}, {"geo", "ka"}, {"ice", "is"}, {"mac", "mk"},
                     {"mao", "mi"}, {"tib", "bo"}, {"wel", "cy"}, {"scr", "hr"}, {"scc", "sr"},
                     {"hbs", "hr"}, {"pus", "ps"}, {"kur", "ku"}, {"aze", "az"}, {"uzb", "uz"},
-                    {"mon", "mn"}, {"swa", "sw"}, {"alb", "sq"},
+                    {"mon", "mn"}, {"swa", "sw"},
             };
             for (String[] p : extra) m.put(p[0], p[1]);
             iso3ToIso2 = m;
         }
         return m.get(c);
+    }
+
+    /** Normalizes legacy Java/Android ISO 639-1 codes ("in", "iw", "ji") to modern codes ("id", "he", "yi"). */
+    static String normalizeIso2(String iso2) {
+        if ("in".equals(iso2)) return "id";
+        if ("iw".equals(iso2)) return "he";
+        if ("ji".equals(iso2)) return "yi";
+        return iso2;
     }
 }

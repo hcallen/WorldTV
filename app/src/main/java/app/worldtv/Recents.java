@@ -24,7 +24,12 @@ final class Recents {
         this.prefs = prefs;
         try {
             JSONArray a = new JSONArray(prefs.getString("recents", "[]"));
-            for (int i = 0; i < a.length(); i++) list.add(Channel.fromJson(a.getJSONObject(i)));
+            for (int i = 0; i < a.length(); i++) {
+                try {
+                    list.add(Channel.fromJson(a.getJSONObject(i)));
+                } catch (JSONException ignored) {
+                }
+            }
         } catch (JSONException ignored) {
         }
     }

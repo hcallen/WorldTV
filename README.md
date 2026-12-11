@@ -76,8 +76,53 @@ WorldTV hosts no video or audio; it only plays publicly listed streams. Some cha
 
   Kept only on the TV; clear them in Settings.
 - **14 menu languages:** English, Español, Français, Deutsch, Português, Italiano, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย, Bahasa Indonesia, or the device language. Country names are translated for every country and the lists re-sort in the new language.
-- **Backup, restore & TV-to-TV sync:** in **Settings → Data → Backup & restore**, WorldTV starts a temporary local Wi-Fi page so you can download or upload a `.json` backup of your Settings, Favorites, My channels/stations, Recent and Stats from a phone or computer — or sync directly from another TV on the same Wi-Fi by typing its IP address.
+- **Backup, restore & TV-to-TV sync:** in **Settings → Data → Backup & restore**, WorldTV starts a temporary local Wi-Fi page (protected by a per-session 6-digit PIN shown on the TV) so you can download or upload a `.json` backup of your Settings, Favorites, My channels/stations, Recent and Stats from a phone or computer — or sync directly from another TV on the same Wi-Fi by typing its IP address and PIN.
 - **Updates:** WorldTV checks GitHub a few seconds after it opens and shows a pop-up when a newer version is out; **Check for updates** in Settings does the same on demand. Installing downloads the new version and hands it to Android's installer, which asks you to confirm (and, the first time, to allow WorldTV to install apps). Updates keep your settings, favorites, Recent, stats and your own channels.
+
+## Install
+
+One APK works on Google TV, Android TV and Amazon Fire TV. Every push to `main` builds it with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1.13`). The newest three versions are kept. The latest is always at the same link:
+
+```
+https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
+```
+
+It also has a short form that's easier to type with a remote: **`aftv.news/4461597`**, or just the code **`4461597`** in the Downloader app.
+
+Once WorldTV is installed, later versions can be installed from inside the app (see **Updates** above).
+
+### A. Downloader app (easiest)
+
+**Google TV / Android TV**
+1. Settings → System → About → click **Android TV OS build** 7 times to turn on Developer options.
+2. Install **Downloader** (by AFTVnews) from the Play Store.
+3. Settings → Apps → Security & restrictions → **Unknown sources** → allow **Downloader**.
+4. Open Downloader, enter **4461597**, and choose **Install**.
+
+**Amazon Fire TV**
+1. Install **Downloader** (by AFTVnews) from the Amazon Appstore.
+2. Settings → My Fire TV → **Developer options** → **Install unknown apps** → turn on **Downloader**. If Developer options is missing: Settings → My Fire TV → **About** → click your device's name 7 times.
+3. Open Downloader, enter **4461597**, and choose **Install**.
+
+### B. From a computer with ADB
+
+**TV on Ethernet (or Wi-Fi):**
+1. On the TV, turn on ADB:
+   - Google TV: Settings → System → Developer options → **USB debugging**. This also enables ADB over the network.
+   - Fire TV: Settings → My Fire TV → Developer options → **ADB debugging**.
+2. Find the TV's IP address: Settings → Network & Internet (Google TV) or Settings → My Fire TV → About → Network (Fire TV).
+3. On the computer: `adb connect <tv-ip>:5555`, then accept the **Allow USB debugging?** prompt on the TV.
+4. `adb install -r WorldTV.apk`
+
+**TV on Wi-Fi, using wireless debugging:**
+1. On the TV: Developer options → **Wireless debugging** → **Pair device with pairing code**.
+2. `adb pair <tv-ip>:<pair-port>` (enter the code), then `adb connect <tv-ip>:<port>`.
+3. `adb install -r WorldTV.apk`
+
+### C. From a phone
+Send the APK with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
+
+WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). New versions install over the old one and keep your settings, favorites, Recent, stats and your own channels.
 
 ## Remote controls
 
@@ -160,51 +205,6 @@ Open **⚙ Settings** near the top of the left menu (hold ↑ in the menu, then 
 | Clear favorites / Clear stats / Clear recently played | Press OK twice | |
 | **About** | | |
 | Check for updates | Press OK to check; OK again installs a newer version | |
-
-## Install
-
-One APK works on Google TV, Android TV and Amazon Fire TV. Every push to `main` builds it with GitHub Actions and publishes it under **Releases** as the version set in `app/build.gradle` (for example `v1.1.13`). The newest three versions are kept. The latest is always at the same link:
-
-```
-https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
-```
-
-It also has a short form that's easier to type with a remote: **`aftv.news/4461597`**, or just the code **`4461597`** in the Downloader app.
-
-Once WorldTV is installed, later versions can be installed from inside the app (see **Updates** above).
-
-### A. Downloader app (easiest)
-
-**Google TV / Android TV**
-1. Settings → System → About → click **Android TV OS build** 7 times to turn on Developer options.
-2. Install **Downloader** (by AFTVnews) from the Play Store.
-3. Settings → Apps → Security & restrictions → **Unknown sources** → allow **Downloader**.
-4. Open Downloader, enter **4461597**, and choose **Install**.
-
-**Amazon Fire TV**
-1. Install **Downloader** (by AFTVnews) from the Amazon Appstore.
-2. Settings → My Fire TV → **Developer options** → **Install unknown apps** → turn on **Downloader**. If Developer options is missing: Settings → My Fire TV → **About** → click your device's name 7 times.
-3. Open Downloader, enter **4461597**, and choose **Install**.
-
-### B. From a computer with ADB
-
-**TV on Ethernet (or Wi-Fi):**
-1. On the TV, turn on ADB:
-   - Google TV: Settings → System → Developer options → **USB debugging**. This also enables ADB over the network.
-   - Fire TV: Settings → My Fire TV → Developer options → **ADB debugging**.
-2. Find the TV's IP address: Settings → Network & Internet (Google TV) or Settings → My Fire TV → About → Network (Fire TV).
-3. On the computer: `adb connect <tv-ip>:5555`, then accept the **Allow USB debugging?** prompt on the TV.
-4. `adb install -r WorldTV.apk`
-
-**TV on Wi-Fi, using wireless debugging:**
-1. On the TV: Developer options → **Wireless debugging** → **Pair device with pairing code**.
-2. `adb pair <tv-ip>:<pair-port>` (enter the code), then `adb connect <tv-ip>:<port>`.
-3. `adb install -r WorldTV.apk`
-
-### C. From a phone
-Send the APK with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
-
-WorldTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). New versions install over the old one and keep your settings, favorites, Recent, stats and your own channels.
 
 ## Build it yourself
 

@@ -2699,7 +2699,7 @@ public class WorldTVAuditTest {
         // The key hints say so in every menu language.
         assertEquals("[OK or BACK]close", hints("OK or BACK  close"));
         try {
-            for (String lang : new String[]{"es", "fr", "de", "pt", "it", "zh", "ja", "ko", "hi", "vi", "th", "id"}) {
+            for (String lang : new String[]{"es", "fr", "de", "pt", "it", "el", "zh", "ja", "ko", "hi", "vi", "th", "id"}) {
                 I18n.set(lang);
                 assertNotEquals(lang, "OK or BACK  close", I18n.t("OK or BACK  close"));
                 assertTrue(lang, hints(I18n.t("OK or BACK  close")).startsWith("[OK "));

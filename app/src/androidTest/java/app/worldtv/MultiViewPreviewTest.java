@@ -58,12 +58,12 @@ public class MultiViewPreviewTest {
             scenario.onActivity(a -> {
                 assertEquals("BACK lost a stream", 2, (int) Reach.field(a, "splitCount"));
                 View slot = (View) Reach.field(a, "previewSlot");
-                Rect preview = place(slot);
+                Rect preview = Reach.place(slot);
                 Rect first = null;
                 for (Object pane : panes(a)) {
                     View box = (View) Reach.field(pane, "box");
                     assertEquals("a stream isn't showing", View.VISIBLE, box.getVisibility());
-                    Rect at = place(box);
+                    Rect at = Reach.place(box);
                     assertTrue("a stream outside the preview: " + at + " in " + preview, preview.contains(at));
                     assertTrue("a stream fills the whole preview", at.width() < preview.width());
                     if (first == null) first = at;
@@ -113,12 +113,6 @@ public class MultiViewPreviewTest {
             if (out.size() < 3 && c.sources.size() == 1 && Reach.unblocked(c)) out.add(c);
         }
         return out;
-    }
-
-    private static Rect place(View v) {
-        int[] at = new int[2];
-        v.getLocationInWindow(at);
-        return new Rect(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
     }
 
     private static Object[] panes(MainActivity a) {

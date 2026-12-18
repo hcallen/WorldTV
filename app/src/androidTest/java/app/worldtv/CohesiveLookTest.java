@@ -236,7 +236,7 @@ public class CohesiveLookTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             AtomicReference<String> seen = new AtomicReference<>();
             scenario.onActivity(a -> {
-                TextView settings = (TextView) ((ViewGroup) ((View) Reach.field(a, "settingsNav")).getParent()).getChildAt(1);
+                TextView settings = (TextView) Reach.field(a, "settingsKeys");
                 ViewGroup quickPanel = (ViewGroup) ((ViewGroup) Reach.field(a, "quickMenuOverlay")).getChildAt(0);
                 ViewGroup splitPanel = (ViewGroup) ((ViewGroup) Reach.field(a, "splitPickerOverlay")).getChildAt(0);
                 TextView quick = (TextView) quickPanel.getChildAt(1), split = (TextView) splitPanel.getChildAt(1);

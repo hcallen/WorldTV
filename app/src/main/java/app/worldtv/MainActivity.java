@@ -736,10 +736,14 @@ public class MainActivity extends Activity {
                 setLeftCollapsed(true);
                 if (!isInside(was, statsOverlay)) showStatsKeys(now);
                 return;
+            } else if (isInside(now, settingsOverlay)) {
+                setLeftCollapsed(true); // its keys are shown above
+                return;
             } else {
                 return;
             }
             if (statsShowing()) showStatsKeys(now);
+            else if (settingsShowing()) showSettingsKeys(now); // the menu's, open over Settings
             else updateHints(now);
         });
 
@@ -933,9 +937,9 @@ public class MainActivity extends Activity {
     private boolean menuKeys(View f, List<String> h) {
         if (f == leftList) {
             h.add(I18n.t("OK  ·  open"));
-            if (!statsShowing() && listOpens()) h.add(I18n.t("▶  ·  go into the list"));
+            if (!pageShowing() && listOpens()) h.add(I18n.t("▶  ·  go into the list"));
             h.add(I18n.t("Hold ▲  ·  jump to the TV / Radio switch"));
-            if (statsShowing()) {
+            if (pageShowing()) {
                 h.add(I18n.t("▶ or BACK  ·  close the menu"));
                 return true;
             }
@@ -1007,6 +1011,7 @@ public class MainActivity extends Activity {
         leftPane.getLayoutParams().width = dp(collapsed ? RAIL_DP : LEFT_OPEN_DP);
         leftPane.setLayoutParams(leftPane.getLayoutParams());
         leftPane.setElevation(collapsed ? 0 : dp(12)); // open, it casts a shadow on the list it covers
+        if (settingsShowing()) showSettingsSide(collapsed);
         menuTitle.setVisibility(collapsed ? View.GONE : View.VISIBLE);
         menuHeader.setGravity(collapsed ? Gravity.CENTER : Gravity.CENTER_VERTICAL); // the logo over the icons
         menuHeader.setPadding(collapsed ? 0 : dp(MENU_LOGO_IN), 0, 0, 0);
@@ -1061,6 +1066,10 @@ public class MainActivity extends Activity {
             focusStats();
             return;
         }
+        if (settingsShowing()) {
+            focusSettingsNav(); // the menu opens from the sections, and goes back to them
+            return;
+        }
         int pos = leftList.getSelectedItemPosition();
         if (pos >= 0 && pos < groups.size()) menuCursor = groups.get(pos);
         if (restoreGuideFocus()) return;
@@ -1080,8 +1089,8 @@ public class MainActivity extends Activity {
     private boolean listFromMenu;
 
     private void backToMenu() {
-        if (statsShowing()) {
-            statsFocus = getCurrentFocus();
+        if (pageShowing()) {
+            if (statsShowing()) statsFocus = getCurrentFocus();
             openMenu();
             leftList.setSelection(menuRowShown());
             return;
@@ -1094,26 +1103,39 @@ public class MainActivity extends Activity {
     }
 
     private boolean anyOverlayShowing() {
-        return statsShowing() || overlayOverStats();
+        return pageShowing() || overlayOverPage();
     }
 
-    /** Any overlay but Stats, which is a page beside the menu, like a list. */
-    private boolean overlayOverStats() {
-        return settingsShowing() || globeShowing() || guideShowing() || updatePopupShowing()
+    /** Stats or Settings: a page beside the menu, like a list. One at a time. */
+    private boolean pageShowing() {
+        return statsShowing() || settingsShowing();
+    }
+
+    /** Closes the page beside the menu, if one is open, for another place. */
+    private void closePage() {
+        if (statsShowing()) closeStats();
+        else if (settingsShowing()) closeSettings();
+    }
+
+    /** Any overlay but the pages beside the menu. */
+    private boolean overlayOverPage() {
+        return globeShowing() || guideShowing() || updatePopupShowing()
                 || addCustomShowing() || backupShowing() || listPickerShowing()
                 || quickMenuShowing() || splitPickerShowing() || syncQuestionShowing();
     }
 
     /** Moves focus to the left menu, opening it out first if it is folded to its rail. */
     private void focusLeft() {
-        // Don't pull focus out from under an overlay. The menu opens over Stats, though, and moves on there.
-        if (anyOverlayShowing() && !(statsShowing() && menuHasFocus())) return;
+        // Don't pull focus out from under an overlay. The menu opens over Stats and Settings, though, and moves on there.
+        if (anyOverlayShowing() && !(pageShowing() && menuHasFocus())) return;
         openMenu();
     }
 
     private void openMenu() {
-        setLeftCollapsed(false);
+        // The highlight first: opening the menu takes Settings' sections out of sight, and a highlight still in them
+        // would be sent to the first setting on its way (review, 2026-12-18).
         if (!leftList.requestFocus()) focusSwitch(); // empty while the lists are downloaded again
+        setLeftCollapsed(false);
     }
 
     /** To the TV / Radio switch, on the mode in use. */
@@ -1121,10 +1143,11 @@ public class MainActivity extends Activity {
         (radioMode ? modeRadio : modeTv).requestFocus();
     }
 
-    /** The menu's entry for what is on screen: Stats, or the list. */
+    /** The menu's entry for what is on screen: Stats, Settings, or the list. */
     private int menuRowShown() {
-        if (!statsShowing()) return groups.indexOf(currentGroup);
-        for (int i = 0; i < groups.size(); i++) if (groups.get(i).type == Group.STATS) return i;
+        if (!pageShowing()) return groups.indexOf(currentGroup);
+        int page = statsShowing() ? Group.STATS : Group.SETTINGS;
+        for (int i = 0; i < groups.size(); i++) if (groups.get(i).type == page) return i;
         return -1;
     }
 
@@ -1139,6 +1162,8 @@ public class MainActivity extends Activity {
     private FrameLayout settingsOverlay;
     private ScrollView settingsScroll;
     private LinearLayout settingsRows, settingsNav, settingsSection;
+    /** The blue column with Settings' name and its sections. */
+    private LinearLayout settingsSide;
     /** One section of Settings shows at a time, like Rewind: its name on the left, its settings on the right. */
     private final List<LinearLayout> settingsSections = new ArrayList<>();
     private final List<TextView> settingsNavItems = new ArrayList<>();
@@ -1342,17 +1367,20 @@ public class MainActivity extends Activity {
         // Keeps the focused row clear of the screen edges (and fades rows scrolling out of view).
         fadeEdges(settingsScroll, 56);
         settingsScroll.setClipToPadding(true); // drawing into the padding misplaced the edge fade
-        settingsScroll.setPadding(0, dp(12), 0, dp(28));
+        settingsScroll.setPadding(0, dp(4), 0, dp(28));
         LinearLayout col = vbox();
         settingsRows = vbox();
         col.addView(settingsRows);
 
-        LinearLayout nav = vbox();
+        LinearLayout nav = settingsSide = vbox();
         // As big as WorldTV's name over the menu, and in line with the sections' names.
-        TextView[] heading = titleBlock(nav, Group.settingsLabel(), "", false);
-        settingsKeys = heading[1];
-        for (TextView t : heading) t.setPadding(dp(10), t.getPaddingTop(), 0, t.getPaddingBottom());
-        heading[1].setTextColor(MENU_MUTED);
+        TextView heading = titleText(false);
+        heading.setText(Group.settingsLabel());
+        heading.setPadding(dp(MENU_ROW_SIDE), 0, 0, dp(14));
+        nav.addView(heading);
+        // The keys head the settings, not the sections: the open menu lies over the sections, and its keys show here too.
+        settingsKeys = hintText();
+        settingsKeys.setPadding(dp(6), 0, 0, dp(6));
         settingsNav = vbox();
         nav.addView(settingsNav);
         showSettingsKeys(null);
@@ -1504,13 +1532,17 @@ public class MainActivity extends Activity {
         nav.setBackgroundColor(MENU);
         nav.setPadding(dp(MENU_SIDE), dp(MENU_TOP), dp(MENU_SIDE), 0);
         split.addView(nav, new LinearLayout.LayoutParams(dp(LEFT_OPEN_DP), MATCH));
+        LinearLayout side = vbox();
+        side.addView(settingsKeys);
+        side.addView(settingsScroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, MATCH, 1);
         plp.leftMargin = dp(18);
         plp.topMargin = dp(MENU_TOP);
-        split.addView(settingsScroll, plp);
+        split.addView(side, plp);
         settingsOverlay.addView(split, new FrameLayout.LayoutParams(MATCH, MATCH));
         selectSettingsSection(0);
-        root.addView(settingsOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+        // Beside the folded menu and under the open one, as Stats and the lists are (owner, 2026-12-18).
+        root.addView(settingsOverlay, root.indexOfChild(menuLayer), besideTheRail());
         buildListPicker();
         buildBackupOverlay();
     }
@@ -2307,14 +2339,39 @@ public class MainActivity extends Activity {
     private TextView settingsKeys;
 
     /** Settings' keys: in a section, or (also before anything has the highlight) in the list of sections. */
+    /** Settings' keys: a section's settings, the list of sections, or the menu open over them. */
     private void showSettingsKeys(View f) {
-        boolean inSection = f != null && f.getParent() != settingsNav && isInside(f, settingsOverlay);
-        UiWrites.setIfChanged(settingsKeys, KeyHints.row(I18n.t(inSection ? "OK  choose  ·  ◀ or BACK  go back" : "OK  open   ·   BACK  close")));
+        List<String> h = new ArrayList<>();
+        if (!menuKeys(f, h)) {
+            if (f != null && f.getParent() != settingsNav && isInside(f, settingsOverlay)) {
+                h.add(I18n.t("OK  choose  ·  ◀ or BACK  go back"));
+            } else {
+                h.add(I18n.t("OK  ·  open"));
+                menuHints(h);
+            }
+        }
+        showKeys(settingsKeys, KeyHints.row(h.toArray(new String[0])));
     }
 
     private void focusSettingsNav() {
         if (settingsNavItems.isEmpty()) return;
-        settingsNavItems.get(settingsSectionIndex).requestFocus();
+        showSettingsSide(true); // in sight before the highlight goes there; folding the menu would show them anyway
+        settingsNavItems.get(settingsSectionIndex).requestFocus(); // the menu folds as the highlight arrives
+    }
+
+    /**
+     * Settings' sections are out of sight while the menu lies open over them: it is as wide as they are but starts
+     * at the edge of the screen, so the end of each section's row would show beside it. They keep their place.
+     */
+    private void showSettingsSide(boolean show) {
+        int to = show ? View.VISIBLE : View.INVISIBLE;
+        if (settingsSide != null && settingsSide.getVisibility() != to) settingsSide.setVisibility(to);
+    }
+
+    /** Whether the highlight is in Settings' list of sections. */
+    private boolean settingsNavHasFocus() {
+        View f = getCurrentFocus();
+        return f != null && f.getParent() == settingsNav;
     }
 
     private LinearLayout settingRow(TextView[] out) {
@@ -3371,9 +3428,14 @@ public class MainActivity extends Activity {
         in.topMargin = dp(24);
         in.bottomMargin = dp(28);
         statsOverlay.addView(statsScroll, in);
+        root.addView(statsOverlay, besideTheRail());
+    }
+
+    /** Where a page beside the menu goes: all of the screen but the folded menu's rail, as the lists are (owner). */
+    private FrameLayout.LayoutParams besideTheRail() {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, MATCH);
-        lp.leftMargin = dp(RAIL_DP); // beside the folded menu, as the lists are (owner)
-        root.addView(statsOverlay, lp);
+        lp.leftMargin = dp(RAIL_DP);
+        return lp;
     }
 
     private boolean statsShowing() {
@@ -3721,6 +3783,7 @@ public class MainActivity extends Activity {
 
     private void showStats() {
         if (fullscreen) return;
+        if (settingsShowing()) closeSettings(); // one page beside the menu at a time
         recordPlayTime(); // include what's playing right now
         startStats(false, "📊  " + I18n.t("Stats"), I18n.t("Time spent watching and listening on this TV"));
         int y = year();
@@ -3949,7 +4012,7 @@ public class MainActivity extends Activity {
     /** Opens the globe from Stats, with every country you've tuned in to highlighted. */
     private void showExploredGlobe() {
         whenGlobeLoaded(() -> {
-            if (statsShowing() && !overlayOverStats()) showExploredGlobeLoaded();
+            if (statsShowing() && !overlayOverPage()) showExploredGlobeLoaded();
         });
     }
 
@@ -4166,17 +4229,27 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (fullscreen) return;
+        if (statsShowing()) closeStats(); // one page beside the menu at a time
         for (Runnable r : settingsRefreshers) r.run();
         runBg(this::lookUpThisTvAgain); // its address may have changed since
+        listFromMenu = true; // however it was opened: BACK goes to the menu, never straight out of WorldTV
         settingsOverlay.setVisibility(View.VISIBLE);
+        markMenu();
         settingsScroll.scrollTo(0, 0);
         selectSettingsSection(settingsSectionIndex);
         focusSettingsNav();
     }
 
     private void hideSettings() {
-        settingsOverlay.setVisibility(View.GONE);
+        closeSettings();
         focusLeft();
+    }
+
+    /** Closes Settings for another place: the list under it is what the menu and its keys are about again. */
+    private void closeSettings() {
+        settingsOverlay.setVisibility(View.GONE);
+        markMenu();
+        updateHints(getCurrentFocus());
     }
 
     private void buildGlobe() {
@@ -4605,12 +4678,12 @@ public class MainActivity extends Activity {
 
     /** Whether something covers the whole browse screen: full screen, the Guide, or a page that hides it all. */
     private boolean browseCovered() {
-        return menuCovered() || up(statsOverlay);
+        return menuCovered() || up(statsOverlay) || up(settingsOverlay);
     }
 
-    /** The same for the left menu, which stays beside Stats. */
+    /** The same for the left menu, which stays beside Stats and Settings. */
     private boolean menuCovered() {
-        return fullscreen || guideShowing() || up(settingsOverlay) || up(backupOverlay) || up(globeOverlay)
+        return fullscreen || guideShowing() || up(backupOverlay) || up(globeOverlay)
                 || up(listPickerOverlay) && listPickerOverlay.getBackground() == listPickerPage;
     }
 
@@ -4985,7 +5058,7 @@ public class MainActivity extends Activity {
             focusLeft();
             return;
         }
-        if (statsShowing()) closeStats();
+        closePage();
         active().random.cancel();
         radioMode = toRadio;
         prefs.edit().putBoolean("radioMode", radioMode).apply();
@@ -5014,6 +5087,13 @@ public class MainActivity extends Activity {
         if (position < 0 || position >= groups.size()) return;
         Group g = groups.get(position);
         if (tvLoadingShown) {
+            // Settings can be open meanwhile (opened again after a change of language): its own entry goes back into
+            // it, and any other closes it, as it would with the list there.
+            if (g.type == Group.SETTINGS && settingsShowing()) {
+                focusSettingsNav();
+                return;
+            }
+            closePage();
             // The first channel list is still on its way: the entry is opened once it is there (it is being
             // loaded already, so Refresh has nothing to add).
             chosenWhileLoading = g.type == Group.REFRESH ? null : g.id;
@@ -5029,8 +5109,12 @@ public class MainActivity extends Activity {
             else showStats();
             return;
         }
+        if (g.type == Group.SETTINGS && settingsShowing()) {
+            focusSettingsNav(); // the same
+            return;
+        }
         menuCursor = currentGroup;
-        if (statsShowing()) closeStats();
+        if (pageShowing()) closePage();
         else markMenu(); // not the entry chosen: a page that covers the menu is gone when the menu is back (openGroup marks a list)
         if (g.type == Group.REFRESH) { refresh(); return; }
         if (g.type == Group.GUIDE) { showGuide(); return; }
@@ -5254,13 +5338,14 @@ public class MainActivity extends Activity {
     /** Replaces the left menu and opens the preferred entry. */
     private void setGroups(List<Group> list, String preferredId, boolean open) {
         tvLoadingShown = false; // showTvLoading says so again after this
-        if (list.isEmpty() && statsShowing() && leftList.hasFocus()) focusSwitch(); // the menu stays open over Stats
+        if (list.isEmpty() && pageShowing() && leftList.hasFocus()) focusSwitch(); // the menu stays open over a page
         groups = list;
         refitMenu();
         groupAdapter.notifyDataSetChanged();
         leftList.clearChoices();
         if (list.isEmpty()) return;
         if (!open) {
+            if (pageShowing()) markMenu(); // the page beside it is still the one that is open
             menuFilled();
             return;
         }
@@ -12205,12 +12290,14 @@ public class MainActivity extends Activity {
                     return super.dispatchKeyEvent(e);
             }
         }
-        if (settingsShowing()) {
+        // The menu open over Settings has its own keys, further down, as it has over Stats and the lists.
+        if (settingsShowing() && !menuHasFocus() && k != KeyEvent.KEYCODE_SEARCH) {
             View f = getCurrentFocus();
-            boolean inNav = f != null && f.getParent() == settingsNav;
+            boolean inNav = settingsNavHasFocus();
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+                if (inNav && !listFromMenu) return super.dispatchKeyEvent(e); // leaves WorldTV, as from a list
                 if (up) {
-                    if (inNav) hideSettings();
+                    if (inNav) backToMenu();
                     else focusSettingsNav();
                 }
                 return true;
@@ -12228,7 +12315,10 @@ public class MainActivity extends Activity {
                     if (down && e.getRepeatCount() == 0) focusSettingsRow(settingsFocusIndex);
                     return true;
                 }
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (down && e.getRepeatCount() == 0) backToMenu();
+                    return true;
+                }
                 return super.dispatchKeyEvent(e);
             }
             // Explicit row-by-row navigation avoids FocusFinder getting stuck on off-screen ScrollView rows.
@@ -12568,7 +12658,7 @@ public class MainActivity extends Activity {
         // A remote's Search key opens Search from anywhere in the guide.
         if (k == KeyEvent.KEYCODE_SEARCH) {
             if (down && e.getRepeatCount() == 0) {
-                if (statsShowing()) closeStats();
+                closePage();
                 openSearch(true);
             }
             return true;
@@ -12599,7 +12689,8 @@ public class MainActivity extends Activity {
         // The BACK key is handled screen by screen in dispatchKeyEvent and only gets here with nothing to go back to, to leave
         // WorldTV. Going back any other way (a voice command, accessibility) takes that same path, one screen at a time.
         if (replayingBack) return; // nothing took it: stay
-        if (!overlayOverStats() && !(statsShowing() && statsRecap) && !fullscreen && !menuHasFocus() && !listFromMenu) {
+        boolean insidePage = statsShowing() && statsRecap || settingsShowing() && !settingsNavHasFocus();
+        if (!overlayOverPage() && !insidePage && !fullscreen && !menuHasFocus() && !listFromMenu) {
             super.onBackPressed();
             return;
         }

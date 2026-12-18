@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -366,6 +367,13 @@ final class Reach {
             set(pane, "channel", was[1]);
             set(pane, "playIndex", was[2]);
         });
+    }
+
+    /** Where a view is in the window, and how big. */
+    static Rect place(View v) {
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        return new Rect(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
     }
 
     /** Sets a field of MainActivity, as the app's own code would. */

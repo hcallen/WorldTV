@@ -262,6 +262,30 @@ public class GroupSortTest {
         assertEquals(4 * MIN, again.timeWatched(c.withStream(two)));
     }
 
+    /**
+     * Owner (2026-12-18): a group's own order is called Custom, for TV and for Radio alike. Every order's name is in
+     * every language: the names are looked up when the list of orders is shown, so nothing else would miss one.
+     */
+    @Test
+    public void theGroupsOwnOrderIsCalledCustom() {
+        assertEquals("Custom", GroupSort.label(GroupSort.OWN, false));
+        assertEquals("Custom", GroupSort.label(GroupSort.OWN, true));
+        assertEquals("an order nobody knows is the group's own", "Custom", GroupSort.label(GroupSort.of("newest"), false));
+        List<String> missing = new ArrayList<>();
+        for (String sort : GroupSort.ALL) {
+            for (boolean radio : new boolean[]{false, true}) {
+                String name = GroupSort.label(sort, radio);
+                String[] said = I18n.T.get(name);
+                for (int i = 0; i < I18n.COLUMNS.length; i++) {
+                    if (said == null || i >= said.length || said[i] == null || said[i].trim().isEmpty()) missing.add(name + " in " + I18n.COLUMNS[i]);
+                }
+            }
+        }
+        assertEquals("orders with no name in a language", "[]", missing.toString());
+        assertEquals("Benutzerdefiniert", I18n.T.get("Custom")[Arrays.asList(I18n.COLUMNS).indexOf("de")]);
+        assertEquals("the old name is still among the texts", null, I18n.T.get("Your own order"));
+    }
+
     @Test
     public void theOrderIsChosenForOneGroupAndSavedWithIt() throws Exception {
         Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();

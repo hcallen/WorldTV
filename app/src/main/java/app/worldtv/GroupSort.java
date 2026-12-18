@@ -37,7 +37,7 @@ final class GroupSort {
             case LONGEST:
                 return radio ? "Played longest" : "Watched longest";
             default:
-                return "Your own order";
+                return "Custom";
         }
     }
 

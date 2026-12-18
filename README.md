@@ -50,7 +50,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br><b>Radio Now Playing:</b> station logo, live song info, clock &amp; OLED shift</td>
-<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and Edit button" width="100%"><br><b>Groups:</b> sort your channels and stations your way</td>
+<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br><b>Groups:</b> sort your channels and stations your way</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br><b>Companion website:</b> stats, groups, settings and backups from a phone or computer</td>
@@ -63,7 +63,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 ### Watching and listening
 - **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), from news and sports to movies, music and local stations.
 - **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the song with its album art, the station's logo and a clock.
-- **Live preview:** watch or listen beside the list while you look for something else.
+- **Live preview:** watch or listen beside the list while you look for something else. It shows how many times and for how long you've watched what's playing; the Guide does too.
 - **Channel surfing:** go up and down the list in full screen. Broken channels are skipped.
 - **Multi-view:** up to 4 channels at once, in the layout you like, or a whole group with one press. They keep playing in the preview when you go back to the list.
 - **Several streams per channel:** choose by name and quality, and switch any time.
@@ -79,7 +79,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions.
 - **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
 - **🔥 Popular worldwide:** the most listened-to radio stations.
-- **📁 Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want.
+- **📁 Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: custom, A–Z, or by what you watch most often or longest.
 - **🕘 Recent:** the channels and stations you played last.
 - **🎲 Random:** a surprise from the filters you've chosen.
 - **➕ My channels / My stations:** add stream links, or whole `.m3u` and `.pls` playlists.

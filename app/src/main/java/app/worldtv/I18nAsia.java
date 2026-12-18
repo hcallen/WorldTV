@@ -116,7 +116,7 @@ final class I18nAsia {
         a("New group", "新建分组", "新しいグループ", "새 그룹", "नया समूह", "Nhóm mới", "กลุ่มใหม่", "Grup baru");
         a("Group name", "分组名称", "グループ名", "그룹 이름", "समूह का नाम", "Tên nhóm", "ชื่อกลุ่ม", "Nama grup");
         a("Sort: %s", "排序：%s", "並び順：%s", "정렬: %s", "क्रम: %s", "Sắp xếp: %s", "เรียงลำดับ: %s", "Urutan: %s");
-        a("Your own order", "自定义顺序", "自分の順番", "내가 정한 순서", "आपका अपना क्रम", "Thứ tự của bạn", "ลำดับของคุณเอง", "Urutan Anda sendiri");
+        a("Custom", "自定义", "カスタム", "사용자 지정", "कस्टम", "Tùy chỉnh", "กำหนดเอง", "Kustom");
         a("A to Z", "按名称 A–Z", "名前順 (A–Z)", "이름순 (A–Z)", "A से Z", "Từ A đến Z", "A ถึง Z", "A sampai Z");
         a("Watched most often", "观看次数最多", "視聴回数が多い順", "가장 자주 본 순", "सबसे ज़्यादा बार देखे गए", "Xem nhiều lần nhất", "ดูบ่อยที่สุด", "Paling sering ditonton");
         a("Played most often", "收听次数最多", "再生回数が多い順", "가장 자주 들은 순", "सबसे ज़्यादा बार सुने गए", "Nghe nhiều lần nhất", "ฟังบ่อยที่สุด", "Paling sering didengarkan");

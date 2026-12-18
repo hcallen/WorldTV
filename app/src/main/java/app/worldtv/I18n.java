@@ -478,7 +478,7 @@ final class I18n {
         m("Group name", "Nombre del grupo", "Nom du groupe", "Name der Gruppe", "Nome do grupo", "Nome del gruppo");
         // ---- a group's order (GitHub issue 3)
         m("Sort: %s", "Orden: %s", "Tri : %s", "Sortierung: %s", "Ordem: %s", "Ordine: %s");
-        m("Your own order", "Tu propio orden", "Votre ordre", "Eigene Reihenfolge", "Sua própria ordem", "Il tuo ordine");
+        m("Custom", "Personalizado", "Personnalisé", "Benutzerdefiniert", "Personalizado", "Personalizzato");
         m("A to Z", "De la A a la Z", "De A à Z", "A bis Z", "De A a Z", "Dalla A alla Z");
         m("Watched most often", "Vistos más veces", "Les plus souvent regardées", "Am häufigsten gesehen", "Vistos mais vezes", "Visti più spesso");
         m("Played most often", "Escuchadas más veces", "Les plus souvent écoutées", "Am häufigsten gehört", "Ouvidas mais vezes", "Ascoltate più spesso");

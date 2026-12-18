@@ -118,7 +118,7 @@ final class I18nGreek {
         g("New group", "Νέα ομάδα");
         g("Group name", "Όνομα ομάδας");
         g("Sort: %s", "Ταξινόμηση: %s");
-        g("Your own order", "Η δική σου σειρά");
+        g("Custom", "Προσαρμοσμένη");
         g("A to Z", "Α έως Ω");
         g("Watched most often", "Όσα είδες πιο συχνά");
         g("Played most often", "Όσα άκουσες πιο συχνά");

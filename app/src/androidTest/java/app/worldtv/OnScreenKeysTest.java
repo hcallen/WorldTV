@@ -39,6 +39,8 @@ public class OnScreenKeysTest {
         Runnable lang = Reach.keep(Reach.prefs("worldtv"), "set_lang");
         Reach.prefs("worldtv").edit().putString("set_lang", "en").commit();
         Runnable plays = Reach.keepPlays(), filters = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory");
+        // No filters left by whoever used the profile before: a category can leave one country, with no other to choose.
+        Reach.prefs("worldtv_state").edit().remove("browseCountry").remove("browseCategory").commit();
         putBack = () -> {
             plays.run();
             filters.run();
@@ -139,15 +141,7 @@ public class OnScreenKeysTest {
             openMenu(scenario);
             choose(scenario, Group.STATS);
             assertTrue("Stats never opened", inStats(scenario));
-            assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> {
-                View menu = (View) Reach.field(a, "leftPane"), page = (View) Reach.field(a, "statsOverlay");
-                int[] at = new int[2], beside = new int[2];
-                menu.getLocationOnScreen(at);
-                page.getLocationOnScreen(beside);
-                return (menu.isShown() ? "" : "no menu; ") + ((boolean) Reach.field(a, "leftCollapsed") ? "" : "not folded; ")
-                        + (at[0] + menu.getWidth() == beside[0] ? "" : "the menu ends at " + (at[0] + menu.getWidth()) + ", Stats starts at " + beside[0] + "; ")
-                        + (((View) Reach.field(a, "browse")).isShown() ? "the list under it is drawn; " : "");
-            }));
+            assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "statsOverlay")));
             assertEquals("the icon lit", Group.STATS, lit(scenario));
             assertTrue("the keys: " + keys(scenario, "statsKeys"), keys(scenario, "statsKeys").contains("◀ or BACK show the menu"));
             View row = Reach.read(scenario, MainActivity::getCurrentFocus);
@@ -155,17 +149,10 @@ public class OnScreenKeysTest {
             press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should open the menu", on(scenario, "leftList"));
             assertFalse("opened out, with its names", (boolean) Reach.read(scenario, a -> (boolean) Reach.field(a, "leftCollapsed")));
-            assertTrue("over Stats", showing(scenario));
+            assertTrue("over Stats", showing(scenario, "statsOverlay"));
             assertEquals("the highlight in it", Group.STATS, (int) Reach.read(scenario, a -> ((Group) Reach.leftMenu(a).getSelectedItem()).type));
             assertTrue("the keys: " + keys(scenario, "statsKeys"), keys(scenario, "statsKeys").endsWith("▶ or BACK close the menu"));
-            assertTrue("the keys start under the menu", Reach.waitFor(scenario, a -> {
-                TextView said = (TextView) Reach.field(a, "statsKeys");
-                View menu = (View) Reach.field(a, "leftPane");
-                int[] at = new int[2], pane = new int[2];
-                said.getLocationOnScreen(at);
-                menu.getLocationOnScreen(pane);
-                return menu.getWidth() > 0 && !menu.isLayoutRequested() && at[0] + said.getPaddingLeft() >= pane[0] + menu.getWidth();
-            }, 3_000));
+            assertTrue("the keys start under the menu", Reach.waitFor(scenario, a -> clearOfTheMenu(a, "statsKeys"), 3_000));
             press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should close the menu", inStats(scenario));
             assertEquals("where the highlight was", row, Reach.read(scenario, MainActivity::getCurrentFocus));
@@ -206,11 +193,6 @@ public class OnScreenKeysTest {
             assertEquals("the icon lit", Group.SEARCH, lit(scenario));
 
             scenario.onActivity(a -> Reach.call(a, "backToMenu"));
-            choose(scenario, Group.SETTINGS);
-            press(KeyEvent.KEYCODE_BACK);
-            assertTrue("BACK should close Settings", on(scenario, "leftList"));
-            assertEquals("the icon lit after Settings: the list is what shows", Group.SEARCH, lit(scenario));
-
             choose(scenario, Group.STATS);
             assertTrue("Stats never opened again", inStats(scenario));
             press(KeyEvent.KEYCODE_DPAD_LEFT);
@@ -277,7 +259,7 @@ public class OnScreenKeysTest {
 
             press(KeyEvent.KEYCODE_SEARCH);
             assertTrue("the Search key should lead to the search box", on(scenario, "searchBox"));
-            assertFalse("with Stats closed", showing(scenario));
+            assertFalse("with Stats closed", showing(scenario, "statsOverlay"));
             assertEquals("the icon lit", Group.SEARCH, lit(scenario));
 
             // Into the list that was open already, by way of Stats: the menu opens on that list again.
@@ -418,20 +400,55 @@ public class OnScreenKeysTest {
 
     /** OK on an entry of the open menu. */
     private static void choose(ActivityScenario<MainActivity> scenario, int type) {
-        scenario.onActivity(a -> {
-            List<?> groups = (List<?>) Reach.field(a, "groups");
-            for (int i = 0; i < groups.size(); i++) if (((Group) groups.get(i)).type == type) Reach.leftMenu(a).setSelection(i);
-        });
+        scenario.onActivity(a -> Reach.leftMenu(a).setSelection(entry(a, type)));
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         press(KeyEvent.KEYCODE_DPAD_CENTER);
     }
 
-    private static boolean showing(ActivityScenario<MainActivity> scenario) {
-        return Reach.read(scenario, a -> ((View) Reach.field(a, "statsOverlay")).isShown());
+    /** Where the menu has its entry of this kind. */
+    private static int entry(MainActivity a, int type) {
+        List<?> groups = (List<?>) Reach.field(a, "groups");
+        for (int i = 0; i < groups.size(); i++) if (((Group) groups.get(i)).type == type) return i;
+        throw new AssertionError("the menu has no entry of kind " + type);
+    }
+
+    private static boolean showing(ActivityScenario<MainActivity> scenario, String page) {
+        return Reach.read(scenario, a -> ((View) Reach.field(a, page)).isShown());
     }
 
     private static boolean inStats(ActivityScenario<MainActivity> scenario) {
-        return Reach.waitFor(scenario, a -> ((View) Reach.field(a, "statsOverlay")).isShown() && ((View) Reach.field(a, "statsOverlay")).hasFocus(), 5_000);
+        return in(scenario, "statsOverlay");
+    }
+
+    /** Whether this page is up and has the highlight. */
+    private static boolean in(ActivityScenario<MainActivity> scenario, String page) {
+        return Reach.waitFor(scenario, a -> ((View) Reach.field(a, page)).isShown() && ((View) Reach.field(a, page)).hasFocus(), 5_000);
+    }
+
+    /** What is wrong with a page that should have the folded menu beside it, and nothing drawn under it; or "". */
+    private static String besideTheMenu(MainActivity a, String name) {
+        View menu = (View) Reach.field(a, "leftPane"), page = (View) Reach.field(a, name);
+        int[] at = new int[2], beside = new int[2];
+        menu.getLocationOnScreen(at);
+        page.getLocationOnScreen(beside);
+        return (menu.isShown() ? "" : "no menu; ") + ((boolean) Reach.field(a, "leftCollapsed") ? "" : "not folded; ")
+                + (at[0] + menu.getWidth() == beside[0] ? "" : "the menu ends at " + (at[0] + menu.getWidth()) + ", the page starts at " + beside[0] + "; ")
+                + (((View) Reach.field(a, "browse")).isShown() ? "the list under it is drawn; " : "");
+    }
+
+    /** Whether this line of keys starts where the open menu ends, or further right: none of it is under the menu. */
+    private static boolean clearOfTheMenu(MainActivity a, String keys) {
+        TextView said = (TextView) Reach.field(a, keys);
+        View menu = (View) Reach.field(a, "leftPane");
+        int[] at = new int[2], pane = new int[2];
+        said.getLocationOnScreen(at);
+        menu.getLocationOnScreen(pane);
+        return said.isShown() && menu.getWidth() > 0 && !menu.isLayoutRequested() && at[0] + said.getPaddingLeft() >= pane[0] + menu.getWidth();
+    }
+
+    /** The section of Settings with the highlight, or -1 when it is elsewhere. */
+    private static int section(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> ((List<?>) Reach.field(a, "settingsNavItems")).indexOf(a.getCurrentFocus()));
     }
 
     /** The menu entry marked as the one on screen. */
@@ -446,14 +463,232 @@ public class OnScreenKeysTest {
             openMenu(scenario);
             scenario.onActivity(a -> Reach.call(a, "showSettings"));
             assertTrue("the sections' keys: " + keys(scenario, "settingsKeys"),
-                    Reach.waitFor(scenario, a -> text(a, "settingsKeys").equals("OK open BACK close")));
+                    Reach.waitFor(scenario, a -> text(a, "settingsKeys").equals("OK open ◀ or BACK show the menu")));
             press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("a section's keys: " + keys(scenario, "settingsKeys"),
                     Reach.waitFor(scenario, a -> text(a, "settingsKeys").equals("OK choose ◀ or BACK go back")));
             press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("◀ should go back to the sections", Reach.waitFor(scenario, a -> text(a, "settingsKeys").equals("OK open BACK close")));
+            assertTrue("◀ should go back to the sections", Reach.waitFor(scenario, a -> text(a, "settingsKeys").equals("OK open ◀ or BACK show the menu")));
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
             press(KeyEvent.KEYCODE_BACK);
-            assertTrue("BACK should close Settings", on(scenario, "leftList"));
+            assertTrue("BACK in a section should go back to the sections, with Settings still open",
+                    Reach.waitFor(scenario, a -> text(a, "settingsKeys").equals("OK open ◀ or BACK show the menu")) && section(scenario) == 0);
+        }
+    }
+
+    /**
+     * Owner (2026-12-18): Settings has the left menu beside it, as Search &amp; browse and Stats do: folded to its icons
+     * with Settings' own lit, opened over it by ◀ and BACK from the sections, and BACK leaves WorldTV only after that.
+     */
+    @Test
+    public void settingsHasTheMenuBesideItAsTheListsDo() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings never opened", in(scenario, "settingsOverlay"));
+            assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "settingsOverlay")));
+            assertEquals("the icon lit", Group.SETTINGS, lit(scenario));
+            assertEquals("the keys", "OK open ◀ or BACK show the menu", keys(scenario, "settingsKeys"));
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertEquals("▼ ▼ in the sections", 2, section(scenario));
+
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+            assertFalse("opened out, with its names", (boolean) Reach.read(scenario, a -> (boolean) Reach.field(a, "leftCollapsed")));
+            assertTrue("over Settings", showing(scenario, "settingsOverlay"));
+            assertEquals("the highlight in it", Group.SETTINGS, (int) Reach.read(scenario, a -> ((Group) Reach.leftMenu(a).getSelectedItem()).type));
+            assertEquals("the menu's keys", "OK open Hold ▲ jump to the TV / Radio switch ▶ or BACK close the menu", keys(scenario, "settingsKeys"));
+            assertTrue("the keys aren't under the menu", Reach.waitFor(scenario, a -> clearOfTheMenu(a, "settingsKeys"), 3_000));
+            // The menu starts at the screen's edge and the sections beside its icons: the end of each section's row would show.
+            assertFalse("the sections under the open menu are drawn", showing(scenario, "settingsSide"));
+            android.graphics.Rect rows = Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "settingsScroll")));
+
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should close the menu", in(scenario, "settingsOverlay"));
+            assertEquals("where the highlight was", 2, section(scenario));
+            assertTrue("the sections are back", showing(scenario, "settingsSide"));
+            assertEquals("the settings never moved", rows, Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "settingsScroll"))));
+            assertEquals("the keys", "OK open ◀ show the menu BACK exit", keys(scenario, "settingsKeys"));
+
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ should open the menu", on(scenario, "leftList"));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should go back into Settings", in(scenario, "settingsOverlay"));
+            assertEquals("where the highlight was", 2, section(scenario));
+            assertEquals("the keys, come from the menu", "OK open ◀ or BACK show the menu", keys(scenario, "settingsKeys"));
+
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertEquals("OK goes into the section", -1, section(scenario));
+            press(KeyEvent.KEYCODE_BACK);
+            assertEquals("BACK in a section goes to the sections, not to the menu", 2, section(scenario));
+
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should close the menu", in(scenario, "settingsOverlay"));
+            // Going back some other way than the key (by voice, say) from a section is to its sections too, not out.
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertEquals("OK goes into the section", -1, section(scenario));
+            scenario.onActivity(MainActivity::onBackPressed);
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals("going back from a section", 2, section(scenario));
+            assertEquals("WorldTV was left from a section", Lifecycle.State.RESUMED, scenario.getState());
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should leave WorldTV now", Reach.waitUntil(() -> scenario.getState() != Lifecycle.State.RESUMED, 5000));
+        }
+    }
+
+    /**
+     * Settings opened again after a change of language, while WorldTV starts and its list loads: the menu is folded
+     * beside it, as when it is opened by hand, the keys are those of a page come to from the menu, and it stays so
+     * once the list is there. (The highlight is put there before the screen is up, and the menu folds when it is.)
+     */
+    @Test
+    public void settingsOpenedAgainAfterAChangeOfLanguageHasTheMenuFolded() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings never opened", in(scenario, "settingsOverlay"));
+            Reach.prefs("worldtv").edit().putBoolean("reopenSettings", true).commit(); // as a change of language leaves it
+            scenario.recreate();
+            assertTrue("Settings never opened again", in(scenario, "settingsOverlay"));
+            assertEquals("the highlight in the sections", 0, section(scenario));
+            assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "settingsOverlay")));
+            assertTrue("the sections are under the menu", showing(scenario, "settingsSide"));
+            assertEquals("the keys", "OK open ◀ or BACK show the menu", keys(scenario, "settingsKeys"));
+            assertTrue("the channel list never came", Reach.waitFor(scenario, a -> !(Boolean) Reach.field(a, "tvLoading")
+                    && Reach.call(Reach.field(a, "tv"), "data") != null && Reach.leftMenu(a).getCheckedItemPosition() >= 0, 60_000));
+            assertEquals("the icon lit, with the list there", Group.SETTINGS, lit(scenario));
+            assertEquals("the highlight, with the list there", 0, section(scenario));
+            assertEquals("the menu's icons beside it, with the list there", "", Reach.read(scenario, a -> besideTheMenu(a, "settingsOverlay")));
+        } finally {
+            Reach.prefs("worldtv").edit().remove("reopenSettings").commit();
+        }
+    }
+
+    /**
+     * Opening the menu from the sections takes the highlight straight to the menu: never by way of the section's first
+     * setting, which scrolled the settings back to their top beside the opening menu (review, 2026-12-18).
+     */
+    @Test
+    public void openingTheMenuFromTheSectionsLeavesTheSettingsWhereTheyAre() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings never opened", in(scenario, "settingsOverlay"));
+            for (int i = 0; i < 3; i++) press(KeyEvent.KEYCODE_DPAD_DOWN);
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            for (int i = 0; i < 8; i++) press(KeyEvent.KEYCODE_DPAD_DOWN);
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertEquals("◀ goes back to the sections", 3, section(scenario));
+            int scrolled = Reach.read(scenario, a -> ((View) Reach.field(a, "settingsScroll")).getScrollY());
+            assertTrue("the section isn't long enough to scroll: " + scrolled, scrolled > 0);
+            List<String> strayed = new ArrayList<>();
+            android.view.ViewTreeObserver.OnGlobalFocusChangeListener watch = (was, now) -> {
+                for (View v = now; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+                    if (v.getId() == android.R.id.content) break;
+                    if (v instanceof android.widget.ScrollView) strayed.add(String.valueOf(now));
+                }
+            };
+            scenario.onActivity(a -> a.getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(watch));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ should open the menu", on(scenario, "leftList"));
+            scenario.onActivity(a -> a.getWindow().getDecorView().getViewTreeObserver().removeOnGlobalFocusChangeListener(watch));
+            assertEquals("the highlight went by way of the settings", "[]", strayed.toString());
+            assertEquals("the settings scrolled", scrolled, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "settingsScroll")).getScrollY()));
+        }
+    }
+
+    /**
+     * While the channel list loads with Settings open (as after a change of language), the menu over it still leads
+     * somewhere: Settings' own entry back into it, and any other closes it and opens once the list is there
+     * (review, 2026-12-18: OK did nothing, and the choice was dropped).
+     */
+    @Test
+    public void theMenuOverSettingsLeadsElsewhereWhileTheListLoads() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings never opened", in(scenario, "settingsOverlay"));
+            scenario.onActivity(a -> {
+                Reach.set(Reach.field(a, "tv"), "data", null);
+                Reach.call(a, "startTvLoad", false);
+                assertTrue((Boolean) Reach.field(a, "tvLoadingShown"));
+                assertEquals("Settings' entry isn't lit while the list loads", entry(a, Group.SETTINGS), Reach.leftMenu(a).getCheckedItemPosition());
+                assertEquals("the highlight left the sections", 0, ((List<?>) Reach.field(a, "settingsNavItems")).indexOf(a.getCurrentFocus()));
+
+                Reach.call(a, "backToMenu");
+                assertTrue("the menu never opened", Reach.leftMenu(a).hasFocus());
+                Reach.leftMenu(a).performItemClick(null, entry(a, Group.SETTINGS), entry(a, Group.SETTINGS));
+                assertTrue("Settings closed", (Boolean) Reach.call(a, "settingsShowing"));
+                assertEquals("OK on Settings should go back into it", 0, ((List<?>) Reach.field(a, "settingsNavItems")).indexOf(a.getCurrentFocus()));
+
+                Reach.call(a, "backToMenu");
+                Reach.leftMenu(a).performItemClick(null, entry(a, Group.RECENT), entry(a, Group.RECENT));
+                assertFalse("Settings stayed open over the choice", (Boolean) Reach.call(a, "settingsShowing"));
+                assertEquals("recent", Reach.field(a, "chosenWhileLoading"));
+                assertEquals("the entry chosen isn't lit", entry(a, Group.RECENT), Reach.leftMenu(a).getCheckedItemPosition());
+            });
+            assertTrue("the channel list never came", Reach.waitFor(scenario, a -> !(Boolean) Reach.field(a, "tvLoading") && Reach.call(Reach.field(a, "tv"), "data") != null, 60_000));
+            assertEquals("what was chosen while it loaded isn't what opened", Group.RECENT,
+                    (int) Reach.read(scenario, a -> ((Group) Reach.field(a, "currentGroup")).type));
+        }
+    }
+
+    /** From the menu open over Settings: Stats, Settings itself again, a list, the Search key and the other mode. */
+    @Test
+    public void theMenuOverSettingsLeadsElsewhere() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings never opened", in(scenario, "settingsOverlay"));
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ should open the menu", on(scenario, "leftList"));
+            choose(scenario, Group.SETTINGS);
+            assertTrue("OK on Settings goes back into it", in(scenario, "settingsOverlay"));
+            assertEquals("where it was left", 1, section(scenario));
+
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            choose(scenario, Group.STATS);
+            assertTrue("Stats should take its place", inStats(scenario));
+            assertFalse("Settings under Stats", showing(scenario, "settingsOverlay"));
+            assertEquals("the icon lit", Group.STATS, lit(scenario));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings should take Stats' place", in(scenario, "settingsOverlay"));
+            assertFalse("Stats under Settings", showing(scenario, "statsOverlay"));
+            assertEquals("the icon lit", Group.SETTINGS, lit(scenario));
+
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            choose(scenario, Group.SEARCH);
+            assertTrue("the list should take its place", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "settingsShowing")
+                    && ((View) Reach.field(a, "midPane")).hasFocus() && ((View) Reach.field(a, "browse")).isShown()));
+            assertEquals("the icon lit", Group.SEARCH, lit(scenario));
+            assertTrue("the list's keys: " + hints(scenario), hints(scenario).contains("show the menu"));
+
+            scenario.onActivity(a -> Reach.call(a, "backToMenu"));
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings never opened again", in(scenario, "settingsOverlay"));
+            press(KeyEvent.KEYCODE_SEARCH);
+            assertTrue("the Search key should lead to the search box", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "settingsShowing")
+                    && ((View) Reach.field(a, "midPane")).hasFocus()));
+
+            scenario.onActivity(a -> Reach.call(a, "backToMenu"));
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings never opened a third time", in(scenario, "settingsOverlay"));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            scenario.onActivity(a -> Reach.leftMenu(a).setSelection(0));
+            press(KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("▲ should go to the switch", on(scenario, "modeTv"));
+            assertEquals("the switch's keys", "◀ ▶ TV or Radio OK choose ▼ back to the menu BACK close the menu", keys(scenario, "settingsKeys"));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("Radio should take its place", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "settingsShowing")
+                    && (boolean) Reach.field(a, "radioMode") && Reach.leftMenu(a).hasFocus()));
+        } finally {
+            Reach.prefs("worldtv").edit().remove("radioMode").commit();
         }
     }
 

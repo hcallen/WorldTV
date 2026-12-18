@@ -9,9 +9,7 @@ import android.os.Looper;
 import android.util.LruCache;
 import android.widget.ImageView;
 
-import java.io.DataInputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,17 +33,14 @@ final class ImageLoader {
      */
     private final LruCache<String, Bitmap> art = new LruCache<>(ART_KEPT);
     static final int ART_KEPT = 4;
-    /** Bytes written to disk since the last trim: the folder is trimmed again once they pass TRIM_EVERY_BYTES. */
-    private final java.util.concurrent.atomic.AtomicLong storedSinceTrim = new java.util.concurrent.atomic.AtomicLong();
-    static final long TRIM_EVERY_BYTES = 10L * 1024 * 1024;
     /** What each view would fall back to: a picture is kept while the next one loads when that's the same. */
     private final java.util.Map<ImageView, String> fallbacks = new java.util.WeakHashMap<>();
     /** The size logos are loaded at for the tiles in lists: only these are trimmed and looked at for a dark tile. */
     static final int TILE_PX = 160;
-    private static final long MAX_DISK_BYTES = 30L * 1024 * 1024, KEEP_MS = 30L * 24 * 3600 * 1000;
-    private static final int MAX_STORED_BYTES = 512 * 1024;
-    private final File folder;
-    private final FailedImages failed = new FailedImages();
+    /** The longest side and the most pixels a picture may have to be decoded at all: a larger one is taken as none. */
+    static final int MAX_SIDE = 8192, MAX_PIXELS = 25_000_000;
+    private final LogoFiles files;
+    private final FailedImages failed;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private final PendingImages<ImageView> pending = new PendingImages<>();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -61,48 +56,35 @@ final class ImageLoader {
     private final java.util.Map<String, Integer> tiles = new java.util.concurrent.ConcurrentHashMap<>();
 
     ImageLoader(File folder) {
-        this.folder = folder;
-        pool.execute(this::trim);
+        files = new LogoFiles(folder);
+        failed = files.failed;
+        pool.execute(files::trim);
     }
 
-    /** The picture's file: from disk when it was downloaded in the last month. @param store kept on disk */
-    private byte[] bytes(String url, boolean store) throws IOException {
-        File f = new File(folder, fileName(url));
-        if (store && f.length() > 0 && System.currentTimeMillis() - f.lastModified() < KEEP_MS) {
-            byte[] data = new byte[(int) f.length()];
-            try (DataInputStream in = new DataInputStream(new FileInputStream(f))) {
-                in.readFully(data);
-                return data;
-            } catch (IOException ignored) {
-                // downloaded again
-            }
-        }
-        byte[] data = Http.getBytes(url, 3 * 1024 * 1024);
-        if (store && data.length > 0 && data.length <= MAX_STORED_BYTES) {
-            try {
-                Util.writeAtomically(f, out -> out.write(data));
-                stored(data.length);
-            } catch (IOException ignored) {
-                // shown all the same
-            }
-        }
-        return data;
+    /**
+     * The inSampleSize a picture of {@code w} × {@code h} is decoded at for {@code maxPx}: the largest power of two
+     * that still leaves its longer side at least maxPx. 0 when it can't be shown at all: no picture, or one too
+     * large to decode on a TV.
+     */
+    static int sampleSize(int w, int h, int maxPx) {
+        if (w <= 0 || h <= 0 || Math.max(w, h) > MAX_SIDE || (long) w * h > MAX_PIXELS) return 0;
+        int sample = 1;
+        while (w / (sample * 2) >= maxPx || h / (sample * 2) >= maxPx) sample *= 2;
+        return sample;
     }
 
-    /** Notes bytes written; trims the folder again once enough are, so a TV left on for days stays within bounds. */
-    void stored(long bytes) {
-        if (storedSinceTrim.addAndGet(bytes) < TRIM_EVERY_BYTES) return;
-        storedSinceTrim.set(0);
-        trim();
+    /**
+     * The size a decoded picture is kept at: its longer side at most {@code maxPx}, in the same shape. Decoding only
+     * halves, which can leave it up to twice that; kept at that size, it would take up to four times the memory.
+     */
+    static int[] fittedSize(int w, int h, int maxPx) {
+        int longer = Math.max(w, h);
+        if (longer <= maxPx) return new int[]{w, h};
+        return new int[]{fitted(w, longer, maxPx), fitted(h, longer, maxPx)};
     }
 
-    private static String fileName(String url) {
-        return Util.sha256Hex(url);
-    }
-
-    /** At start and as downloads add up: deletes the oldest downloads when they take too much space, and unfinished ones. */
-    private void trim() {
-        Util.trim(folder, null, Integer.MAX_VALUE, MAX_DISK_BYTES, MAX_DISK_BYTES * 2 / 3, System.currentTimeMillis());
+    private static int fitted(int side, int longer, int maxPx) {
+        return (int) Math.max(1, ((long) side * maxPx + longer / 2) / longer);
     }
 
     /** What a picture is known by, in the cache and as the tag of the view showing it. */
@@ -182,15 +164,16 @@ final class ImageLoader {
                 // Only a picture that can't be shown at all is given up on: the network may be back in a minute.
                 boolean forGood = false;
                 try {
-                    byte[] data = bytes(url, store);
+                    byte[] data = files.bytes(url, maxPx, store);
                     BitmapFactory.Options o = new BitmapFactory.Options();
                     o.inJustDecodeBounds = true;
                     BitmapFactory.decodeByteArray(data, 0, data.length, o);
-                    int sample = 1;
-                    while (o.outWidth / (sample * 2) >= maxPx || o.outHeight / (sample * 2) >= maxPx) sample *= 2;
-                    o = new BitmapFactory.Options();
-                    o.inSampleSize = sample;
-                    bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                    int sample = sampleSize(o.outWidth, o.outHeight, maxPx);
+                    if (sample > 0) {
+                        o = new BitmapFactory.Options();
+                        o.inSampleSize = sample;
+                        bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                    }
                     if (bmp != null && maxPx <= TILE_PX && bmp.hasAlpha()) {
                         int w = bmp.getWidth(), h = bmp.getHeight(); // each under 2 * TILE_PX, so 400 KB at most, for a moment
                         int[] px = new int[w * h];
@@ -202,8 +185,15 @@ final class ImageLoader {
                     }
                     if (bmp == null) { // not a picture (an error page, for one): not kept for a month either
                         forGood = true;
-                        //noinspection ResultOfMethodCallIgnored
-                        new File(folder, fileName(url)).delete();
+                        files.forget(url, maxPx);
+                    } else {
+                        bmp = fitted(bmp, maxPx);
+                        if (store && files.needsSmallCopy(url, maxPx, data.length)) {
+                            Bitmap small = bmp; // kept without loss, see-through parts and all
+                            files.keepSmall(url, maxPx, out -> {
+                                if (!small.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException("Not kept");
+                            });
+                        }
                     }
                 } catch (IOException e) {
                     forGood = Http.isGone(e);
@@ -237,6 +227,15 @@ final class ImageLoader {
         }
     }
 
+    /** The picture at {@link #fittedSize}: the picture itself when it is no larger. */
+    private static Bitmap fitted(Bitmap bmp, int maxPx) {
+        int[] size = fittedSize(bmp.getWidth(), bmp.getHeight(), maxPx);
+        if (size[0] == bmp.getWidth() && size[1] == bmp.getHeight()) return bmp;
+        Bitmap small = Bitmap.createScaledBitmap(bmp, size[0], size[1], true);
+        if (small != bmp) bmp.recycle();
+        return small;
+    }
+
     /** The picture without its see-through margins, so the logo fills its tile: the picture itself when it has none. */
     private static Bitmap trimmed(Bitmap bmp, int[] box) {
         if (box[2] == bmp.getWidth() && box[3] == bmp.getHeight()) return bmp;
@@ -268,8 +267,7 @@ final class ImageLoader {
     void clearCache() {
         cache.evictAll();
         art.evictAll();
-        tiles.clear();
-        failed.clear();
+        tiles.clear(); // which logos failed is kept: they aren't downloaded again because the memory was needed
     }
 
     void shutdown() {

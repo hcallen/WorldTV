@@ -224,27 +224,111 @@ final class I18n {
         return Channel.norm(name).contains(query) || Channel.norm(countryEnglish(iso)).contains(query);
     }
 
-    /** Leading symbols ("_DEEJAY", "- DJ", ".977") don't count, so names file under their first letter or digit. */
-    private static final java.util.regex.Pattern LEADING_SYMBOLS = java.util.regex.Pattern.compile("^[^\\p{L}\\p{N}]+");
     /** Sort keys stay valid until the menu language changes; channels that are no longer listed drop out. */
     private static final Map<Channel, java.text.CollationKey> SORT_KEYS = new java.util.WeakHashMap<>();
 
     private static java.text.CollationKey sortKey(Channel c) {
         java.text.CollationKey k = SORT_KEYS.get(c);
-        if (k == null) SORT_KEYS.put(c, k = collator.getCollationKey(LEADING_SYMBOLS.matcher(c.name).replaceFirst("")));
+        if (k == null) SORT_KEYS.put(c, k = sortKey(collator, c));
         return k;
     }
 
+    private static java.text.CollationKey sortKey(Collator with, Channel c) {
+        return with.getCollationKey(fromFirstLetter(c.name));
+    }
+
+    /**
+     * The name from its first letter or number on: symbols in front of it don't count for its place in a list
+     * ("_Deejay" is under D). Looked for by hand: a regex's matcher for every name of a whole catalog held some
+     * 9 MB outside the Java heap until the next garbage collection.
+     */
+    static String fromFirstLetter(String name) {
+        int from = 0;
+        while (from < name.length()) {
+            int c = name.codePointAt(from);
+            if (letterOrNumber(c)) break;
+            from += Character.charCount(c);
+        }
+        return from == 0 ? name : name.substring(from);
+    }
+
+    /** A letter or a number of any script and kind (Unicode's L and N), such as é, 字, 7, ½ or Ⅷ. */
+    private static boolean letterOrNumber(int codePoint) {
+        switch (Character.getType(codePoint)) {
+            case Character.UPPERCASE_LETTER:
+            case Character.LOWERCASE_LETTER:
+            case Character.TITLECASE_LETTER:
+            case Character.MODIFIER_LETTER:
+            case Character.OTHER_LETTER:
+            case Character.DECIMAL_DIGIT_NUMBER:
+            case Character.LETTER_NUMBER:
+            case Character.OTHER_NUMBER:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Each channel's sort key, from the cache or made now. The keys are made outside the lock, with a copy of the
+     * collator: making them for a whole catalog takes a while, and whoever sorts (the lists being refreshed in the
+     * background, for one) mustn't keep the screen waiting for {@link #compare} or its own lists meanwhile.
+     */
+    private static java.text.CollationKey[] sortKeys(java.util.List<Channel> list) {
+        Channel[] channels = list.toArray(new Channel[0]);
+        java.text.CollationKey[] keys = new java.text.CollationKey[channels.length];
+        Collator from, own;
+        synchronized (I18n.class) {
+            boolean all = true;
+            for (int i = 0; i < channels.length; i++) all &= (keys[i] = SORT_KEYS.get(channels[i])) != null;
+            if (all) return keys;
+            from = collator;
+            own = (Collator) from.clone(); // a collator isn't to be used by two threads at once
+        }
+        boolean[] made = new boolean[channels.length];
+        for (int i = 0; i < channels.length; i++) {
+            if (keys[i] == null) {
+                keys[i] = sortKey(own, channels[i]);
+                made[i] = true;
+            }
+        }
+        synchronized (I18n.class) {
+            // Kept for next time, unless the menu language changed meanwhile: these are the old language's.
+            if (collator == from) for (int i = 0; i < channels.length; i++) if (made[i]) SORT_KEYS.put(channels[i], keys[i]);
+        }
+        return keys;
+    }
+
+    /** What names the order lists are sorted in: the menu language's. A list sorted under one name is in order under the same. */
+    static String sortLanguage() {
+        return locale.toString();
+    }
+
+    /**
+     * Makes the channels' sort keys ahead of the first list that needs them all (Search & browse), on the thread
+     * that asks: made on the screen's own thread at that moment, they held it up.
+     */
+    static void sortKeysAhead(java.util.List<Channel> list) {
+        sortKeys(list);
+    }
+
+    /** Whether every one of these channels has its sort key made: sorting them takes no time to speak of. */
+    static synchronized boolean sortKeysMade(java.util.List<Channel> list) {
+        for (Channel c : list) if (!SORT_KEYS.containsKey(c)) return false;
+        return true;
+    }
+
     /** Sorts channels by name in the menu language, using cached keys (fast for 10,000+ stations). */
-    static synchronized void sortByName(java.util.List<Channel> list) {
-        // A list already in order (the TV channels, a page of a list) is left as it is, without building anything.
+    static void sortByName(java.util.List<Channel> list) {
+        java.text.CollationKey[] keys = sortKeys(list);
+        // A list already in order (the TV channels, a page of a list) is left as it is.
         boolean sorted = true;
-        for (int i = 1; i < list.size() && sorted; i++) sorted = sortKey(list.get(i - 1)).compareTo(sortKey(list.get(i))) <= 0;
+        for (int i = 1; i < keys.length && sorted; i++) sorted = keys[i - 1].compareTo(keys[i]) <= 0;
         if (sorted) return;
-        java.util.List<Object[]> keyed = new java.util.ArrayList<>(list.size());
-        for (Channel c : list) keyed.add(new Object[]{sortKey(c), c});
+        java.util.List<Object[]> keyed = new java.util.ArrayList<>(keys.length);
+        for (int i = 0; i < keys.length; i++) keyed.add(new Object[]{keys[i], list.get(i)});
         java.util.Collections.sort(keyed, (x, y) -> ((java.text.CollationKey) x[0]).compareTo((java.text.CollationKey) y[0]));
-        for (int i = 0; i < list.size(); i++) list.set(i, (Channel) keyed.get(i)[1]);
+        for (int i = 0; i < keys.length; i++) list.set(i, (Channel) keyed.get(i)[1]);
     }
 
     /** The same order as {@link #sortByName}, one pair at a time (merging a new page into a sorted list). */
@@ -392,6 +476,23 @@ final class I18n {
         m("Groups", "Grupos", "Groupes", "Gruppen", "Grupos", "Gruppi");
         m("New group", "Nuevo grupo", "Nouveau groupe", "Neue Gruppe", "Novo grupo", "Nuovo gruppo");
         m("Group name", "Nombre del grupo", "Nom du groupe", "Name der Gruppe", "Nome do grupo", "Nome del gruppo");
+        // ---- a group's order (GitHub issue 3)
+        m("Sort: %s", "Orden: %s", "Tri : %s", "Sortierung: %s", "Ordem: %s", "Ordine: %s");
+        m("Your own order", "Tu propio orden", "Votre ordre", "Eigene Reihenfolge", "Sua própria ordem", "Il tuo ordine");
+        m("A to Z", "De la A a la Z", "De A à Z", "A bis Z", "De A a Z", "Dalla A alla Z");
+        m("Watched most often", "Vistos más veces", "Les plus souvent regardées", "Am häufigsten gesehen", "Vistos mais vezes", "Visti più spesso");
+        m("Played most often", "Escuchadas más veces", "Les plus souvent écoutées", "Am häufigsten gehört", "Ouvidas mais vezes", "Ascoltate più spesso");
+        m("Watched longest", "Vistos más tiempo", "Les plus longtemps regardées", "Am längsten gesehen", "Vistos por mais tempo", "Visti più a lungo");
+        m("Played longest", "Escuchadas más tiempo", "Les plus longtemps écoutées", "Am längsten gehört", "Ouvidas por mais tempo", "Ascoltate più a lungo");
+        m("Watched once", "Visto una vez", "Regardée une fois", "Einmal gesehen", "Visto uma vez", "Visto una volta");
+        m("Watched %d times", "Visto %d veces", "Regardée %d fois", "%d-mal gesehen", "Visto %d vezes", "Visto %d volte");
+        m("Played once", "Escuchada una vez", "Écoutée une fois", "Einmal gehört", "Ouvida uma vez", "Ascoltata una volta");
+        m("Played %d times", "Escuchada %d veces", "Écoutée %d fois", "%d-mal gehört", "Ouvida %d vezes", "Ascoltata %d volte");
+        m("Move up or down", "Mover arriba o abajo", "Déplacer vers le haut ou le bas", "Nach oben oder unten verschieben", "Mover para cima ou para baixo", "Sposta su o giù");
+        m("▲ ▼  ·  move it", "▲ ▼  ·  moverlo", "▲ ▼  ·  déplacer", "▲ ▼  ·  verschieben", "▲ ▼  ·  mover", "▲ ▼  ·  sposta");
+        m("OK  ·  leave it here", "OK  ·  dejarlo aquí", "OK  ·  laisser ici", "OK  ·  hier ablegen", "OK  ·  deixar aqui", "OK  ·  lascia qui");
+        m("BACK  ·  put it back", "ATRÁS  ·  devolverlo a su sitio", "RETOUR  ·  remettre à sa place", "ZURÜCK  ·  zurücklegen", "VOLTAR  ·  devolver ao lugar", "INDIETRO  ·  rimetti a posto");
+        m("Hold OK  ·  move it, or change its groups", "Mantén OK  ·  moverlo o cambiar sus grupos", "OK maintenu  ·  déplacer ou changer ses groupes", "OK halten  ·  verschieben oder Gruppen ändern", "Segure OK  ·  mover ou mudar os grupos", "Tieni premuto OK  ·  sposta o cambia i gruppi");
         m("Open in multi-view", "Abrir en multivista", "Ouvrir en multi-vue", "In Multi-View öffnen", "Abrir em multitela", "Apri in multi-view");
         m("Edit", "Editar", "Modifier", "Bearbeiten", "Editar", "Modifica");
         m("Rename", "Cambiar nombre", "Renommer", "Umbenennen", "Renomear", "Rinomina");
@@ -409,7 +510,6 @@ final class I18n {
         m("Delete all groups", "Eliminar todos los grupos", "Supprimer tous les groupes", "Alle Gruppen löschen", "Excluir todos os grupos", "Elimina tutti i gruppi");
         m("No groups", "No hay grupos", "Aucun groupe", "Keine Gruppen", "Nenhum grupo", "Nessun gruppo");
         m("All groups deleted", "Grupos eliminados", "Groupes supprimés", "Alle Gruppen gelöscht", "Grupos excluídos", "Gruppi eliminati");
-        m("The first %d of %d channels", "Los primeros %d de %d canales", "Les %d premières chaînes sur %d", "Die ersten %d von %d Sendern", "Os primeiros %d de %d canais", "I primi %d di %d canali");
         m("Time, busiest month, top channels and more", "Tiempo, mes más activo, canales más vistos y más", "Temps, mois le plus actif, chaînes les plus vues et plus", "Zeit, aktivster Monat, meistgesehene Sender und mehr", "Tempo, mês mais ativo, canais mais vistos e mais", "Tempo, mese più attivo, canali più visti e altro");
         m("didn't work last time", "no funcionó la última vez", "n'a pas marché la dernière fois", "ging beim letzten Mal nicht", "não funcionou da última vez", "l'ultima volta non ha funzionato");
         m("Switch stream", "Cambiar de emisión", "Changer de flux", "Stream wechseln", "Trocar transmissão", "Cambia flusso");
@@ -553,6 +653,7 @@ final class I18n {
         m("Sync & data", "Sincronización y datos", "Synchronisation et données", "Sync & Daten", "Sincronização e dados", "Sincronizzazione e dati");
         m("Hold OK  ·  remove", "Mantén OK  ·  quitar", "Maintenir OK  ·  retirer", "OK halten  ·  entfernen", "Segure OK  ·  remover", "Tieni premuto OK  ·  rimuovi");
         m("◀ ▶  ·  other filters", "◀ ▶  ·  otros filtros", "◀ ▶  ·  autres filtres", "◀ ▶  ·  andere Filter", "◀ ▶  ·  outros filtros", "◀ ▶  ·  altri filtri");
+        m("◀ ▶  ·  more for this group", "◀ ▶  ·  más para este grupo", "◀ ▶  ·  plus pour ce groupe", "◀ ▶  ·  mehr für diese Gruppe", "◀ ▶  ·  mais para este grupo", "◀ ▶  ·  altro per questo gruppo");
         m("OK  ·  choose", "OK  ·  elegir", "OK  ·  choisir", "OK  ·  auswählen", "OK  ·  escolher", "OK  ·  scegli");
 
         // ---- Globe
@@ -676,7 +777,8 @@ final class I18n {
         m("◀  ·  show the menu", "◀  ·  mostrar el menú", "◀  ·  afficher le menu", "◀  ·  Menü zeigen", "◀  ·  mostrar o menu", "◀  ·  mostra il menu");
         m("◀ or BACK  ·  show the menu", "◀ o ATRÁS  ·  mostrar el menú", "◀ ou RETOUR  ·  afficher le menu", "◀ oder ZURÜCK  ·  Menü zeigen", "◀ ou VOLTAR  ·  mostrar o menu", "◀ o INDIETRO  ·  mostra il menu");
         m("BACK  ·  show the menu", "ATRÁS  ·  mostrar el menú", "RETOUR  ·  afficher le menu", "ZURÜCK  ·  Menü zeigen", "VOLTAR  ·  mostrar o menu", "INDIETRO  ·  mostra il menu");
-        m("▲ at the top  ·  choose a group", "▲ arriba del todo  ·  elegir un grupo", "▲ tout en haut  ·  choisir un groupe", "▲ ganz oben  ·  Gruppe wählen", "▲ no topo  ·  escolher um grupo", "▲ in cima  ·  scegli un gruppo");
+        m("▲ at the top  ·  choose, sort or edit the group", "▲ arriba del todo  ·  elegir, ordenar o editar el grupo", "▲ tout en haut  ·  choisir, trier ou modifier le groupe", "▲ ganz oben  ·  Gruppe wählen, sortieren oder bearbeiten", "▲ no topo  ·  escolher, ordenar ou editar o grupo", "▲ in cima  ·  scegli, ordina o modifica il gruppo");
+        m("▲ at the top  ·  choose or edit the group", "▲ arriba del todo  ·  elegir o editar el grupo", "▲ tout en haut  ·  choisir ou modifier le groupe", "▲ ganz oben  ·  Gruppe wählen oder bearbeiten", "▲ no topo  ·  escolher ou editar o grupo", "▲ in cima  ·  scegli o modifica il gruppo");
         m("▲ at the top  ·  go to the filters", "▲ arriba del todo  ·  ir a los filtros", "▲ tout en haut  ·  aller aux filtres", "▲ ganz oben  ·  zu den Filtern", "▲ no topo  ·  ir para os filtros", "▲ in cima  ·  vai ai filtri");
         m("Hold ▲ ▼  ·  jump by letter", "Mantén ▲ ▼  ·  saltar por letra", "▲ ▼ maintenu  ·  sauter par lettre", "▲ ▼ halten  ·  nach Buchstaben springen", "Segure ▲ ▼  ·  pular por letra", "Tieni premuto ▲ ▼  ·  salta per lettera");
         m("Hold OK  ·  remove from this list", "Mantén OK  ·  quitar de esta lista", "OK maintenu  ·  retirer de cette liste", "OK halten  ·  aus dieser Liste entfernen", "Segure OK  ·  remover desta lista", "Tieni premuto OK  ·  togli da questo elenco");
@@ -686,6 +788,7 @@ final class I18n {
         m("OK  ·  search", "OK  ·  buscar", "OK  ·  rechercher", "OK  ·  suchen", "OK  ·  pesquisar", "OK  ·  cerca");
         m("Type a name, then ✓ on the keyboard", "Escribe un nombre y pulsa ✓ en el teclado", "Tapez un nom, puis ✓ sur le clavier", "Namen eingeben, dann ✓ auf der Tastatur", "Digite um nome e depois ✓ no teclado", "Scrivi un nome, poi ✓ sulla tastiera");
         m("▼  ·  results", "▼  ·  resultados", "▼  ·  résultats", "▼  ·  Ergebnisse", "▼  ·  resultados", "▼  ·  risultati");
+        m("▼  ·  back to the list", "▼  ·  volver a la lista", "▼  ·  retour à la liste", "▼  ·  zurück zur Liste", "▼  ·  voltar à lista", "▼  ·  torna all'elenco");
 
         m("Show captions", "Mostrar subtítulos", "Afficher les sous-titres", "Untertitel anzeigen", "Mostrar legendas", "Mostra sottotitoli");
         m("Size", "Tamaño", "Taille", "Größe", "Tamanho", "Dimensione");

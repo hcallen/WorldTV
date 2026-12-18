@@ -25,9 +25,12 @@ import java.util.List;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -43,6 +46,13 @@ final class BackupServer {
     private static final int MAX_HEADERS = 64;
     /** The largest setup taken or sent: by the website, and between TVs in both directions. */
     static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
+    /** Bodies larger than this are taken one at a time: each takes several times its size in memory while it is used. */
+    private static final int LARGE_BODY_BYTES = 64 * 1024;
+    /** The longest wait for each read while no time limit is set. */
+    private static final int READ_MS = 10_000;
+    private static final int WORKERS = 4;
+    /** Connections waiting for a free worker; more are closed at once. */
+    private static final int WAITING = 16;
     private static final long ACCEPT_RETRY_MS = 250;
     /** The companion website's address; its requests are below it. */
     static final String PAGE = "/worldtv";
@@ -53,11 +63,16 @@ final class BackupServer {
     private volatile ExecutorService workers;
     private volatile boolean running;
     private int port = DEFAULT_PORT;
+    /** How long the request line and headers, and then a body, may take to arrive in all. Tests make them shorter. */
+    int headMs = 5_000, bodyMs = 30_000;
+    /** How long a setup that was allowed on screen waits for another large upload to be done with, before it is taken. */
+    int restoreTurnMs = 15_000;
 
     private final BackupRestore restore;
     private final SyncHost host;
     private final AtomicBoolean asking = new AtomicBoolean();
     private final AtomicBoolean finding = new AtomicBoolean();
+    private final Semaphore largeBody = new Semaphore(1);
     private final AtomicReference<TvSync.Call> copying = new AtomicReference<>();
     private volatile List<TvSync.Peer> peers = Collections.emptyList();
 
@@ -100,6 +115,10 @@ final class BackupServer {
 
         String settings() throws IOException;
         String stats() throws IOException;
+
+        /** Saves stats with what played until now: before a backup reads what is stored. */
+        void saveStats() throws IOException;
+
         String library() throws IOException;
 
         boolean set(String id, String value) throws IOException;
@@ -210,10 +229,12 @@ final class BackupServer {
             ss = new ServerSocket(0);
         }
         final ServerSocket bound = ss;
-        final ExecutorService pool = Executors.newFixedThreadPool(4);
+        port = bound.getLocalPort();
+        final String name = workerName(port);
+        final ExecutorService pool = new ThreadPoolExecutor(WORKERS, WORKERS, 0, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(WAITING), r -> Util.thread(r, name, Thread.NORM_PRIORITY, false));
         server = bound;
         workers = pool;
-        port = bound.getLocalPort();
         running = true;
         Thread t = new Thread(() -> {
             // Its own socket decides: a later start() sets `running` again for another one.
@@ -241,6 +262,11 @@ final class BackupServer {
         t.setDaemon(true);
         t.start();
         return port;
+    }
+
+    /** The name of the threads that answer requests on this port. */
+    static String workerName(int port) {
+        return "wtv-web-" + port;
     }
 
     /** The companion website's address on the home network, or null while it can't be reached. */
@@ -305,24 +331,28 @@ final class BackupServer {
 
     private void handle(Socket sock) {
         try (Socket s = sock) {
+            s.setSoTimeout(READ_MS);
+            Input in = new Input(s, largeBody);
             try {
-                serve(s);
-            } catch (RuntimeException | StackOverflowError e) {
-                // A request this TV can't make sense of (JSON nested thousands deep, for one) is refused: it
-                // must never close WorldTV.
+                serve(s, in);
+            } catch (RuntimeException | StackOverflowError | OutOfMemoryError e) {
+                // A request this TV can't make sense of (JSON nested thousands deep, for one), or can't make room
+                // for, is refused: it must never close WorldTV.
                 Diagnostics.log("A request from the home network was refused: " + e.getClass().getSimpleName());
-                writeResponse(s.getOutputStream(), "400 Bad Request", "text/plain", "",
-                        "Bad request".getBytes(StandardCharsets.UTF_8));
+                boolean full = e instanceof OutOfMemoryError;
+                writeResponse(s.getOutputStream(), full ? "503 Service Unavailable" : "400 Bad Request", "text/plain", "",
+                        (full ? "Busy" : "Bad request").getBytes(StandardCharsets.UTF_8));
+            } finally {
+                in.endLargeTurn();
             }
         } catch (IOException ignored) {
         }
     }
 
-    private void serve(Socket s) throws IOException {
+    private void serve(Socket s, Input in) throws IOException {
         {
-            s.setSoTimeout(10000);
-            InputStream in = new BufferedInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream();
+            in.limit(headMs); // a device that sends its request a byte at a time can't hold a worker for long
             String requestLine = readLine(in);
             if (requestLine == null || requestLine.isEmpty()) return;
             String[] parts = requestLine.split(" ");
@@ -371,11 +401,15 @@ final class BackupServer {
                     }
                 }
             }
+            in.limit(0);
             // This TV's own address on the network the request came in on: no need to list the network's interfaces.
             String self = s.getLocalAddress().getHostAddress();
             if (TvSync.HELLO.equals(path) || TvSync.OFFER.equals(path) || TvSync.REQUEST.equals(path)) {
-                // Browsers send Origin with every POST, and can't add the header to a request of their own.
-                if (host == null || !fromTv || origin != null || !TvSync.isHomeNetwork(s.getInetAddress(), self)) {
+                // Browsers send Origin with every POST, and can't add the header to a request of their own. Another
+                // TV calls this one by its number, as the website does: a page whose name was pointed at this TV
+                // can add the header, but not that.
+                if (host == null || !fromTv || origin != null || !TvSync.isHomeNetwork(s.getInetAddress(), self)
+                        || !isTvAddress(hostHeader)) {
                     writeJson(out, "403 Forbidden", "{\"ok\":false}");
                 } else {
                     handleSync(s, in, out, method, path, contentType, contentLength);
@@ -438,6 +472,12 @@ final class BackupServer {
                 if (post && (body = readJson(in, out, contentType, contentLength)) == null) return;
                 handleSite(web, out, route, body);
             } else if (backup) {
+                try {
+                    if (web != null) web.saveStats(); // so the backup has what played until now
+                } catch (IOException e) { // the screen didn't answer in time
+                    writeJson(out, "500 Internal Server Error", "{\"ok\":false}");
+                    return;
+                }
                 writeBackup(out, exportBackup(prefs).getBytes(StandardCharsets.UTF_8));
             } else if (report) {
                 writeResponse(out, "200 OK", "text/plain; charset=utf-8",
@@ -550,13 +590,7 @@ final class BackupServer {
         if (!running || !host.prepareCopy()) return "busy";
         TvSync.Result result = call.send(target, host.name(), send ? new JSONObject(exportBackup(prefs)) : null);
         if (!copying.compareAndSet(call, null) || !running) return "cancelled";
-        if (!send && result == TvSync.Result.DONE) {
-            try {
-                restore.apply(call.backup);
-            } catch (JSONException | IOException invalid) {
-                result = TvSync.Result.FAILED;
-            }
-        }
+        if (!send && result == TvSync.Result.DONE && !restore.applied(call.backup)) result = TvSync.Result.FAILED;
         return result.name().toLowerCase(Locale.ROOT);
     }
 
@@ -583,9 +617,21 @@ final class BackupServer {
         return true;
     }
 
-    private static String readJson(InputStream in, OutputStream out, String contentType, int contentLength) throws IOException {
-        if (!jsonComing(out, contentType, contentLength, MAX_BODY_BYTES)) return null;
-        byte[] buf = readExact(in, contentLength);
+    private String readJson(Input in, OutputStream out, String contentType, int contentLength) throws IOException {
+        return readJson(in, out, contentType, contentLength, MAX_BODY_BYTES);
+    }
+
+    /** @param max the largest body taken */
+    private String readJson(Input in, OutputStream out, String contentType, int contentLength, int max) throws IOException {
+        if (!jsonComing(out, contentType, contentLength, max)) return null;
+        if (contentLength > LARGE_BODY_BYTES && !in.takeLargeTurn()) {
+            writeJson(out, "503 Service Unavailable", "{\"ok\":false,\"error\":\"Busy\"}");
+            return null;
+        }
+        in.limit(bodyMs);
+        // Kept as it arrives: a large size announced by a request that sends little takes no room.
+        byte[] buf = Util.readStart(in, contentLength);
+        in.limit(0);
         if (buf.length != contentLength) {
             writeJson(out, "400 Bad Request", "{\"ok\":false,\"error\":\"Incomplete upload\"}");
             return null;
@@ -665,7 +711,7 @@ final class BackupServer {
     }
 
     /** Another TV: says who this TV is, or asks on screen and then takes or hands over the setup. */
-    private void handleSync(Socket s, InputStream in, OutputStream out, String method, String path,
+    private void handleSync(Socket s, Input in, OutputStream out, String method, String path,
                             String contentType, int contentLength) throws IOException {
         if ("GET".equals(method) && TvSync.HELLO.equals(path)) {
             try {
@@ -687,14 +733,19 @@ final class BackupServer {
             writeJson(out, "404 Not Found", "{\"ok\":false}");
             return;
         }
-        if (!jsonComing(out, contentType, contentLength, offer ? MAX_BODY_BYTES : MAX_LINE_BYTES)) return;
+        // Read before taking the turn to ask: another TV that sends slowly mustn't keep the others waiting.
+        Asked asked = readAsked(s, in, out, contentType, contentLength, offer);
+        // Read and taken apart, which is what takes several times its size. The question may now stay on screen for
+        // a while, and the website's uploads mustn't wait for it.
+        in.endLargeTurn();
+        if (asked == null) return;
         if (!asking.compareAndSet(false, true)) { // one question at a time
             writeJson(out, "409 Conflict", "{\"ok\":false}");
             return;
         }
         SyncReply reply;
         try {
-            reply = askOnScreen(s, in, offer, contentLength);
+            reply = askOnScreen(s, in, asked);
         } finally {
             // Over before the reply goes out: the other TV may ask again the moment it has it.
             asking.set(false);
@@ -723,23 +774,43 @@ final class BackupServer {
         }
     }
 
-    /** Asks on screen and acts on the answer; null when the other TV hung up meanwhile. */
-    private SyncReply askOnScreen(Socket s, InputStream in, boolean offer, int contentLength) throws IOException {
-        String backup = null;
-        TvSync.Question q;
+    /** What another TV asks, taken from what it sent: the question for the screen, and the setup it offers (or null). */
+    private static final class Asked {
+        final TvSync.Question question;
+        final String backup;
+
+        Asked(TvSync.Question question, String backup) {
+            this.question = question;
+            this.backup = backup;
+        }
+    }
+
+    /**
+     * Reads what another TV sent and takes it apart; null once it was refused (and told so). All that is kept of a
+     * large offer afterwards is the setup itself: what it arrived in and what it was read into end here.
+     */
+    private Asked readAsked(Socket s, Input in, OutputStream out, String contentType, int contentLength, boolean offer) throws IOException {
+        String body = readJson(in, out, contentType, contentLength, offer ? MAX_BODY_BYTES : MAX_LINE_BYTES);
+        if (body == null) return null;
         try {
-            byte[] body = readExact(in, contentLength);
-            if (body.length != contentLength) throw new JSONException("Incomplete");
-            JSONObject o = new JSONObject(new String(body, StandardCharsets.UTF_8));
+            JSONObject o = new JSONObject(body);
+            String backup = null;
             if (offer) {
                 JSONObject b = o.getJSONObject("backup");
                 if (!"WorldTV".equals(b.optString("app"))) throw new JSONException("Not a WorldTV backup");
                 backup = b.toString();
             }
-            q = new TvSync.Question(offer, TvSync.cleanName(o.optString("from"), s.getInetAddress().getHostAddress()));
+            return new Asked(new TvSync.Question(offer, TvSync.cleanName(o.optString("from"), s.getInetAddress().getHostAddress())), backup);
         } catch (JSONException e) {
-            return new SyncReply("400 Bad Request", "{\"ok\":false}", false);
+            writeJson(out, "400 Bad Request", "{\"ok\":false}");
+            return null;
         }
+    }
+
+    /** Asks on screen and acts on the answer; null when the other TV hung up meanwhile. */
+    private SyncReply askOnScreen(Socket s, Input in, Asked asked) throws IOException {
+        boolean offer = asked.question.offer;
+        TvSync.Question q = asked.question;
         host.ask(q);
         boolean gone = false;
         long until = System.nanoTime() + TvSync.ANSWER_SECONDS * 1_000_000_000L;
@@ -760,15 +831,19 @@ final class BackupServer {
         }
         if (!answer) return SyncReply.ok(result("declined"));
         if (!offer) return SyncReply.ok("{\"result\":\"done\",\"backup\":" + exportBackup(prefs) + "}");
+        // Taking the setup means taking it apart once more: one large piece of work at a time, as when it arrived.
+        // The website's upload that is being read meanwhile is soon done; if not, the other TV hears this one is busy.
+        if (!in.takeLargeTurn(restoreTurnMs)) return new SyncReply("503 Service Unavailable", "{\"ok\":false}", false);
         try {
-            restore.apply(backup);
+            restore.apply(asked.backup);
         } catch (IOException | JSONException e) {
             return new SyncReply("500 Internal Server Error", "{\"ok\":false}", false);
         }
         return new SyncReply("200 OK", result("done"), true);
     }
 
-    private static String readLine(InputStream in) throws IOException {
+    /** A line of a request's head, without its line end; null at the end of the stream. (The tests' server uses it too.) */
+    static String readLine(InputStream in) throws IOException {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         int b;
         while ((b = in.read()) != -1) {
@@ -779,18 +854,74 @@ final class BackupServer {
         return b == -1 && buf.size() == 0 ? null : buf.toString("UTF-8");
     }
 
-    private static byte[] readExact(InputStream in, int len) throws IOException {
-        byte[] buf = new byte[len];
-        int pos = 0;
-        while (pos < len) {
-            int n = in.read(buf, pos, len - pos);
-            if (n < 0) break;
-            pos += n;
+    /**
+     * A request's input, which can be given a time by which what is read must have arrived: the socket's own
+     * timeout only limits each read, which a device sending a byte at a time never reaches.
+     */
+    private static final class Input extends BufferedInputStream {
+        private final Socket socket;
+        private final Semaphore large;
+        private boolean largeTurn;
+        /** System.nanoTime() by which reading must be done; 0: no limit. */
+        private long until;
+        /** The socket's timeout as last set here. */
+        private int timeout = READ_MS;
+
+        Input(Socket socket, Semaphore large) throws IOException {
+            super(socket.getInputStream());
+            this.socket = socket;
+            this.large = large;
         }
-        if (pos == len) return buf;
-        byte[] slim = new byte[pos];
-        System.arraycopy(buf, 0, slim, 0, pos);
-        return slim;
+
+        /** What is read from now must arrive within ms; 0: each read waits up to READ_MS, as before. */
+        void limit(long ms) {
+            until = ms > 0 ? System.nanoTime() + ms * 1_000_000L : 0;
+        }
+
+        /** Takes this server's turn for a large body, kept until the request ends or it is let go; false while another has it. */
+        boolean takeLargeTurn() {
+            return takeLargeTurn(0);
+        }
+
+        /** The same, waiting up to ms for whoever has it. */
+        boolean takeLargeTurn(long ms) {
+            try {
+                if (!largeTurn) largeTurn = large.tryAcquire(ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return largeTurn;
+        }
+
+        /** Lets go of the turn, if this request has it: once is enough. */
+        void endLargeTurn() {
+            if (!largeTurn) return;
+            largeTurn = false;
+            large.release();
+        }
+
+        private void inTime() throws IOException {
+            if (until == 0) return;
+            long left = (until - System.nanoTime()) / 1_000_000L;
+            if (left <= 0) throw new SocketTimeoutException("Request too slow");
+            int wait = (int) Math.min(left, READ_MS);
+            if (wait != timeout) { // only when it changes: it is the same for most of the time
+                socket.setSoTimeout(wait);
+                timeout = wait;
+            }
+        }
+
+        @Override
+        public synchronized int read() throws IOException {
+            inTime();
+            return super.read();
+        }
+
+        @Override
+        public synchronized int read(byte[] b, int off, int len) throws IOException {
+            inTime();
+            return super.read(b, off, len);
+        }
     }
 
     private static void writeResponse(OutputStream out, String status, String contentType, String extraHeaders, byte[] body)
@@ -807,8 +938,21 @@ final class BackupServer {
         out.flush();
     }
 
+    /** Whether a setup this many bytes long as UTF-8 is more than a TV takes, downloads or sends on. */
+    static boolean tooLarge(long utf8Bytes) {
+        return utf8Bytes > MAX_BODY_BYTES;
+    }
+
+    /**
+     * The same for a setup as text. Its length first: each character is at least a byte, and no copy is made of one
+     * that is too long as it stands.
+     */
+    static boolean tooLarge(String setup) {
+        return tooLarge(setup.length()) || tooLarge(setup.getBytes(StandardCharsets.UTF_8).length);
+    }
+
     static void writeBackup(OutputStream out, byte[] body) throws IOException {
-        if (body.length > MAX_BODY_BYTES) {
+        if (tooLarge(body.length)) {
             writeJson(out, "413 Payload Too Large", ok(false));
             return;
         }

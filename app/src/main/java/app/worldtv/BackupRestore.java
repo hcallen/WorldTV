@@ -69,6 +69,19 @@ final class BackupRestore {
         }
     }
 
+    /**
+     * Restores a setup that came from another TV. @return false when it can't be (not a backup, not saved, or too
+     * much to make room for), never closing WorldTV
+     */
+    boolean applied(String raw) {
+        try {
+            apply(raw);
+            return true;
+        } catch (Exception | OutOfMemoryError e) {
+            return false;
+        }
+    }
+
     private SharedPreferences.Editor edit(Map<String, String> values) {
         SharedPreferences.Editor editor = prefs.edit();
         for (Map.Entry<String, String> entry : values.entrySet()) {

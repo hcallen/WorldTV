@@ -10,10 +10,14 @@ import java.nio.charset.StandardCharsets;
 final class Http {
     static final String UA = "WorldTV/1.0 (Android TV)";
     private static final long DEFAULT_MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024;
+    /** The most of a text reply (a list from the radio directory, a release's details) that is read. */
+    private static final int MAX_TEXT_BYTES = 20 * 1024 * 1024;
+    /** How long a download waits to connect, and for each part of the reply, unless it says otherwise. */
+    private static final int CONNECT_MS = 15000, READ_MS = 30000;
 
     private Http() {}
 
-    /** Opens a GET connection, following redirects (including http to https). */
+    /** Opens a GET connection, following redirects (http to https too; https to http never). */
     static HttpURLConnection open(String url) throws IOException {
         return open(url, true, null);
     }
@@ -95,11 +99,13 @@ final class Http {
 
     /**
      * When the server was last asked for a file's content: when it was downloaded, or last found unchanged since;
-     * 0 when there is no such file. The file itself keeps the time of its content.
+     * 0 when there is no such file. The file itself keeps the time of its content. A time in the future (the clock
+     * was ahead then) says nothing of when it was asked.
      */
     static long checkedAt(File f) {
         if (!f.exists()) return 0;
-        return Math.max(f.lastModified(), metaFile(f).lastModified()); // 0 for a file that isn't there
+        long now = System.currentTimeMillis(), file = f.lastModified(), meta = metaFile(f).lastModified();
+        return Math.max(file <= now ? file : 0, meta <= now ? meta : 0); // 0 for a file that isn't there
     }
 
     /** Whether the server says there is no such file, without downloading it. */
@@ -138,8 +144,31 @@ final class Http {
         return code >= 400 && code < 500 && code != 408 && code != 429;
     }
 
+    /** Whether the server didn't answer at all: no such name, no connection, or no reply in time. */
+    static boolean isUnreachable(IOException e) {
+        return e instanceof java.net.UnknownHostException || e instanceof java.net.SocketTimeoutException
+                || e instanceof java.net.ConnectException || e instanceof java.net.NoRouteToHostException;
+    }
+
+    /** Whether it is a link to the web: http:// or https://, in any case. */
+    static boolean isWebLink(String s) {
+        return begins(s, "http://") || begins(s, "https://");
+    }
+
+    private static boolean begins(String s, String prefix) {
+        return s.regionMatches(true, 0, prefix, 0, prefix.length());
+    }
+
     /** @param validators an earlier download's ETag and Last-Modified, to be told when nothing changed; or null */
     private static HttpURLConnection open(String url, boolean allowHttp, String[] validators) throws IOException {
+        return open(url, allowHttp, validators, CONNECT_MS, READ_MS);
+    }
+
+    private static HttpURLConnection open(String url, boolean allowHttp, String[] validators, int connectMs, int readMs)
+            throws IOException {
+        // Whatever is fetched (a list, a playlist, a logo): asked for over https, it is never taken over http, not
+        // where the server sends it on either. Only what was asked for over http may come that way.
+        if (begins(url, "https:")) allowHttp = false;
         String u = url;
         for (int i = 0; i < 6; i++) {
             URL parsed = new URL(u);
@@ -156,8 +185,8 @@ final class Http {
                 throw new IOException("Not an HTTP connection");
             }
             HttpURLConnection c = (HttpURLConnection) conn;
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(30000);
+            c.setConnectTimeout(connectMs);
+            c.setReadTimeout(readMs);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", UA);
             if (validators != null) {
@@ -187,15 +216,20 @@ final class Http {
     }
 
     static byte[] getBytes(String url, int maxBytes) throws IOException {
-        return getBytes(url, maxBytes, true);
+        return getBytes(url, maxBytes, true, CONNECT_MS, READ_MS);
+    }
+
+    /** @param timeoutMs how long to wait to connect, and for each part of the reply */
+    static byte[] getBytes(String url, int maxBytes, int timeoutMs) throws IOException {
+        return getBytes(url, maxBytes, true, timeoutMs, timeoutMs);
     }
 
     static byte[] getBytesHttps(String url, int maxBytes) throws IOException {
-        return getBytes(url, maxBytes, false);
+        return getBytes(url, maxBytes, false, CONNECT_MS, READ_MS);
     }
 
-    private static byte[] getBytes(String url, int maxBytes, boolean allowHttp) throws IOException {
-        HttpURLConnection c = open(url, allowHttp, null);
+    private static byte[] getBytes(String url, int maxBytes, boolean allowHttp, int connectMs, int readMs) throws IOException {
+        HttpURLConnection c = open(url, allowHttp, null, connectMs, readMs);
         try (InputStream in = c.getInputStream()) {
             return Util.readAll(in, maxBytes);
         } finally {
@@ -204,11 +238,11 @@ final class Http {
     }
 
     static String getString(String url) throws IOException {
-        return new String(getBytes(url, 20 * 1024 * 1024, true), StandardCharsets.UTF_8);
+        return new String(getBytes(url, MAX_TEXT_BYTES), StandardCharsets.UTF_8);
     }
 
     static String getStringHttps(String url) throws IOException {
-        return new String(getBytes(url, 20 * 1024 * 1024, false), StandardCharsets.UTF_8);
+        return new String(getBytesHttps(url, MAX_TEXT_BYTES), StandardCharsets.UTF_8);
     }
 
     /**

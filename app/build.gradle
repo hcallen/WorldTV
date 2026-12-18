@@ -20,6 +20,12 @@ android {
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
 
+    // Helpers that the unit tests and the device tests both use (a small web server on the device itself).
+    sourceSets {
+        test.java.srcDirs += 'src/sharedTest/java'
+        androidTest.java.srcDirs += 'src/sharedTest/java'
+    }
+
     // Release signing key. It is never stored in this repository:
     //  - GitHub Actions passes it in through WORLDTV_* environment variables (from repository secrets)
     //  - locally it is read from ~/.config/worldtv-signing/keystore.properties

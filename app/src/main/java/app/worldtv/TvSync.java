@@ -110,7 +110,8 @@ final class TvSync {
                     out.write(payload);
                 }
                 int code = c.getResponseCode();
-                if (code == 409) return Result.BUSY;
+                // A question already on screen there, or another large setup being taken right now.
+                if (code == 409 || code == 503) return Result.BUSY;
                 if (code != 200) return Result.FAILED;
                 JSONObject reply = new JSONObject(read(c.getInputStream(), MAX_REPLY_BYTES));
                 switch (reply.optString("result")) {
@@ -119,12 +120,18 @@ final class TvSync {
                     case "timeout":
                         return Result.NO_ANSWER;
                     case "done":
-                        if (backupToSend == null) backup = reply.getJSONObject("backup").toString();
+                        if (backupToSend == null) {
+                            String setup = reply.getJSONObject("backup").toString();
+                            // One that could no longer be downloaded or sent on from this TV isn't taken.
+                            if (BackupServer.tooLarge(setup)) return Result.FAILED;
+                            backup = setup;
+                        }
                         return Result.DONE;
                     default:
                         return Result.FAILED;
                 }
-            } catch (Exception | StackOverflowError e) { // a reply nested thousands deep overflows the parser
+            } catch (Exception | StackOverflowError | OutOfMemoryError e) {
+                // A reply nested thousands deep overflows the parser; one too large to make room for fails too.
                 return Result.FAILED;
             } finally {
                 if (c != null) c.disconnect();

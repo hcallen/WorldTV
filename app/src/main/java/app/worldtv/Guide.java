@@ -14,17 +14,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.io.PushbackInputStream;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -41,13 +40,15 @@ import java.util.zip.GZIPInputStream;
 final class Guide {
     static final String INDEX_URL = "https://iptv-org.github.io/api/guides.json";
     private static final String MJH = "https://raw.githubusercontent.com/matthuisman/i.mjh.nz/master/";
-    /** A guide file is downloaded again after this long. */
+    /** A guide file is downloaded again after this long at most (see {@link #keepMs}). */
     static final long KEEP_MS = 6L * 60 * 60 * 1000;
     /** How far ahead programs are kept, unless Settings says otherwise. */
     static final int DEFAULT_AHEAD_HOURS = 24;
     /** A guide file that couldn't be loaded is tried again after this long. */
     private static final long RETRY_MS = 30L * 60 * 1000;
     private static final long MAX_DOWNLOAD = 40L * 1024 * 1024;
+    /** How large a compressed guide may grow once unzipped: guides shrink to a tenth or a twentieth. */
+    private static final long MAX_UNZIPPED = 30 * MAX_DOWNLOAD;
     private static final int CACHE_FORMAT = 6;
     private static final int MAX_DESCRIPTION = 512;
     /** Where some guides stop every description (tvguide.com's, through epg.kanya.io), often in the middle of a word. */
@@ -140,12 +141,7 @@ final class Guide {
     private final Set<String> arrivedFiles = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
     private volatile int scheduleReset;
     /** One file at a time, behind everything else: the guide never slows down playback or the lists. */
-    private final ExecutorService work = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "guide");
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService work = Executors.newSingleThreadExecutor(r -> Util.thread(r, "guide", Thread.MIN_PRIORITY, true));
 
     Guide(File dir) {
         this.dir = dir;
@@ -189,6 +185,14 @@ final class Guide {
 
     long aheadMs() {
         return aheadMs;
+    }
+
+    /**
+     * How long a guide file's programs are used before it is downloaded again: never more than half the time
+     * they reach ahead, so the listings don't run out while they are still in use.
+     */
+    static long keepMs(long ahead) {
+        return Math.min(KEEP_MS, ahead / 2);
     }
 
     void shutdown() {
@@ -325,10 +329,7 @@ final class Guide {
      */
     Program[] programs(Ref r, Runnable loaded) {
         Map<String, Program[]> s = schedules.get(r.file);
-        Long at = loadedAt.get(r.file);
-        long now = System.currentTimeMillis();
-        boolean stale = at == null || now - at > KEEP_MS;
-        if (stale) request(r.file, loaded);
+        if (stale(r.file, System.currentTimeMillis())) request(r.file, loaded);
         if (s != null) {
             Program[] p = s.get(r.id);
             return p != null ? p : EMPTY;
@@ -339,7 +340,7 @@ final class Guide {
     /** Known not to load lately: its channels show no guide. */
     boolean failed(String file) {
         Long at = failedAt.get(file);
-        return at != null && System.currentTimeMillis() - at < RETRY_MS;
+        return at != null && Util.fresh(at, System.currentTimeMillis(), RETRY_MS);
     }
 
     /** Keep usable listings even when a refresh failed. */
@@ -353,8 +354,13 @@ final class Guide {
     }
 
     boolean fileNeedsCheck(String file, long now) {
+        return stale(file, now) && !failed(file);
+    }
+
+    /** Not loaded, or not within the time its programs are used for (see {@link #keepMs}). */
+    private boolean stale(String file, long now) {
         Long at = loadedAt.get(file);
-        return (at == null || now - at > KEEP_MS) && !failed(file);
+        return at == null || !Util.fresh(at, now, keepMs(aheadMs));
     }
 
     boolean needsCheck(Ref ref, long now) {
@@ -383,10 +389,11 @@ final class Guide {
 
     private void load(String file) throws IOException {
         long now = System.currentTimeMillis(), ahead = aheadMs;
-        File cache = new File(dir, "g" + Integer.toHexString(file.hashCode()) + ".bin");
-        if (cache.exists() && now - cache.lastModified() < KEEP_MS) {
+        File cache = cacheFile(file);
+        long kept = cache.lastModified(); // 0 when there is none
+        if (Util.fresh(kept, now, keepMs(ahead))) { // and not dated in the future, by a clock that was ahead then
             try {
-                put(file, readSchedule(cache, file, ahead), cache.lastModified(), ahead);
+                put(file, readSchedule(cache, file, ahead), kept, ahead);
                 return;
             } catch (IOException damaged) {
                 // downloaded again below
@@ -395,7 +402,7 @@ final class Guide {
         Index i = index;
         String[] known = i != null ? i.idsByFile.get(file) : null;
         Set<String> ids = known != null ? new HashSet<>(java.util.Arrays.asList(known)) : new HashSet<>();
-        Map<String, Program[]> s = download(file, ids, now - 6L * 60 * 60 * 1000, now + ahead);
+        Map<String, Program[]> s = download(file, ids, now, ahead);
         try {
             writeSchedule(s, cache, file, ahead);
         } catch (IOException e) {
@@ -404,13 +411,35 @@ final class Guide {
         put(file, s, now, ahead);
     }
 
-    private static Map<String, Program[]> download(String file, Set<String> ids, long from, long to) throws IOException {
+    /** Where a guide file's programs are kept on disk. */
+    File cacheFile(String file) {
+        return new File(dir, "g" + Integer.toHexString(file.hashCode()) + ".bin");
+    }
+
+    private static Map<String, Program[]> download(String file, Set<String> ids, long now, long ahead) throws IOException {
         HttpURLConnection c = Http.openHttps(file);
         try (InputStream raw = new Limited(new BufferedInputStream(c.getInputStream(), 65536), MAX_DOWNLOAD)) {
-            return parseXmltv(file.endsWith(".gz") ? new GZIPInputStream(raw, 65536) : raw, ids, from, to);
+            return readGuide(raw, ids, now, ahead, MAX_UNZIPPED);
         } finally {
             c.disconnect();
         }
+    }
+
+    /**
+     * Reads a guide file as it arrives, compressed or not (told by its first two bytes, whatever its name says),
+     * keeping the programs of these channels from half an hour ago, as far back as the Guide ever shows, to
+     * {@code ahead} from now.
+     *
+     * @param maxUnzipped how large a compressed file may grow once unzipped
+     */
+    static Map<String, Program[]> readGuide(InputStream raw, Set<String> ids, long now, long ahead, long maxUnzipped)
+            throws IOException {
+        PushbackInputStream in = new PushbackInputStream(raw, 2);
+        int first = in.read(), second = first < 0 ? -1 : in.read();
+        if (second >= 0) in.unread(second);
+        if (first >= 0) in.unread(first);
+        InputStream xml = first == 0x1f && second == 0x8b ? new Limited(new GZIPInputStream(in, 65536), maxUnzipped) : in;
+        return parseXmltv(xml, ids, now - HALF_HOUR, now + ahead);
     }
 
     synchronized void put(String file, Map<String, Program[]> s, long at, long ahead) {
@@ -673,17 +702,30 @@ final class Guide {
 
     /**
      * Reads an XMLTV file as it arrives, keeping only the programs of these channels that overlap the given
-     * time. Programs come out by start time, without overlaps.
+     * time. Programs come out by start time, without overlaps. A file that turns out to be broken part way (a
+     * name XML doesn't know, such as &amp;nbsp;, or cut short) keeps what was read before that.
      */
     static Map<String, Program[]> parseXmltv(InputStream in, Set<String> ids, long from, long to) throws IOException {
         Map<String, List<Program>> found = new HashMap<>();
         // Plex puts its own prefix before a channel's id, and changes it from time to time ("prefix-id"): an id
-        // the file doesn't have is found by what follows the dash.
+        // the file doesn't have is found by what follows the dash, when only one of the ids ends that way.
         Map<String, String> byEnd = new HashMap<>();
+        Set<String> endsTwice = new HashSet<>();
         for (String id : ids) {
             int dash = id.lastIndexOf('-');
-            if (dash > 0 && dash < id.length() - 1) byEnd.put(id.substring(dash + 1), id);
+            if (dash > 0 && dash < id.length() - 1 && byEnd.put(id.substring(dash + 1), id) != null) {
+                endsTwice.add(id.substring(dash + 1));
+            }
         }
+        byEnd.keySet().removeAll(endsTwice);
+        // Id → the file's channel whose programs are kept for it: the id itself, or the first one found by its end.
+        // Another channel that only ends the same way is a different one.
+        Map<String, String> foundAs = new HashMap<>();
+        // Channel → when its first program after the time kept starts: when the one before it ends, if the file
+        // doesn't say.
+        Map<String, Long> after = new HashMap<>();
+        // Channel → when its programs that aren't kept start (over, or without a title): they end the one before too.
+        Map<String, Skipped> skipped = new HashMap<>();
         Map<String, String> titles = new HashMap<>(); // the same shows come back all day: each title is kept once
         try {
             XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
@@ -698,16 +740,14 @@ final class Guide {
                 if (ev == XmlPullParser.START_TAG) {
                     String tag = x.getName();
                     if ("programme".equals(tag)) {
-                        channel = x.getAttributeValue(null, "channel");
-                        if (channel != null && !ids.contains(channel) && !byEnd.isEmpty()) {
-                            int dash = channel.lastIndexOf('-');
-                            String same = dash > 0 ? byEnd.get(channel.substring(dash + 1)) : null;
-                            if (same != null) channel = same;
+                        channel = keptAs(x.getAttributeValue(null, "channel"), ids, byEnd, foundAs, found, after, skipped);
+                        wanted = false;
+                        if (channel != null) { // the times of only the channels kept are worked out
+                            start = time(x.getAttributeValue(null, "start"));
+                            stop = time(x.getAttributeValue(null, "stop")); // may be left out
+                            if (start >= to) after.merge(channel, start, Math::min);
+                            wanted = start > 0 && start < to && (stop == 0 || stop > start && stop > from);
                         }
-                        start = time(x.getAttributeValue(null, "start"));
-                        stop = time(x.getAttributeValue(null, "stop"));
-                        wanted = channel != null && ids.contains(channel) && start > 0 && stop > start
-                                && stop > from && start < to;
                         title = null;
                         description = "";
                     } else if (wanted && "desc".equals(tag) && description.isEmpty()) {
@@ -743,54 +783,148 @@ final class Guide {
                             if (l == null) found.put(channel, l = new ArrayList<>());
                             if (description.equalsIgnoreCase(title)) description = "";
                             l.add(new Program(start, stop, DataFile.same(titles, title), DataFile.same(titles, description)));
+                        } else if (channel != null && start > 0 && start < to) {
+                            skipped.computeIfAbsent(channel, k -> new Skipped()).add(start, from);
                         }
                         wanted = false;
                     }
                 }
             }
         } catch (XmlPullParserException e) {
-            throw new IOException("Unreadable guide", e);
+            if (found.isEmpty()) throw new IOException("Unreadable guide", e);
+            Diagnostics.log("A program guide was read up to an error in it: " + e);
         }
         Map<String, Program[]> out = new HashMap<>();
         for (Map.Entry<String, List<Program>> e : found.entrySet()) {
             List<Program> l = e.getValue();
             Collections.sort(l, (a, b) -> Long.compare(a.start, b.start));
             List<Program> clean = new ArrayList<>(l.size());
-            for (Program p : l) { // a repeated or overlapping listing keeps the first
+            for (int i = 0; i < l.size(); i++) {
+                Program p = l.get(i);
+                if (p.stop == 0) { // XMLTV may leave out when a program ends: when the next one starts
+                    int next = i + 1;
+                    while (next < l.size() && l.get(next).start == p.start) next++;
+                    Long later = after.get(e.getKey());
+                    long stop = next < l.size() ? l.get(next).start : later != null ? later : 0;
+                    Skipped others = skipped.get(e.getKey());
+                    long other = others != null ? others.after(p.start) : 0;
+                    if (other > 0 && (stop == 0 || other < stop)) stop = other;
+                    if (stop <= from) continue; // over, or nothing after it to tell
+                    p = new Program(p.start, stop, p.title, p.description);
+                }
+                // A repeated or overlapping listing keeps the first.
                 if (!clean.isEmpty() && p.start < clean.get(clean.size() - 1).stop) continue;
                 clean.add(p);
             }
-            out.put(e.getKey(), clean.toArray(new Program[0]));
+            if (!clean.isEmpty()) out.put(e.getKey(), clean.toArray(new Program[0]));
         }
         return out;
     }
 
-    /** XMLTV's "20261213193700 +0000" (the offset may be missing: then UTC), or 0. */
+    /**
+     * When a channel's programs that aren't kept start. A program the file gives no stop ends at the first of them
+     * after it; one before the time kept ends a program that is over by then, whichever it is. So of those (most of
+     * them: a guide file holds days that are over) only the latest is held, and each of the few after it.
+     */
+    static final class Skipped {
+        /** The latest start up to the time kept; 0 for none. */
+        private long latestBefore;
+        /** The starts after it, in order; null for none. */
+        private java.util.TreeSet<Long> later;
+
+        void add(long start, long from) {
+            if (start <= from) {
+                latestBefore = Math.max(latestBefore, start);
+            } else {
+                if (later == null) later = new java.util.TreeSet<>();
+                later.add(start);
+            }
+        }
+
+        /**
+         * Where a program starting then ends by these: when the first of them after it starts, or, when that is up
+         * to the time kept, another that is too (the program is over either way); 0 when none starts after it.
+         */
+        long after(long start) {
+            if (latestBefore > start) return latestBefore;
+            Long next = later != null ? later.higher(start) : null;
+            return next != null ? next : 0;
+        }
+
+        /** How many starts are held. */
+        int held() {
+            return (latestBefore > 0 ? 1 : 0) + (later != null ? later.size() : 0);
+        }
+    }
+
+    /**
+     * The id a programme's channel is kept as, or null when none: the channel's own id, or the one it is found as
+     * by what follows its dash (see {@link #parseXmltv}). Once the file turns out to have the id itself, what was
+     * kept for it from a channel that only ends the same way is let go.
+     */
+    private static String keptAs(String channel, Set<String> ids, Map<String, String> byEnd, Map<String, String> foundAs,
+                                 Map<String, List<Program>> found, Map<String, Long> after,
+                                 Map<String, Skipped> skipped) {
+        if (channel == null) return null;
+        if (ids.contains(channel)) {
+            String before = foundAs.put(channel, channel);
+            if (before != null && !before.equals(channel)) {
+                found.remove(channel);
+                after.remove(channel);
+                skipped.remove(channel);
+            }
+            return channel;
+        }
+        int dash = channel.lastIndexOf('-');
+        String id = dash > 0 && !byEnd.isEmpty() ? byEnd.get(channel.substring(dash + 1)) : null;
+        if (id == null) return null;
+        String before = foundAs.putIfAbsent(id, channel);
+        return before == null || before.equals(channel) ? id : null;
+    }
+
+    /**
+     * XMLTV's "20261213193700 +0000" (the seconds may be missing, and the offset: then UTC), or 0. Worked out
+     * in plain numbers: a guide has hundreds of thousands of these.
+     */
     static long time(String s) {
         if (s == null) return 0;
         s = s.trim();
         if (s.length() < 12) return 0;
-        try {
-            Calendar c = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-            c.clear();
-            c.set(Integer.parseInt(s.substring(0, 4)), Integer.parseInt(s.substring(4, 6)) - 1,
-                    Integer.parseInt(s.substring(6, 8)), Integer.parseInt(s.substring(8, 10)),
-                    Integer.parseInt(s.substring(10, 12)), s.length() >= 14 && Character.isDigit(s.charAt(13))
-                            ? Integer.parseInt(s.substring(12, 14)) : 0);
-            long t = c.getTimeInMillis();
-            int sp = s.indexOf(' ');
-            if (sp > 0 && s.length() >= sp + 6) {
-                String z = s.substring(sp + 1).trim();
-                int sign = z.charAt(0) == '-' ? -1 : 1;
-                if (z.charAt(0) == '+' || z.charAt(0) == '-') {
-                    int h = Integer.parseInt(z.substring(1, 3)), m = Integer.parseInt(z.substring(3, 5));
-                    t -= sign * (h * 60L + m) * 60_000L;
-                }
+        int year = digits(s, 0, 4), month = digits(s, 4, 6), day = digits(s, 6, 8), hour = digits(s, 8, 10),
+                minute = digits(s, 10, 12), second = s.length() >= 14 ? Math.max(0, digits(s, 12, 14)) : 0;
+        if (year < 0 || month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0
+                || minute > 59) return 0;
+        long t = ((daysSince1970(year, month, day) * 24 + hour) * 60 + minute) * 60_000L + second * 1000L;
+        int sp = s.indexOf(' ');
+        if (sp > 0) {
+            int z = sp + 1;
+            while (z < s.length() && s.charAt(z) == ' ') z++;
+            if (z + 5 <= s.length() && (s.charAt(z) == '+' || s.charAt(z) == '-')) {
+                int h = digits(s, z + 1, z + 3), m = digits(s, z + 3, z + 5);
+                if (h < 0 || m < 0) return 0;
+                t -= (s.charAt(z) == '-' ? -1 : 1) * (h * 60L + m) * 60_000L;
             }
-            return t;
-        } catch (RuntimeException e) {
-            return 0;
         }
+        return t;
+    }
+
+    /** The number written from start to end, or -1 when that isn't all digits. */
+    private static int digits(String s, int start, int end) {
+        int n = 0;
+        for (int i = start; i < end; i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return -1;
+            n = n * 10 + c - '0';
+        }
+        return n;
+    }
+
+    /** The days from 1 January 1970 to that date, in the Gregorian calendar (Howard Hinnant's days_from_civil). */
+    private static long daysSince1970(int year, int month, int day) {
+        int y = month <= 2 ? year - 1 : year;
+        int era = Math.floorDiv(y, 400), ofEra = y - era * 400;
+        int ofYear = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+        return era * 146_097L + ofEra * 365 + ofEra / 4 - ofEra / 100 + ofYear - 719_468;
     }
 
     // ------------------------------------------------------------------ kept on disk

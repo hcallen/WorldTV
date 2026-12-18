@@ -74,11 +74,19 @@ final class GuideDrawing {
     }
 
     /**
-     * Whether the highlighted time moving from {@code drawn} to {@code cursor} moves the highlight: only when it
-     * passes a program's start or end, as the highlight goes round the program on then (or the gap between two).
+     * Whether the highlighted time moving from {@code drawn} to {@code cursor} moves the highlight: only in the
+     * selected row, the only one with the highlight (a row is drawn again when it becomes selected), and only when
+     * it passes a program's start or end, as the highlight goes round the program on then (or the gap between two).
      */
-    static boolean cursorMoved(Guide.Program[] programs, long drawn, long cursor) {
-        return drawn != cursor && passesProgram(programs, drawn, cursor);
+    static boolean cursorMoved(Guide.Program[] programs, boolean selected, long drawn, long cursor) {
+        return selected && drawn != cursor && passesProgram(programs, drawn, cursor);
+    }
+
+    /** Whether any program is on the time line {@code span} milliseconds wide from {@code from}. */
+    static boolean anyInView(Guide.Program[] programs, long from, long span) {
+        if (Guide.now(programs, from) != null) return true;
+        Guide.Program next = Guide.next(programs, from);
+        return next != null && next.start < from + span;
     }
 
     private static boolean inView(long from, long span, long t) {

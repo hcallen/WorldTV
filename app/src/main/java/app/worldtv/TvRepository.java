@@ -84,13 +84,15 @@ final class TvRepository {
             "blocklist.json", ExtraChannels.FREE_TV, ExtraChannels.FAMELACK};
     private static final String CATALOG = "catalog.bin";
     /** Raise when the layout or what is merged into the catalog changes. */
-    private static final int CATALOG_FORMAT = 3;
+    private static final int CATALOG_FORMAT = 4;
 
     /** Everything taken from the downloaded files, before anything that depends on the menu language. */
     static final class Catalog {
         final Map<String, String[]> countries = new HashMap<>(); // code → name, flag
         final Map<String, String> categoryNames = new HashMap<>();
         List<Channel> all = new ArrayList<>(); // A–Z
+        /** The menu language {@code all} is A to Z in ({@link I18n#sortLanguage}); null when in none for sure. */
+        String sortedIn;
     }
 
     /**
@@ -105,14 +107,68 @@ final class TvRepository {
     synchronized void load(File dir, String from, boolean force, Progress p) throws IOException {
         File merged = new File(dir, CATALOG);
         if (!force) {
+            Catalog saved = null;
+            String signature = signature(dir);
             try {
-                data = arrange(read(merged, signature(dir)));
-                return;
+                saved = read(merged, signature);
             } catch (IOException missingOrOutdated) {
                 // made again below
             }
+            if (saved != null) {
+                String inOrderFor = saved.sortedIn;
+                data = arrange(saved);
+                // Put in order for another menu language just now: saved so, or every start did that over again
+                // until a list changed.
+                if (!saved.sortedIn.equals(inOrderFor)) {
+                    try {
+                        write(saved, merged, signature);
+                    } catch (IOException e) {
+                        // in order again at the next start
+                    }
+                }
+                return;
+            }
         }
-        data = arrange(update(dir, from, force, p, null));
+        try {
+            data = arrange(update(dir, from, force, p, null));
+        } catch (IOException e) {
+            if (force) throw e; // Refresh channel list says so; what is on screen stays
+            // No new list can be had or read (offline after a damaged download, for one): the channels merged last
+            // time, from older downloads, rather than none.
+            Catalog last;
+            try {
+                last = read(merged, null);
+            } catch (IOException none) {
+                throw e;
+            }
+            data = arrange(last);
+        }
+    }
+
+    /**
+     * Threads to read the lists on, side by side. They work at the priority of the thread that asks: the lists
+     * refreshed in the background for the next start mustn't take the processor from what is playing (a pool's
+     * threads would otherwise start at the normal priority, whoever made them).
+     */
+    static java.util.concurrent.ExecutorService readers(int threads) {
+        int priority = Thread.currentThread().getPriority();
+        return java.util.concurrent.Executors.newFixedThreadPool(threads,
+                task -> Util.thread(task, "List reader", priority, false));
+    }
+
+    /**
+     * Runs work that can wait (the lists refreshed for the next start) at the lowest priority, with the threads it
+     * reads the lists on; the thread has its own priority again afterwards.
+     */
+    static void behindTheRest(Runnable work) {
+        Thread self = Thread.currentThread();
+        int priority = self.getPriority();
+        self.setPriority(Thread.MIN_PRIORITY);
+        try {
+            work.run();
+        } finally {
+            self.setPriority(priority);
+        }
     }
 
     /** Some list is older than the Refresh lists setting. */
@@ -189,7 +245,7 @@ final class TvRepository {
             boolean bothDue = force || (!fresh(new File(dir, ExtraChannels.FREE_TV))
                     && !fresh(new File(dir, ExtraChannels.FAMELACK)));
             java.util.concurrent.Executor executor = bothDue
-                    ? task -> new Thread(task, "Free-TV download").start() : Runnable::run;
+                    ? task -> Util.thread(task, "Free-TV download", Thread.currentThread().getPriority(), false).start() : Runnable::run;
             java.util.concurrent.CompletableFuture<File> free = java.util.concurrent.CompletableFuture.supplyAsync(
                     () -> optionalFetch(from, ExtraChannels.FREE_TV, dir, force, p), executor);
             try {
@@ -241,7 +297,7 @@ final class TvRepository {
 
         final Map<String, Info> infos = new HashMap<>(60000);
         // Large files that don't depend on each other: read side by side.
-        java.util.concurrent.ExecutorService readers = java.util.concurrent.Executors.newFixedThreadPool(4);
+        java.util.concurrent.ExecutorService readers = readers(4);
         List<java.util.concurrent.Future<?>> reading = new ArrayList<>();
         reading.add(readers.submit(parse(fChannels, r -> {
             String id = null;
@@ -420,7 +476,10 @@ final class TvRepository {
         out.all.addAll(channels.values());
         out.all.addAll(added);
         for (Channel c : out.all) c.countryName = countryName(countries, c.country);
-        Collections.sort(out.all, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        // Kept in this order, and known to be in it at the next start in the same menu language.
+        String language = I18n.sortLanguage();
+        I18n.sortByName(out.all);
+        out.sortedIn = language;
         return out;
     }
 
@@ -496,7 +555,10 @@ final class TvRepository {
         return e;
     }
 
-    /** The lists by country and category, named in the menu language. */
+    /**
+     * The lists by country and category, named in the menu language. All of them are A to Z in its order (here, not
+     * on the screen at every search), also when the catalog was merged in another language.
+     */
     static Data arrange(Catalog catalog) {
         Map<String, String[]> countries = catalog.countries;
         Map<String, String> names = new HashMap<>();
@@ -504,6 +566,13 @@ final class TvRepository {
         I18n.catalogCountryNames(names);
         Map<String, String> categoryNames = catalog.categoryNames;
         List<Channel> all = catalog.all;
+        // Merged in this menu language, they are in order as they are. Looking whether they are takes every name's
+        // sort key, which on a TV stick takes as long as loading all the rest: only after another language.
+        String language = I18n.sortLanguage();
+        if (!language.equals(catalog.sortedIn)) {
+            I18n.sortByName(all);
+            catalog.sortedIn = language;
+        }
         for (Channel c : all) {
             StringBuilder tags = new StringBuilder();
             for (String cat : c.categories) {
@@ -550,6 +619,7 @@ final class TvRepository {
 
     static void write(Catalog c, File file, String signature) throws IOException {
         DataFile.write(file, CATALOG_FORMAT, signature, out -> {
+            DataFile.put(out, c.sortedIn);
             out.writeInt(c.countries.size());
             for (Map.Entry<String, String[]> e : c.countries.entrySet()) {
                 DataFile.put(out, e.getKey());
@@ -566,11 +636,12 @@ final class TvRepository {
         });
     }
 
-    /** @throws IOException when there is none, or it was made from other downloads */
+    /** @param signature the downloads it must have been made from, or null for any; @throws IOException when there is none, or it was made from other downloads */
     static Catalog read(File file, String signature) throws IOException {
         return DataFile.read(file, CATALOG_FORMAT, signature, in -> {
             Map<String, String> same = new HashMap<>(); // one copy of values that repeat
             Catalog c = new Catalog();
+            c.sortedIn = DataFile.get(in, null);
             for (int n = in.readInt(); n > 0; n--) {
                 c.countries.put(DataFile.get(in, same), new String[]{DataFile.get(in, null), DataFile.get(in, null)});
             }
@@ -596,7 +667,7 @@ final class TvRepository {
         long at = Http.checkedAt(f);
         // An optional list that couldn't be had is asked for again with the rest, not at every start.
         if (optional(f.getName())) at = Math.max(at, tried(f).lastModified());
-        return System.currentTimeMillis() - at < maxAgeMs;
+        return Util.fresh(at, System.currentTimeMillis(), maxAgeMs); // not for ever when the clock was ahead then
     }
 
     /** @param force downloaded in full in any case (Refresh channel list), which also repairs a damaged copy */

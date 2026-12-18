@@ -16,7 +16,7 @@ final class ListCursor {
             key = folder.id;
         } else {
             type = -1;
-            key = index >= 0 && index < channels.size() ? channels.get(index).key() : null;
+            key = index >= 0 && index < channels.size() ? ChannelGroups.entryKey(channels.get(index)) : null;
         }
     }
 
@@ -24,9 +24,9 @@ final class ListCursor {
         if (key != null) {
             if (type == -1) {
                 int index = position - folders.size();
-                if (index >= 0 && index < channels.size() && key.equals(channels.get(index).key())) return position;
+                if (index >= 0 && index < channels.size() && key.equals(ChannelGroups.entryKey(channels.get(index)))) return position;
                 for (int i = 0; i < channels.size(); i++) {
-                    if (key.equals(channels.get(i).key())) return i + folders.size();
+                    if (key.equals(ChannelGroups.entryKey(channels.get(i)))) return i + folders.size();
                 }
             } else {
                 for (int i = 0; i < folders.size(); i++) {

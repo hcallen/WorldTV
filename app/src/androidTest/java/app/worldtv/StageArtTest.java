@@ -70,8 +70,9 @@ public class StageArtTest {
             assertTrue("no album art came from the station", Reach.waitFor(scenario, a -> {
                 ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
                 String artwork = (String) Reach.field(Reach.call(a, "active"), "trackArtwork");
+                // The art itself: a song whose art can't be had shows the station's icon in its place.
                 return artwork != null && ImageLoader.key(artwork, 400).equals(art.getTag())
-                        && art.getDrawable() != null && art.getWidth() > 0 && !art.isLayoutRequested();
+                        && art.getDrawable() instanceof android.graphics.drawable.BitmapDrawable && art.getWidth() > 0 && !art.isLayoutRequested();
             }, 300_000));
             scenario.onActivity(a -> {
                 assertEquals("the radio page moved when the song's art came", first, places(a));
@@ -103,6 +104,29 @@ public class StageArtTest {
             scenario.onActivity(a -> assertEquals("the radio page moved when the art changed", placesBefore[0], places(a)));
             Reach.exitFullScreen(scenario);
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        }
+    }
+
+    /**
+     * A song's art that can't be had, on a station without a picture: the icon that takes its place is no album
+     * art. It keeps its margin, and isn't blown up to fill the box (found 2026-12-18: this very test took the icon
+     * for the art).
+     */
+    @Test
+    public void theIconInPlaceOfArtThatCannotBeHadKeepsItsMargin() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Channel plain = new Channel(true, "art-test-no-picture", "Art test");
+            String gone = "http://127.0.0.1:9/no-such-art.jpg"; // nothing listens there
+            scenario.onActivity(a -> Reach.call(a, "loadRadioArt", Reach.field(a, "radioStageLogo"), plain, gone));
+            assertTrue("the icon never came", Reach.waitFor(scenario, a -> {
+                ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
+                return ImageLoader.key(gone, 400).equals(art.getTag()) && art.getDrawable() instanceof GlyphDrawable;
+            }, 20_000));
+            scenario.onActivity(a -> {
+                ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
+                assertTrue("the icon has no margin, as album art", art.getPaddingLeft() > 0 && art.getPaddingTop() > 0);
+                assertEquals("the icon is cut to fill the box, as album art", ImageView.ScaleType.FIT_CENTER, art.getScaleType());
+            });
         }
     }
 

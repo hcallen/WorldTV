@@ -19,15 +19,7 @@ import java.util.List;
  */
 public class GroupModesTest {
     private static Channel tv(String id) {
-        Channel c = new Channel(false, id, "TV " + id);
-        c.sources.add(new Channel.Source("https://tv.example/" + id, null, null, null, null, false));
-        return c;
-    }
-
-    private static Channel station(String id) {
-        Channel c = new Channel(true, id, "FM " + id);
-        c.sources.add(new Channel.Source("https://fm.example/" + id, null, null, null, null, false));
-        return c;
+        return Fakes.channel(id, "TV " + id, "https://tv.example/" + id);
     }
 
     private static JSONObject olderGroup(String name, Channel... channels) throws Exception {
@@ -44,7 +36,7 @@ public class GroupModesTest {
 
     @Test
     public void groupsSavedByAnOlderVersionAreSplitByModeAndNothingIsLost() throws Exception {
-        Channel a = tv("a"), d = tv("d"), b = station("b"), c = station("c");
+        Channel a = tv("a"), d = tv("d"), b = Fakes.station("b"), c = Fakes.station("c");
         Channel tied = tv("e");
         tied.sources.add(new Channel.Source("https://tv.example/e2", null, null, null, null, false));
         Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
@@ -77,7 +69,7 @@ public class GroupModesTest {
     @Test
     public void favoritesOfTheOldestVersionsBecomeATvGroupAndARadioGroup() throws Exception {
         Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
-        prefs.edit().putString("favorites", new JSONArray().put(tv("a").toJson()).put(station("b").toJson()).toString()).commit();
+        prefs.edit().putString("favorites", new JSONArray().put(tv("a").toJson()).put(Fakes.station("b").toJson()).toString()).commit();
         ChannelGroups g = new ChannelGroups(prefs, "Favorites");
         assertEquals(Collections.singletonList("a"), ids(g.list("Favorites", false)));
         assertEquals(Collections.singletonList("b"), ids(g.list("Favorites", true)));
@@ -88,7 +80,7 @@ public class GroupModesTest {
     public void aGroupMadeInTvHoldsOnlyTvAndRadiosIsItsOwn() {
         Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
         ChannelGroups g = new ChannelGroups(prefs, "Favorites");
-        Channel a = tv("a"), b = station("b");
+        Channel a = tv("a"), b = Fakes.station("b");
         assertTrue(g.add("News", false));
         assertEquals(Collections.singletonList("News"), g.names(false));
         assertTrue("Radio's has none of that name", g.names(true).isEmpty());
@@ -120,7 +112,7 @@ public class GroupModesTest {
         g.add("News", false);
         g.add("News", true);
         g.toggle("News", tv("a"), -1);
-        g.toggle("News", station("b"), -1);
+        g.toggle("News", Fakes.station("b"), -1);
         Fakes.MemoryPrefs target = new Fakes.MemoryPrefs();
         new BackupRestore(target, new Stats(target)).apply(BackupServer.exportBackup(source));
         ChannelGroups copy = new ChannelGroups(target, "Favorites");
@@ -130,7 +122,7 @@ public class GroupModesTest {
         // A backup from an older version: one group with both.
         Fakes.MemoryPrefs older = new Fakes.MemoryPrefs();
         new BackupRestore(older, new Stats(older)).apply(new JSONObject().put("app", "WorldTV").put("settings", new JSONObject())
-                .put("groups", new JSONArray().put(olderGroup("Both", tv("a"), station("b")))).toString());
+                .put("groups", new JSONArray().put(olderGroup("Both", tv("a"), Fakes.station("b")))).toString());
         ChannelGroups split = new ChannelGroups(older, "Favorites");
         assertEquals(Collections.singletonList("a"), ids(split.list("Both", false)));
         assertEquals(Collections.singletonList("b"), ids(split.list("Both", true)));

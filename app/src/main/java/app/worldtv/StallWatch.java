@@ -129,6 +129,35 @@ final class StallWatch {
         return RETRY_STEP_MS * recentReloads(now);
     }
 
+    /** A stream that played this long did work: what stops it after that isn't taken as the stream not working. */
+    static final long PLAYED_A_WHILE_MS = 60_000;
+
+    /** What to do with a stream that came to its end. */
+    static final class End {
+        /** The pause in ms before loading it again, or -1 to leave it. */
+        final long reloadIn;
+        /** Left, and it is the stream's fault: it never played, or only for a moment. */
+        final boolean blame;
+
+        End(long reloadIn, boolean blame) {
+            this.reloadIn = reloadIn;
+            this.blame = blame;
+        }
+    }
+
+    /**
+     * The stream came to its end. One that had played for a while (a station whose server closed the connection, a
+     * recording at its last picture) is loaded again like after an error, with the same pauses and from the same
+     * budget; when that is used up it is left, without blame: it did play. One that ends before that doesn't work:
+     * it never played, or it is a short clip shown in place of a channel that is off the air.
+     *
+     * @param playedMs how long ago it first played; 0 when it never did
+     */
+    End ended(long now, long playedMs) {
+        if (playedMs < PLAYED_A_WHILE_MS) return new End(-1, true);
+        return new End(retryAfterError(now), false);
+    }
+
     /**
      * @param buffered the player's buffered position; any change counts as data arriving
      * @param capMs    the longest wait the person chose ("Give up on a stream after")

@@ -16,6 +16,7 @@ import android.graphics.Typeface;
 import android.text.InputFilter;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.util.Log;
@@ -259,7 +260,10 @@ public class UiWritesTest {
     public void zappingInFullScreenWritesTheInfoOnceAndKeepsItsBadges() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            List<Channel> three = Reach.playFullScreen(scenario, 3);
+            // Channels whose list says how sharp their stream is: that is a badge from the start, playing or not.
+            List<Channel> three = Reach.playFullScreen(scenario, Reach.read(scenario, a -> Reach.channels(a,
+                    c -> c.sources.size() == 1 && Reach.unblocked(c) && !TextUtils.isEmpty(c.sources.get(0).quality), 3)));
+            assertEquals(3, three.size());
             assertTrue("full screen didn't open with its info", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "infoBar")).isShown()));
             try {
                 scenario.onActivity(a -> {

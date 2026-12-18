@@ -13,7 +13,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 final class Util {
     private Util() {}
@@ -81,6 +84,67 @@ final class Util {
         return out.toByteArray();
     }
 
+    /**
+     * Whether a time is less than {@code maxMs} before now. One in the future (noted while the clock was ahead) isn't:
+     * it would otherwise stay "recent" until the clock caught up.
+     */
+    static boolean fresh(long at, long now, long maxMs) {
+        return at <= now && now - at < maxMs;
+    }
+
+    /** A link's server name in lower-case letters; null when it has none or isn't a link. */
+    static String host(String url) {
+        try {
+            String host = new java.net.URL(url).getHost();
+            return host == null || host.isEmpty() ? null : host.toLowerCase(Locale.ROOT);
+        } catch (java.net.MalformedURLException e) {
+            return null;
+        }
+    }
+
+    /** Where a line's text starts: after the byte order marks and blank space before it. */
+    static int textStart(String line) {
+        int from = 0;
+        while (from < line.length() && (line.charAt(from) == '\uFEFF' || Character.isWhitespace(line.charAt(from)))) from++;
+        return from;
+    }
+
+    /** A thread, not started yet, by the name it is listed under; a daemon one doesn't keep WorldTV running. */
+    static Thread thread(Runnable task, String name, int priority, boolean daemon) {
+        Thread t = new Thread(task, name);
+        t.setPriority(priority);
+        t.setDaemon(daemon);
+        return t;
+    }
+
+    /** A map that keeps the lists used most recently, {@code max} items in all; the newest list always stays. */
+    static <V> Map<String, List<V>> recentLists(int max) {
+        return Collections.synchronizedMap(new java.util.LinkedHashMap<String, List<V>>(16, 0.75f, true) {
+            @Override
+            public List<V> put(String key, List<V> list) {
+                List<V> before = super.put(key, list);
+                int total = 0;
+                for (List<V> l : values()) total += l.size();
+                // Oldest use first; the one just added is last.
+                for (java.util.Iterator<Map.Entry<String, List<V>>> it = entrySet().iterator(); total > max && size() > 1; ) {
+                    total -= it.next().getValue().size();
+                    it.remove();
+                }
+                return before;
+            }
+        });
+    }
+
+    /** A map that keeps only the {@code max} entries used most recently. */
+    static <V> Map<String, V> recent(int max) {
+        return Collections.synchronizedMap(new java.util.LinkedHashMap<String, V>(max + 1, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, V> eldest) {
+                return size() > max;
+            }
+        });
+    }
+
     /** SHA-256 of a text, as 64 lowercase hex digits. */
     static String sha256Hex(String text) {
         try {
@@ -125,6 +189,14 @@ final class Util {
      * write never replaces a good copy. Each write has its own unfinished file: two can run at once.
      */
     static void writeAtomically(File dest, Sink sink) throws IOException {
+        writeAtomically(dest, false, sink);
+    }
+
+    /**
+     * @param sync written through to storage before it replaces the old file, so a power cut can't leave an empty
+     *             file in its place: for lists that take long to make again, not for each logo (it takes time)
+     */
+    static void writeAtomically(File dest, boolean sync, Sink sink) throws IOException {
         File parent = dest.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
             throw new IOException("Can't save " + dest.getName());
@@ -132,8 +204,9 @@ final class Util {
         File tmp = File.createTempFile(dest.getName() + ".", PART, parent);
         boolean ok = false;
         try {
-            try (OutputStream out = new FileOutputStream(tmp)) {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
                 sink.write(out);
+                if (sync) out.getFD().sync();
             }
             // Renaming replaces the old file in one step; if it fails, the old one stays as it was.
             if (!tmp.renameTo(dest)) throw new IOException("Can't save " + dest.getName());

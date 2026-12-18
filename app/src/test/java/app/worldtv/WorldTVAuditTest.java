@@ -93,8 +93,13 @@ public class WorldTVAuditTest {
     // ---- 4. BackupServer: page-only requests, CSRF protection, header limits, export/import ----
 
     private static String sendRawHttp(int port, String rawRequest) throws IOException {
+        return sendRawHttp(port, rawRequest, 3000);
+    }
+
+    /** @param waitMs how long to wait for each part of the reply */
+    private static String sendRawHttp(int port, String rawRequest, int waitMs) throws IOException {
         try (Socket s = new Socket("127.0.0.1", port)) {
-            s.setSoTimeout(3000);
+            s.setSoTimeout(waitMs);
             OutputStream out = s.getOutputStream();
             out.write(rawRequest.getBytes(StandardCharsets.UTF_8));
             out.flush();
@@ -227,6 +232,99 @@ public class WorldTVAuditTest {
         } finally {
             srv.stop();
         }
+    }
+
+    @Test
+    public void diagnosticsHideTheNamesInAServersCertificate() {
+        // What Android logs when a stream's server shows a certificate for other names.
+        String logged = "javax.net.ssl.SSLPeerUnverifiedException: Hostname cdn.example.com not verified:\n"
+                + "    certificate: sha256/AbCdEf0123456789=\n"
+                + "    DN: CN=cdn.example.com,O=Example Streams,L=Springfield,C=US\n"
+                + "    subjectAltNames: [cdn.example.com, live.example.com]\n"
+                + "\tat okhttp3.internal.connection.RealConnection.connectTls(RealConnection.java:1)";
+        assertEquals("javax.net.ssl.SSLPeerUnverifiedException: Hostname (server) not verified:\n"
+                + "    certificate: sha256/AbCdEf0123456789=\n"
+                + "    DN: (server)\n"
+                + "    subjectAltNames: (server)\n"
+                + "\tat okhttp3.internal.connection.RealConnection.connectTls(RealConnection.java:1)", Diagnostics.redact(logged));
+    }
+
+    @Test
+    public void loggingNeverWaitsForTheFiles() throws Exception {
+        // The session's file is made a pipe nobody reads yet, so writing to it waits, as a slow disk would.
+        File dir = Fakes.tempDir();
+        Diagnostics.open(dir);
+        Diagnostics.log("Opened");
+        assertTrue("the session's file was never written", Fakes.waitUntil(() -> sessionFiles(dir).length > 0, 5_000));
+        File pipe = sessionFiles(dir)[0];
+        // Something else logged in between writes the file again: then it is made a pipe again.
+        boolean made = false;
+        for (int i = 0; i < 10 && !made; i++) {
+            made = pipe.delete() && new ProcessBuilder("mkfifo", pipe.getPath()).start().waitFor() == 0;
+        }
+        assertTrue("no pipe could be made", made);
+        AtomicBoolean done = new AtomicBoolean();
+        Thread reader = new Thread(() -> { // from the end of the test on, until the log has moved on
+            while (!done.get()) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(pipe)) {
+                    while (in.read() != -1) {
+                        // what was written: not needed
+                    }
+                } catch (IOException e) {
+                    return;
+                }
+            }
+        });
+        File after = Fakes.tempDir();
+        boolean movedOn;
+        try {
+            Diagnostics.log("First event");
+            assertTrue("the log never started writing to the pipe",
+                    Fakes.waitUntil(() -> running("wtv-log", java.io.FileOutputStream.class, "<init>"), 5_000));
+            Thread screen = new Thread(() -> {
+                Diagnostics.offScreen();
+                Diagnostics.onScreen();
+                Diagnostics.log("Second event");
+            });
+            screen.start();
+            screen.join(2_000);
+            assertFalse("logging waited for the file to be written", screen.isAlive());
+        } finally {
+            reader.start(); // the log goes on
+            Diagnostics.open(after);
+            Diagnostics.log("Moved on");
+            // The log writes in order: once this is in the new folder, nothing more is written to the pipe.
+            movedOn = Fakes.waitUntil(() -> sessionFiles(after).length > 0, 10_000);
+            done.set(true);
+            // Opening a pipe both ways doesn't wait (on Linux), and wakes a reader waiting for something to read.
+            for (int i = 0; i < 50 && reader.isAlive(); i++) {
+                new java.io.RandomAccessFile(pipe, "rw").close();
+                reader.join(100);
+            }
+            pipe.delete();
+        }
+        assertTrue("the log never got past the pipe", movedOn);
+        assertFalse("the pipe's reader never ended", reader.isAlive());
+    }
+
+    /** Whether a thread (any, for null) is in a method of a class. */
+    private static boolean running(String thread, Class<?> type, String method) {
+        return threadsIn(thread, type, method) > 0;
+    }
+
+    /** How many threads with this name (any, for null) are in a method of a class. */
+    private static int threadsIn(String thread, Class<?> type, String method) {
+        int n = 0;
+        for (Map.Entry<Thread, StackTraceElement[]> t : Thread.getAllStackTraces().entrySet()) {
+            if (thread != null && !t.getKey().getName().equals(thread)) continue;
+            for (StackTraceElement e : t.getValue()) {
+                if (e.getClassName().equals(type.getName()) && e.getMethodName().equals(method)) {
+                    n++;
+                    break;
+                }
+            }
+        }
+        return n;
     }
 
     private static File[] sessionFiles(File dir) {
@@ -414,16 +512,9 @@ public class WorldTVAuditTest {
         List<Channel> added = new java.util.ArrayList<>();
         BackupServer.Revisions revisions = new BackupServer.Revisions(7);
         revisions.stored("custom", -1, -1);
-        srv.site = new BackupServer.Site() {
-            public BackupServer.Revisions revisions() { return revisions; }
-            public String settings() { return "{}"; }
-            public String stats() { return "{}"; }
-            public String library() { return "[]"; }
-            public boolean set(String id, String value) { return id.equals("a") && value.equals("b"); }
-            public boolean run(String id) { return false; }
-            public String channels() { return "{}"; }
-            public int add(boolean radio, List<Channel> found) { added.addAll(found); return found.size(); }
-            public boolean remove(String key) { return false; }
+        srv.site = new StubSite(revisions) {
+            @Override public boolean set(String id, String value) { return id.equals("a") && value.equals("b"); }
+            @Override public int add(boolean radio, List<Channel> found) { added.addAll(found); return found.size(); }
         };
         int port = srv.start(0);
         String base = "http://127.0.0.1:" + port + "/worldtv";
@@ -449,6 +540,228 @@ public class WorldTVAuditTest {
             assertEquals(400, post(base + "/settings/set", "{}", true));
             assertEquals(200, post(base + "/settings/set", "{\"id\":\"a\",\"value\":\"b\"}", true));
         } finally {
+            srv.stop();
+        }
+    }
+
+    /** A website's TV that answers every question with nothing in it. */
+    private static class StubSite implements BackupServer.Site {
+        private final BackupServer.Revisions revisions;
+
+        StubSite(BackupServer.Revisions revisions) {
+            this.revisions = revisions;
+        }
+
+        @Override public BackupServer.Revisions revisions() { return revisions; }
+        @Override public String settings() throws IOException { return "{}"; }
+        @Override public String stats() throws IOException { return "{}"; }
+        @Override public void saveStats() throws IOException { }
+        @Override public String library() throws IOException { return "[]"; }
+        @Override public boolean set(String id, String value) throws IOException { return false; }
+        @Override public boolean run(String id) throws IOException { return false; }
+        @Override public String channels() throws IOException { return "{}"; }
+        @Override public int add(boolean radio, List<Channel> found) throws IOException { return 0; }
+        @Override public boolean remove(String key) throws IOException { return false; }
+    }
+
+    @Test
+    public void backupDownloadsAskTheScreenToSaveStatsBeforeTheBackupIsMade() throws Exception {
+        // The time of what is playing is counted, and stats saved, only when asked to: as the TV does it before it
+        // sends its setup to another TV, the website's download asks for it first, then reads what is stored.
+        List<String> steps = Collections.synchronizedList(new ArrayList<>());
+        MemoryPrefs prefs = new MemoryPrefs() {
+            @Override public Map<String, ?> getAll() {
+                steps.add("backup made");
+                return super.getAll();
+            }
+        };
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        srv.site = new StubSite(new BackupServer.Revisions(1)) {
+            @Override public void saveStats() { steps.add("stats saved"); }
+        };
+        int port = srv.start(0);
+        try {
+            steps.clear(); // what was read to start
+            String reply = sendRawHttp(port, "GET /worldtv/backup.json HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nX-WorldTV-Page: 1\r\n\r\n");
+            assertTrue(reply, reply.startsWith("HTTP/1.1 200 OK"));
+            assertEquals(Arrays.asList("stats saved", "backup made"), steps);
+        } finally {
+            srv.stop();
+        }
+    }
+
+    @Test
+    public void noBackupIsDownloadedWhenStatsCantBeSaved() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        srv.site = new StubSite(new BackupServer.Revisions(1)) {
+            @Override public void saveStats() throws IOException { throw new IOException("the screen didn't answer in time"); }
+        };
+        int port = srv.start(0);
+        try {
+            String reply = sendRawHttp(port, "GET /worldtv/backup.json HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nX-WorldTV-Page: 1\r\n\r\n");
+            assertTrue(reply, reply.startsWith("HTTP/1.1 500"));
+            assertFalse(reply, reply.contains("worldtv-backup.json"));
+        } finally {
+            srv.stop();
+        }
+    }
+
+    @Test
+    public void aRequestThereIsNoRoomForIsRefusedInsteadOfClosingWorldTV() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        srv.site = new StubSite(new BackupServer.Revisions(1)) {
+            @Override public String stats() { throw new OutOfMemoryError("made up for the test"); }
+        };
+        int port = srv.start(0);
+        try {
+            String page = " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n\r\n";
+            String reply = sendRawHttp(port, "GET /worldtv/stats.json" + page);
+            assertTrue(reply, reply.startsWith("HTTP/1.1 503"));
+            assertTrue(sendRawHttp(port, "GET /worldtv/library.json" + page).startsWith("HTTP/1.1 200 OK"));
+        } finally {
+            srv.stop();
+        }
+
+        // Taking a setup from another TV, and sending one, fail the same way.
+        MemoryPrefs full = new MemoryPrefs() {
+            @Override public Map<String, ?> getAll() { throw new OutOfMemoryError("made up for the test"); }
+        };
+        assertFalse(new BackupRestore(full, new Stats(full)).applied("{\"app\":\"WorldTV\",\"settings\":{}}"));
+        Object tooBig = new Object() {
+            @Override public String toString() { throw new OutOfMemoryError("made up for the test"); }
+        };
+        assertEquals(TvSync.Result.FAILED, new TvSync.Call().send(peer(1), "Me",
+                new JSONObject().put("app", "WorldTV").put("custom", tooBig)));
+    }
+
+    /** A request to restore a setup, whose body is {@code length} bytes long, without the body. */
+    private static String restoreHead(int port, int length) {
+        return "POST /worldtv/restore HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n"
+                + "Content-Type: application/json\r\nContent-Length: " + length + "\r\n\r\n";
+    }
+
+    /** Whether one of the workers of the server on this port is reading a request's body. */
+    private static boolean readingABody(int port) {
+        return running(BackupServer.workerName(port), Util.class, "readStart");
+    }
+
+    /** A valid backup of 100 000 bytes, a large body, that sets the language: the spaces are in a value of its own. */
+    private static String largeBackup(String lang) {
+        String backup = "{\"app\":\"WorldTV\",\"pad\":\"" + " ".repeat(99_945) + "\",\"settings\":{\"set_lang\":\"" + lang + "\"}}";
+        assertEquals(100_000, backup.getBytes(StandardCharsets.UTF_8).length);
+        return backup;
+    }
+
+    @Test
+    public void largeUploadsAreTakenOneAtATime() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "es").commit();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        int port = srv.start(0);
+        String backup = largeBackup("fr");
+        try {
+            try (Socket slow = new Socket("127.0.0.1", port)) {
+                OutputStream out = slow.getOutputStream();
+                out.write((restoreHead(port, 100_000) + "{\"app\"").getBytes(StandardCharsets.UTF_8)); // and no more yet
+                out.flush();
+                assertTrue("the first upload never started", Fakes.waitUntil(() -> readingABody(port), 5_000));
+                String busy = sendRawHttp(port, restoreHead(port, backup.length()) + backup);
+                assertTrue(busy, busy.startsWith("HTTP/1.1 503"));
+                assertEquals("es", prefs.getString("set_lang", ""));
+            }
+            // Its turn ends with it.
+            String reply = null;
+            for (int i = 0; i < 50 && (reply == null || reply.startsWith("HTTP/1.1 503")); i++) {
+                if (reply != null) Thread.sleep(100);
+                reply = sendRawHttp(port, restoreHead(port, backup.length()) + backup);
+            }
+            assertTrue(reply, reply.startsWith("HTTP/1.1 200 OK"));
+            assertEquals("fr", prefs.getString("set_lang", ""));
+        } finally {
+            srv.stop();
+        }
+    }
+
+    /** Sends {@code head}, then a byte every half second until stopped or the server hangs up. */
+    private static Thread trickle(int port, String head, AtomicBoolean stop) {
+        Thread t = new Thread(() -> {
+            try (Socket s = new Socket("127.0.0.1", port)) {
+                OutputStream out = s.getOutputStream();
+                out.write(head.getBytes(StandardCharsets.UTF_8));
+                while (!stop.get()) {
+                    out.write('a');
+                    out.flush();
+                    Thread.sleep(500);
+                }
+            } catch (IOException | InterruptedException ignored) {
+                // the server hung up
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    @Test
+    public void slowRequestsCantKeepTheWebsiteBusy() throws Exception {
+        // Each read gets a byte well within the socket's own 10 seconds, so only a limit on the whole request ends them.
+        // The limits are made shorter than the TV's own, so the test doesn't take half a minute.
+        MemoryPrefs prefs = new MemoryPrefs();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        srv.headMs = 2_000;
+        srv.bodyMs = 3_000;
+        int port = srv.start(0);
+        String worker = BackupServer.workerName(port);
+        AtomicBoolean stop = new AtomicBoolean();
+        String status = "GET /worldtv/status HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n";
+        try {
+            // Headers that never end, on every worker: the request line and headers have 2 seconds.
+            for (int i = 0; i < 4; i++) trickle(port, "GET /worldtv/status HTTP/1.1\r\nX-Slow: ", stop);
+            assertTrue("the workers never all read slow headers",
+                    Fakes.waitUntil(() -> threadsIn(worker, BackupServer.class, "readLine") == 4, 5_000));
+            long start = System.nanoTime();
+            String reply = sendRawHttp(port, status, 8_000);
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(reply, reply.startsWith("HTTP/1.1 200 OK"));
+            assertTrue("answered after " + ms + " ms", ms > 1_000 && ms < 4_000);
+
+            // Bodies that never end: a body has 3 seconds.
+            for (int i = 0; i < 4; i++) trickle(port, restoreHead(port, 1000), stop);
+            assertTrue("the workers never all read slow bodies",
+                    Fakes.waitUntil(() -> threadsIn(worker, Util.class, "readStart") == 4, 5_000));
+            start = System.nanoTime();
+            reply = sendRawHttp(port, status, 9_000);
+            ms = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(reply, reply.startsWith("HTTP/1.1 200 OK"));
+            assertTrue("answered after " + ms + " ms", ms > 1_500 && ms < 6_000);
+        } finally {
+            stop.set(true);
+            srv.stop();
+        }
+    }
+
+    @Test
+    public void connectionsBeyondThoseWaitingAreClosedAtOnce() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        int port = srv.start(0);
+        List<Socket> idle = new ArrayList<>();
+        try {
+            // 4 workers and 16 waiting: the 21st connection is turned away instead of waiting behind the others.
+            // (Connections are taken in the order they came, so the 16 are waiting by the time the 21st is taken.)
+            for (int i = 0; i < 20; i++) idle.add(new Socket("127.0.0.1", port));
+            assertTrue("the workers never all took a connection", Fakes.waitUntil(
+                    () -> threadsIn(BackupServer.workerName(port), BackupServer.class, "readLine") == 4, 5_000));
+            try (Socket last = new Socket("127.0.0.1", port)) {
+                last.setSoTimeout(2_000);
+                assertEquals(-1, last.getInputStream().read());
+            }
+        } finally {
+            for (Socket s : idle) s.close();
             srv.stop();
         }
     }
@@ -981,11 +1294,17 @@ public class WorldTVAuditTest {
     }
 
     private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed, List<TvSync.Peer> peers) {
-        return tv(name, answer, dismissed, peers, null);
+        return tv(name, answer, dismissed, peers, (java.util.function.Consumer<TvSync.Question>) null);
     }
 
     /** @param onAsk run when the TV is asked to show a question */
     private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed, List<TvSync.Peer> peers, Runnable onAsk) {
+        return tv(name, answer, dismissed, peers, (TvSync.Question q) -> onAsk.run());
+    }
+
+    /** @param onAsk given the question when the TV is asked to show it, or null */
+    private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed, List<TvSync.Peer> peers,
+                                            java.util.function.Consumer<TvSync.Question> onAsk) {
         return new BackupServer.SyncHost() {
             @Override public List<TvSync.Peer> findTvs() { return peers; }
             @Override public boolean prepareCopy() { return true; }
@@ -993,7 +1312,7 @@ public class WorldTVAuditTest {
             @Override public String model() { return "Model"; }
             @Override public String version() { return "1.0"; }
             @Override public void ask(TvSync.Question q) {
-                if (onAsk != null) onAsk.run();
+                if (onAsk != null) onAsk.accept(q);
                 if (answer != null) q.settle(answer);
             }
             @Override public void dismiss(TvSync.Question q) { if (dismissed != null) dismissed.set(true); }
@@ -1225,12 +1544,192 @@ public class WorldTVAuditTest {
             assertTrue(sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 403"));
             String hello = sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\n\r\n");
             assertTrue(hello.startsWith("HTTP/1.1 200") && hello.contains("\"name\":\"Den\""));
+            // A page whose own name was pointed at this TV sends the header from there, with that name.
+            String renamed = sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\nHost: tv.evil.example:" + port
+                    + "\r\nX-WorldTV-Sync: 1\r\n\r\n");
+            assertTrue(renamed, renamed.startsWith("HTTP/1.1 403"));
+            assertFalse(renamed.contains("Den"));
             String post = "POST /worldtv/request HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\nContent-Length: 2\r\n";
             assertTrue(sendRawHttp(port, post + "Content-Type: application/json\r\nOrigin: http://127.0.0.1:" + port
                     + "\r\n\r\n{}").startsWith("HTTP/1.1 403"));
             assertTrue(sendRawHttp(port, post + "Content-Type: text/plain\r\n\r\n{}").startsWith("HTTP/1.1 415"));
         } finally {
             srv.stop();
+        }
+    }
+
+    @Test
+    public void aSlowOfferDoesntKeepOtherTvsWaiting() throws Exception {
+        // The setup another TV offers is read before it takes the turn to ask: while it arrives, another TV can ask.
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "es").commit();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), null);
+        TvSync.Peer p = peer(srv.start(0));
+        try (Socket slow = new Socket("127.0.0.1", p.port)) {
+            OutputStream out = slow.getOutputStream();
+            out.write((offerHead(p.port, 1000) + "{\"from\"").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            assertTrue("the offer never started", Fakes.waitUntil(() -> readingABody(p.port), 5_000));
+            TvSync.Call copy = new TvSync.Call();
+            assertEquals(TvSync.Result.DONE, copy.send(p, "Me", null));
+            assertEquals("es", new JSONObject(copy.backup).getJSONObject("settings").getString("set_lang"));
+        } finally {
+            srv.stop();
+        }
+    }
+
+    /** A request from another TV that offers its setup, whose body is {@code length} bytes long, without the body. */
+    private static String offerHead(int port, int length) {
+        return "POST /worldtv/offer HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Sync: 1\r\n"
+                + "Content-Type: application/json\r\nContent-Length: " + length + "\r\n\r\n";
+    }
+
+    @Test
+    public void aQuestionOnScreenDoesntKeepLargeUploadsWaiting() throws Exception {
+        // A large setup is read before its question, which may then stay on screen for 45 seconds: meanwhile the
+        // website's backups are taken, and another TV's large offer is told this TV is busy.
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "es").commit();
+        CountDownLatch asked = new CountDownLatch(1);
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)),
+                tv("Den", null, null, Collections.emptyList(), asked::countDown), null);
+        TvSync.Peer p = peer(srv.start(0));
+        TvSync.Call first = new TvSync.Call();
+        JSONObject mine = new JSONObject(largeBackup("de"));
+        Thread offering = new Thread(() -> first.send(p, "Me", mine));
+        try {
+            offering.start();
+            assertTrue("the first offer never reached the screen", asked.await(10, TimeUnit.SECONDS));
+            String offer = new JSONObject().put("from", "Them").put("backup", new JSONObject(largeBackup("it"))).toString();
+            String second = sendRawHttp(p.port, offerHead(p.port, offer.getBytes(StandardCharsets.UTF_8).length) + offer);
+            assertTrue(second, second.startsWith("HTTP/1.1 409"));
+            assertEquals(TvSync.Result.BUSY, new TvSync.Call().send(p, "Them", new JSONObject(largeBackup("it"))));
+            String backup = largeBackup("fr");
+            String reply = sendRawHttp(p.port, restoreHead(p.port, backup.length()) + backup);
+            assertTrue(reply, reply.startsWith("HTTP/1.1 200 OK"));
+            assertEquals("fr", prefs.getString("set_lang", ""));
+        } finally {
+            first.cancel();
+            offering.join(10_000);
+            srv.stop();
+        }
+    }
+
+    /**
+     * A setup that is allowed on screen is taken apart once more to be applied. That waits for a large upload from
+     * the website that is being read at that moment: applied beside it, the two together took the memory that large
+     * bodies are read one at a time to save.
+     */
+    @Test
+    public void aSetupAllowedOnScreenWaitsForALargeUploadToBeDoneWith() throws Exception {
+        for (boolean doneInTime : new boolean[]{false, true}) {
+            MemoryPrefs prefs = new MemoryPrefs();
+            prefs.edit().putString("set_lang", "es").commit();
+            java.util.concurrent.atomic.AtomicReference<TvSync.Question> question = new java.util.concurrent.atomic.AtomicReference<>();
+            CountDownLatch asked = new CountDownLatch(1);
+            BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)),
+                    tv("Den", null, null, Collections.emptyList(), (TvSync.Question q) -> {
+                        question.set(q);
+                        asked.countDown();
+                    }), null);
+            srv.restoreTurnMs = doneInTime ? 20_000 : 300;
+            TvSync.Peer p = peer(srv.start(0));
+            TvSync.Call call = new TvSync.Call();
+            java.util.concurrent.atomic.AtomicReference<TvSync.Result> result = new java.util.concurrent.atomic.AtomicReference<>();
+            JSONObject mine = new JSONObject(largeBackup("de"));
+            Thread offering = new Thread(() -> result.set(call.send(p, "Me", mine)));
+            try (Socket website = new Socket("127.0.0.1", p.port)) {
+                offering.start();
+                assertTrue("the offer never reached the screen", asked.await(10, TimeUnit.SECONDS));
+                // The website starts a large upload and is slow about the rest of it. (It turns out not to be a
+                // backup: one that is taken makes WorldTV start anew, and no setup is taken after it.)
+                String upload = largeBackup("fr").replace("\"app\":\"WorldTV\"", "\"app\":\"Another\"");
+                OutputStream out = website.getOutputStream();
+                out.write((restoreHead(p.port, upload.length()) + upload.substring(0, 10)).getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                assertTrue("the upload never started", Fakes.waitUntil(() -> readingABody(p.port), 5_000));
+                assertTrue(question.get().settle(true)); // Allow, on the TV
+                if (doneInTime) {
+                    // The setup isn't taken beside the upload…
+                    assertFalse("it didn't wait for the upload", Fakes.waitUntil(() -> result.get() != null, 700));
+                    assertEquals("es", prefs.getString("set_lang", ""));
+                    // …but after it: once the upload is read and refused, the other TV's setup sets German.
+                    out.write(upload.substring(10).getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    offering.join(10_000);
+                    assertEquals(TvSync.Result.DONE, result.get());
+                    assertEquals("de", prefs.getString("set_lang", ""));
+                } else {
+                    // An upload that goes on and on: the other TV hears that this one is busy, and nothing is taken.
+                    offering.join(10_000);
+                    assertEquals(TvSync.Result.BUSY, result.get());
+                    assertEquals("es", prefs.getString("set_lang", ""));
+                }
+            } finally {
+                call.cancel();
+                offering.join(10_000);
+                srv.stop();
+            }
+        }
+    }
+
+    @Test
+    public void aLargeOfferWhileAnotherIsArrivingIsToldBusy() throws Exception {
+        // Large setups are read one at a time: another TV's large offer meanwhile hears that this TV is busy, as it
+        // does while a question is on screen, not that the copy failed.
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "es").commit();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), null);
+        TvSync.Peer p = peer(srv.start(0));
+        try (Socket slow = new Socket("127.0.0.1", p.port)) {
+            OutputStream out = slow.getOutputStream();
+            out.write((offerHead(p.port, 100_000) + "{\"from\"").getBytes(StandardCharsets.UTF_8)); // and no more yet
+            out.flush();
+            assertTrue("the first offer never started", Fakes.waitUntil(() -> readingABody(p.port), 5_000));
+            assertEquals(TvSync.Result.BUSY, new TvSync.Call().send(p, "Them", new JSONObject(largeBackup("fr"))));
+            assertEquals("es", prefs.getString("set_lang", ""));
+        } finally {
+            srv.stop();
+        }
+    }
+
+    @Test
+    public void syncRefusesASetupTooLargeToSendOn() throws Exception {
+        // A reply may be larger than the limit (older TVs indent it), but the setup in it, as this TV keeps it, may
+        // not: it could no longer be downloaded or sent on. {"app":"WorldTV","x":""} is 24 characters.
+        // With "é", two bytes as UTF-8, it is the bytes that count, not the characters.
+        for (String letter : new String[]{"a", "é"}) for (int extra : new int[]{0, 1}) {
+            int size = letter.getBytes(StandardCharsets.UTF_8).length;
+            String setup = "{\"app\":\"WorldTV\",\"x\":\"" + letter.repeat((BackupServer.MAX_BODY_BYTES - 24) / size + extra) + "\"}";
+            assertEquals(BackupServer.MAX_BODY_BYTES + extra * size, setup.getBytes(StandardCharsets.UTF_8).length);
+            if (size > 1) assertTrue("too long by its characters alone", setup.length() <= BackupServer.MAX_BODY_BYTES);
+            try (java.net.ServerSocket other = answering("{\"result\":\"done\",\"backup\":" + setup + "}")) {
+                TvSync.Call copy = new TvSync.Call();
+                TvSync.Result result = copy.send(peer(other.getLocalPort()), "Me", null);
+                if (extra == 0) {
+                    assertEquals(TvSync.Result.DONE, result);
+                    assertEquals(setup, copy.backup);
+                } else {
+                    assertEquals(TvSync.Result.FAILED, result);
+                    assertNull(copy.backup);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void theTestServerGoesOnAfterAHandlerFailsAndReadsBodiesByTheByte() throws Exception {
+        try (java.net.ServerSocket server = TestServer.start(r -> {
+            if (r.path.equals("/fail")) throw new IllegalStateException("made up for the test");
+            return TestServer.reply(200, "", "fine");
+        })) {
+            int port = server.getLocalPort();
+            String failed = sendRawHttp(port, "GET /fail HTTP/1.1\r\n\r\n");
+            assertTrue(failed, failed.startsWith("HTTP/1.1 500"));
+            assertTrue(sendRawHttp(port, "GET /next HTTP/1.1\r\n\r\n").endsWith("\nfine\n"));
+            // 100 characters of two bytes each: Content-Length counts bytes.
+            String reply = sendRawHttp(port, "POST /next HTTP/1.1\r\nContent-Length: 200\r\n\r\n" + "é".repeat(100));
+            assertTrue(reply, reply.endsWith("\nfine\n"));
         }
     }
 
@@ -1528,13 +2027,14 @@ public class WorldTVAuditTest {
         // Not a picture, or no such file: not asked for again.
         failed.add("b", true, 1_000);
         assertTrue(failed.skip("b", 1_000 + 24 * 3_600_000L));
-        failed.clear();
-        assertFalse(failed.skip("b", 2_000));
         // It doesn't grow without end.
         for (int i = 0; i < 1_000; i++) failed.add("u" + i, true, 0);
         int kept = 0;
         for (int i = 0; i < 1_000; i++) if (failed.skip("u" + i, 0)) kept++;
-        assertTrue("kept " + kept, kept > 0 && kept <= 500);
+        assertEquals(500, kept);
+        // The newest kept, the oldest gone.
+        assertTrue(failed.skip("u999", 0));
+        assertFalse(failed.skip("u0", 0));
 
         // Which failures are for good
         assertTrue(Http.isGone(new Http.Status(404)));
@@ -1719,6 +2219,11 @@ public class WorldTVAuditTest {
         assertEquals(0, cursor.resolve(Collections.emptyList(), java.util.Arrays.asList(b, a)));
         assertEquals(1, cursor.resolve(folders, Collections.singletonList(a)));
         assertEquals(-1, cursor.resolve(Collections.emptyList(), Collections.emptyList()));
+        // A group can hold two streams of one channel: the highlight stays on the one it was on.
+        Channel twice = Fakes.channel("twice", "Twice", "https://tv.example/t-1", "https://tv.example/t-2");
+        Channel first = twice.withStream("https://tv.example/t-1"), second = twice.withStream("https://tv.example/t-2");
+        ListCursor onSecond = new ListCursor(Collections.emptyList(), java.util.Arrays.asList(first, second, a), 1);
+        assertEquals(2, onSecond.resolve(Collections.emptyList(), java.util.Arrays.asList(a, first, second)));
         ListCursor folder = new ListCursor(folders, channels, 0);
         assertEquals(1, folder.resolve(java.util.Arrays.asList(new Group(Group.CATEGORY, "FR", "Other", 1), folders.get(0)), channels));
     }
@@ -2442,7 +2947,7 @@ public class WorldTVAuditTest {
         byte[] first = new byte[settings.position()];
         settings.flip();
         settings.get(first);
-        WholePictures.prepend(first, picture);
+        WholePictures.prepend(first, first.length, picture, new byte[WholePictures.SCRATCH]);
         java.nio.ByteBuffer whole = sample(0, 0, 0, 1, 9, 0x10, 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3,
                 0, 0, 1, 6, 5, 0, 0, 1, 0x65, 7, 8);
         whole.flip();
@@ -2452,9 +2957,40 @@ public class WorldTVAuditTest {
         // No room: the picture stays as it was.
         java.nio.ByteBuffer tight = java.nio.ByteBuffer.allocate(8);
         tight.put(new byte[]{0, 0, 1, 0x65, 7, 8});
-        WholePictures.prepend(first, tight);
+        WholePictures.prepend(first, first.length, tight, new byte[WholePictures.SCRATCH]);
         assertEquals(6, tight.position());
         assertEquals(0x65, tight.get(3));
+    }
+
+    @Test
+    public void settingsGoInFrontOfALargePictureWithinItsOwnBuffer() {
+        // A picture larger than the scratch space, whose bytes count 0..250 over and over (no start mark inside).
+        int size = 3 * 7 + 5; // with a scratch of 7 bytes: four pieces and a short one
+        for (boolean direct : new boolean[]{true, false}) {
+            for (int[] aud : new int[][]{{}, {0, 0, 1, 9, 0x10, 0, 0, 0, 0, 0, 0, 0}}) {
+                java.nio.ByteBuffer data = direct ? java.nio.ByteBuffer.allocateDirect(64) : java.nio.ByteBuffer.allocate(64);
+                for (int v : aud) data.put((byte) v);
+                data.put(new byte[]{0, 0, 1, 0x65});
+                for (int i = 0; i < size; i++) data.put((byte) (i % 251 + 2));
+                // Settings in a larger buffer: only their first 6 bytes count.
+                byte[] settings = {0, 0, 1, 6, 5, 9, 99, 99};
+                WholePictures.prepend(settings, 6, data, new byte[7]);
+                byte[] expected = new byte[6 + 4 + size];
+                System.arraycopy(settings, 0, expected, 0, 6);
+                expected[6] = 0;
+                expected[7] = 0;
+                expected[8] = 1;
+                expected[9] = 0x65;
+                for (int i = 0; i < size; i++) expected[10 + i] = (byte) (i % 251 + 2);
+                // Without the access unit delimiter the picture moves 6 bytes on; with its 12 bytes, 6 back
+                // (its zeros before the picture's start mark stay out: the picture's own 00 00 01 is kept).
+                assertEquals(direct + " " + aud.length, expected.length, data.position());
+                byte[] got = new byte[expected.length];
+                data.flip();
+                data.get(got);
+                assertArrayEquals(direct + " " + aud.length, expected, got);
+            }
+        }
     }
 
     @Test
@@ -3103,7 +3639,7 @@ public class WorldTVAuditTest {
 
     @Test
     public void radioCountriesAreKeptByHowManyStationsTheyHold() {
-        java.util.Map<String, List<Integer>> m = RadioRepository.recentLists(10);
+        java.util.Map<String, List<Integer>> m = Util.recentLists(10);
         m.put("lu", Collections.nCopies(2, 0));
         m.put("be", Collections.nCopies(3, 0));
         m.put("nl", Collections.nCopies(4, 0));
@@ -3155,7 +3691,7 @@ public class WorldTVAuditTest {
 
     @Test
     public void radioListCachesKeepOnlyTheMostRecentlyUsed() {
-        java.util.Map<String, Integer> m = RadioRepository.recent(3);
+        java.util.Map<String, Integer> m = Util.recent(3);
         m.put("us", 1);
         m.put("fr", 2);
         m.put("de", 3);

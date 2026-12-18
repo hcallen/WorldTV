@@ -26,8 +26,10 @@ final class ChannelGroups {
         String name;
         /** A group is TV's or Radio's, as the mode it was made in (owner, 2026-12-17): it holds only those. */
         boolean radio;
-        /** By {@link #entryKey}: the channel, and the stream it is tied to. */
+        /** By {@link #entryKey}: the channel, and the stream it is tied to. In the group's own order. */
         final LinkedHashMap<String, Channel> channels = new LinkedHashMap<>();
+        /** The order this group is listed in ({@link GroupSort}): its own, whatever the others have. */
+        String sort = GroupSort.OWN;
     }
 
     /** An entry's key: the channel's, and the address of the stream it is tied to, if any. */
@@ -57,7 +59,11 @@ final class ChannelGroups {
                 if (name.isEmpty()) continue;
                 if (o.has("radio")) {
                     boolean radio = o.optBoolean("radio");
-                    if (find(name, radio) == null) read(create(name, radio), o.optJSONArray("channels"));
+                    if (find(name, radio) == null) {
+                        Entry e = create(name, radio);
+                        read(e, o.optJSONArray("channels"));
+                        e.sort = GroupSort.of(o.optString("sort"));
+                    }
                 } else {
                     older |= adopt(name, o.optJSONArray("channels"));
                 }
@@ -189,6 +195,41 @@ final class ChannelGroups {
         return out;
     }
 
+    /** The order the group is listed in, one of {@link GroupSort#ALL}. */
+    String sort(String name, boolean radio) {
+        Entry e = name == null ? null : find(name, radio);
+        return e == null ? GroupSort.OWN : e.sort;
+    }
+
+    /** Lists this group, and only this one, in another order. @return whether that changed anything */
+    boolean setSort(String name, boolean radio, String sort) {
+        Entry e = find(name, radio);
+        if (e == null || e.sort.equals(GroupSort.of(sort))) return false;
+        e.sort = GroupSort.of(sort);
+        save();
+        return true;
+    }
+
+    /**
+     * Puts the group's entries in this order: its own order from now on. Entries the list leaves out stay, after
+     * the others. @return whether the order changed
+     */
+    boolean reorder(String name, boolean radio, List<Channel> order) {
+        Entry e = find(name, radio);
+        if (e == null) return false;
+        LinkedHashMap<String, Channel> now = new LinkedHashMap<>();
+        for (Channel c : order) {
+            Channel there = e.channels.get(entryKey(c));
+            if (there != null) now.put(entryKey(c), there);
+        }
+        now.putAll(e.channels); // the ones left out; those there already keep their place
+        if (new ArrayList<>(now.keySet()).equals(new ArrayList<>(e.channels.keySet()))) return false;
+        e.channels.clear();
+        e.channels.putAll(now);
+        save();
+        return true;
+    }
+
     /** Every channel (or station) in a group, once. */
     List<Channel> everything(boolean radio) {
         LinkedHashMap<String, Channel> out = new LinkedHashMap<>();
@@ -309,7 +350,10 @@ final class ChannelGroups {
             for (Entry e : all) {
                 JSONArray channels = new JSONArray();
                 for (Channel c : e.channels.values()) channels.put(c.toJsonWithStream());
-                a.put(new JSONObject().put("name", e.name).put("radio", e.radio).put("channels", channels));
+                JSONObject group = new JSONObject().put("name", e.name).put("radio", e.radio).put("channels", channels);
+                // Only when it isn't the group's own order: a group nobody sorted is saved as it always was.
+                if (!e.sort.equals(GroupSort.OWN)) group.put("sort", e.sort);
+                a.put(group);
             }
         } catch (JSONException ignored) {
         }

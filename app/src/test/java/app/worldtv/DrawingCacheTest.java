@@ -119,11 +119,11 @@ public class DrawingCacheTest {
     @Test
     public void theHighlightMovesOnlyToAnotherProgram() {
         long drawn = FROM + 10 * 60_000;
-        assertFalse(GuideDrawing.cursorMoved(PROGRAMS, drawn, drawn));
-        assertFalse(GuideDrawing.cursorMoved(PROGRAMS, drawn, drawn + 30 * 60_000)); // still the first program
-        assertTrue(GuideDrawing.cursorMoved(PROGRAMS, drawn, FROM + HOUR)); // the second starts
-        assertTrue(GuideDrawing.cursorMoved(PROGRAMS, FROM + HOUR, drawn)); // and back
-        assertFalse(GuideDrawing.cursorMoved(null, drawn, FROM + HOUR)); // nothing listed: it goes round the whole row
+        assertFalse(GuideDrawing.cursorMoved(PROGRAMS, true, drawn, drawn));
+        assertFalse(GuideDrawing.cursorMoved(PROGRAMS, true, drawn, drawn + 30 * 60_000)); // still the first program
+        assertTrue(GuideDrawing.cursorMoved(PROGRAMS, true, drawn, FROM + HOUR)); // the second starts
+        assertTrue(GuideDrawing.cursorMoved(PROGRAMS, true, FROM + HOUR, drawn)); // and back
+        assertFalse(GuideDrawing.cursorMoved(null, true, drawn, FROM + HOUR)); // nothing listed: it goes round the whole row
     }
 
     @Test
@@ -132,9 +132,42 @@ public class DrawingCacheTest {
                 new Guide.Program(FROM, FROM + HOUR, "News"),
                 new Guide.Program(FROM + 2 * HOUR, FROM + 3 * HOUR, "Weather"),
         };
-        assertTrue(GuideDrawing.cursorMoved(withGap, FROM + HOUR - 1, FROM + HOUR)); // News ends: the gap
-        assertFalse(GuideDrawing.cursorMoved(withGap, FROM + HOUR, FROM + HOUR + 30 * 60_000)); // within the gap
-        assertTrue(GuideDrawing.cursorMoved(withGap, FROM + HOUR + 1, FROM + 2 * HOUR)); // Weather starts
+        assertTrue(GuideDrawing.cursorMoved(withGap, true, FROM + HOUR - 1, FROM + HOUR)); // News ends: the gap
+        assertFalse(GuideDrawing.cursorMoved(withGap, true, FROM + HOUR, FROM + HOUR + 30 * 60_000)); // within the gap
+        assertTrue(GuideDrawing.cursorMoved(withGap, true, FROM + HOUR + 1, FROM + 2 * HOUR)); // Weather starts
+    }
+
+    /**
+     * Only the selected row draws the highlight, so ◀ and ▶ draw only that row again, not every row on screen. A
+     * row is drawn when it becomes selected anyway (View.setSelected), with the highlight where it is then.
+     */
+    @Test
+    public void theHighlightMovingRedrawsOnlyTheSelectedRow() {
+        long drawn = FROM + 10 * 60_000;
+        assertTrue("the selected row", GuideDrawing.cursorMoved(PROGRAMS, true, drawn, FROM + HOUR));
+        assertFalse("a row without the highlight", GuideDrawing.cursorMoved(PROGRAMS, false, drawn, FROM + HOUR));
+        assertFalse(GuideDrawing.cursorMoved(PROGRAMS, false, FROM + HOUR, drawn));
+    }
+
+    /**
+     * Whether anything is on a row's time line, which decides whether the words about the gap are drawn (and so
+     * whether they need working out): a program on at the left edge, or one starting before the right edge.
+     */
+    @Test
+    public void aProgramIsInViewFromTheLeftEdgeToJustBeforeTheRightOne() {
+        assertTrue("on at the left edge", GuideDrawing.anyInView(PROGRAMS, FROM, SPAN));
+        assertTrue("the second only", GuideDrawing.anyInView(PROGRAMS, FROM + HOUR, SPAN));
+        Guide.Program[] later = {new Guide.Program(FROM + SPAN, FROM + SPAN + HOUR, "Late film")};
+        assertFalse("starts at the right edge", GuideDrawing.anyInView(later, FROM, SPAN));
+        assertTrue("starts a minute before it", GuideDrawing.anyInView(later, FROM + 60_000, SPAN));
+        Guide.Program[] over = {new Guide.Program(FROM - 2 * HOUR, FROM, "Over")};
+        assertFalse("ended at the left edge", GuideDrawing.anyInView(over, FROM, SPAN));
+        assertTrue("a second before", GuideDrawing.anyInView(over, FROM - 1_000, SPAN));
+        Guide.Program[] gap = {new Guide.Program(FROM - 2 * HOUR, FROM - HOUR, "Before"),
+                new Guide.Program(FROM + 3 * HOUR, FROM + 4 * HOUR, "After")};
+        assertFalse("only a gap in view", GuideDrawing.anyInView(gap, FROM, SPAN));
+        assertFalse(GuideDrawing.anyInView(null, FROM, SPAN));
+        assertFalse(GuideDrawing.anyInView(new Guide.Program[0], FROM, SPAN));
     }
 
     @Test

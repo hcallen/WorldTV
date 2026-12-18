@@ -1,8 +1,8 @@
 package app.worldtv;
 
-import java.io.BufferedReader;
+import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -12,7 +12,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/** A plain HTTP server on the loopback address for tests: each request is answered by a handler, one at a time. */
+/** A plain HTTP server on the loopback address for tests (the unit tests' and the device tests' alike): each request is answered by a handler, one at a time. */
 final class TestServer {
     private TestServer() {}
 
@@ -34,7 +34,11 @@ final class TestServer {
 
     /** A reply that closes the connection; {@code headers} are lines that each end in CRLF. */
     static byte[] reply(int code, String headers, String body) {
-        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+        return reply(code, headers, body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The same with a body that isn't text (a stream's segments). */
+    static byte[] reply(int code, String headers, byte[] b) {
         String head = "HTTP/1.1 " + code + " " + (code == 200 ? "OK" : code == 304 ? "Not Modified" : "Status") + "\r\n"
                 + headers + (code == 304 ? "" : "Content-Length: " + b.length + "\r\n") + "Connection: close\r\n\r\n";
         byte[] h = head.getBytes(StandardCharsets.UTF_8);
@@ -49,7 +53,11 @@ final class TestServer {
     }
 
     static ServerSocket start(Handler handler, java.util.concurrent.Executor executor) throws IOException {
-        ServerSocket server = new ServerSocket(0, 8, InetAddress.getLoopbackAddress());
+        return start(new ServerSocket(0, 8, InetAddress.getLoopbackAddress()), handler, executor);
+    }
+
+    /** Answers on a socket of the caller's own making (one that speaks TLS, for one). */
+    static ServerSocket start(ServerSocket server, Handler handler, java.util.concurrent.Executor executor) {
         Thread t = new Thread(() -> {
             while (!server.isClosed()) {
                 try {
@@ -67,21 +75,28 @@ final class TestServer {
 
     private static void respond(Socket socket, Handler handler) {
         try (Socket s = socket) {
-            BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-            String first = in.readLine();
+            InputStream in = new BufferedInputStream(s.getInputStream());
+            String first = BackupServer.readLine(in);
             if (first == null) return;
             String[] parts = first.split(" ");
             Map<String, String> headers = new HashMap<>();
-            int length = 0;
-            for (String line; (line = in.readLine()) != null && !line.isEmpty(); ) {
+            for (String line; (line = BackupServer.readLine(in)) != null && !line.isEmpty(); ) {
                 int colon = line.indexOf(':');
                 if (colon > 0) headers.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT), line.substring(colon + 1).trim());
             }
-            String declared = headers.get("content-length");
-            if (declared != null) length = Integer.parseInt(declared);
-            for (int i = 0; i < length; i++) in.read();
+            byte[] answer;
+            try {
+                String declared = headers.get("content-length");
+                int length = declared == null ? 0 : Integer.parseInt(declared);
+                for (int i = 0; i < length && in.read() != -1; i++) {
+                    // the body, counted in bytes as it is sent: not needed
+                }
+                answer = handler.answer(new Request(parts.length > 1 ? parts[1] : "/", headers));
+            } catch (RuntimeException e) { // a handler's mistake, or a bad length: the next request is still answered
+                answer = reply(500, "", e.toString());
+            }
             OutputStream out = s.getOutputStream();
-            out.write(handler.answer(new Request(parts.length > 1 ? parts[1] : "/", headers)));
+            out.write(answer);
             out.flush();
         } catch (IOException ignored) {
             // closed, or the caller hung up

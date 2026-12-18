@@ -4,7 +4,6 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.Locale;
 
 /** Keep the release text and its matching installer together. */
 final class UpdateRelease {
@@ -21,7 +20,8 @@ final class UpdateRelease {
         try {
             java.net.URL u = new java.net.URL(url);
             if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
-            String host = u.getHost().toLowerCase(Locale.ROOT);
+            String host = Util.host(url);
+            if (host == null) return false;
             return host.equals("github.com")
                     || host.equals("objects.githubusercontent.com")
                     || host.equals("release-assets.githubusercontent.com")

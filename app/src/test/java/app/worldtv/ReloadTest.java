@@ -228,6 +228,43 @@ public class ReloadTest {
     }
 
     @Test
+    public void anotherGenreOrLanguageDoesntDownloadAWorldwideSearchAgain() throws Exception {
+        serve("/json/stations/search", new String[]{"[" + station("j1", "Jazz One", "jazz") + ","
+                + station("j2", "Jazz Rock", "rock") + "]", null, null});
+        AtomicLong now = new AtomicLong(System.currentTimeMillis());
+        RadioRepository r = radio(null, 60 * 60_000, now);
+        List<Channel> all = new ArrayList<>();
+        new RadioBrowse.Query(null, null, "jazz", "en").load(r, added -> all.addAll(added));
+        assertEquals(2, all.size());
+        assertEquals(1, count(full, "/json/stations/search"));
+        // Rock only: the stations found are filtered again, not downloaded again.
+        List<Channel> rock = new ArrayList<>();
+        new RadioBrowse.Query(null, "rock", "jazz", "en").load(r, added -> rock.addAll(added));
+        assertEquals(1, rock.size());
+        assertEquals("Jazz Rock", rock.get(0).name);
+        // A search worldwide doesn't ask the directory for a broadcast language: in another, it is the same search,
+        // still in memory.
+        new RadioBrowse.Query(null, null, "jazz", "fr").load(r, added -> true);
+        assertEquals(1, count(full, "/json/stations/search"));
+        // Another search is downloaded, and so is this one once it is older than Refresh lists.
+        r.search("rock", added -> true);
+        assertEquals(2, count(full, "/json/stations/search"));
+        now.addAndGet(60 * 60_000 + 1);
+        r.search("jazz", added -> true);
+        assertEquals(3, count(full, "/json/stations/search"));
+        // One that was stopped halfway is never kept as if complete.
+        r.clear();
+        try {
+            r.search("jazz", added -> false);
+            fail("not stopped");
+        } catch (IOException cancelled) {
+            // moved on
+        }
+        r.search("jazz", added -> true);
+        assertEquals(5, count(full, "/json/stations/search"));
+    }
+
+    @Test
     public void onlyTheStationListsUsedLastStayOnDisk() throws Exception {
         List<String> codes = new ArrayList<>();
         for (int i = 0; i < RadioRepository.MAX_SAVED_LISTS + 2; i++) codes.add("C" + (char) ('A' + i));
@@ -432,6 +469,67 @@ public class ReloadTest {
         // What identifies the new copy is kept: next time it is asked for only when it changed.
         assertFalse(Http.download(base + "/api/countries.json", f, true));
         assertEquals("\"c1\"|null", asked.get("/api/countries.json"));
+    }
+
+    @Test
+    public void offlineWithAListThatCantBeReadTheChannelsMergedLastTimeStillShow() throws Exception {
+        // Nothing is served: offline. The lists on disk are damaged, cut short, so they can't be merged, and the
+        // merged catalog was made from downloads since replaced.
+        File dir = Fakes.tempDir();
+        for (String n : TvRepository.FILES) Files.write(new File(dir, n).toPath(), "[{".getBytes(StandardCharsets.UTF_8));
+        TvRepository.Catalog last = new TvRepository.Catalog();
+        Channel one = Fakes.channel("one.fr", "Channel One", "https://example.com/one.m3u8");
+        one.country = "FR";
+        last.all.add(one);
+        File catalog = new File(dir, "catalog.bin");
+        TvRepository.write(last, catalog, "made from downloads since replaced");
+        TvRepository.maxAgeMs = 24L * 60 * 60_000;
+        TvRepository tv = new TvRepository();
+        tv.load(dir, base + "/api/", false, m -> { });
+        assertEquals(1, tv.data().all.size());
+        assertEquals("Channel One", tv.data().all.get(0).name);
+        assertEquals(1, tv.data().byCountry.get("FR").size());
+
+        // Refresh channel list says so: the failure is shown, and what is on screen stays.
+        try {
+            tv.load(dir, base + "/api/", true, m -> { });
+            fail("a refresh that failed said nothing");
+        } catch (IOException expected) {
+            assertEquals("Channel One", tv.data().all.get(0).name);
+        }
+
+        // A catalog cut short isn't shown: the failure stands.
+        byte[] whole = Files.readAllBytes(catalog.toPath());
+        Files.write(catalog.toPath(), Arrays.copyOf(whole, whole.length - 4));
+        try {
+            new TvRepository().load(dir, base + "/api/", false, m -> { });
+            fail("a damaged catalog was shown");
+        } catch (IOException expected) {
+            // no channel list
+        }
+    }
+
+    @Test
+    public void aListDownloadedWhileTheClockWasAheadIsntFreshForEver() throws Exception {
+        TvRepository.maxAgeMs = 24L * 60 * 60_000;
+        File dir = Fakes.tempDir();
+        File channels = new File(dir, "channels.json"), blocklist = new File(dir, "blocklist.json");
+        Files.write(channels.toPath(), "[]".getBytes(StandardCharsets.UTF_8));
+        Files.write(blocklist.toPath(), "[]".getBytes(StandardCharsets.UTF_8));
+        long ahead = System.currentTimeMillis() + 10L * 24 * 60 * 60_000; // ten days ahead
+        assertTrue(channels.setLastModified(ahead));
+        assertTrue(blocklist.setLastModified(ahead));
+        assertFalse("ten days in the future, and the list was taken as new", TvRepository.fresh(channels));
+        assertFalse(TvRepository.fresh(blocklist));
+        // Found unchanged on the server now: fresh from now, though the file keeps the time of its content.
+        Http.keep(channels, new String[]{"\"v1\"", null});
+        assertTrue(TvRepository.fresh(channels));
+        assertEquals(ahead / 1000, channels.lastModified() / 1000);
+        // An optional list that couldn't be had, last tried in the future, is asked for again too.
+        File tried = new File(dir, "blocklist.json.tried");
+        Files.write(tried.toPath(), new byte[0]);
+        assertTrue(tried.setLastModified(ahead));
+        assertFalse(TvRepository.fresh(blocklist));
     }
 
     @Test
@@ -745,7 +843,11 @@ public class ReloadTest {
         assertFalse(stats.recentlyFailed(single));
         stats.forgetFailing(); // nothing left to forget
         assertEquals(6, stats.hiddenChanges());
-        stats.clear();
+        stats.clear(); // nothing was failing any more: nothing that was hidden is back
+        assertEquals(6, stats.hiddenChanges());
+        stats.failed(single);
         assertEquals(7, stats.hiddenChanges());
+        stats.clear(); // B, with the rest
+        assertEquals(8, stats.hiddenChanges());
     }
 }

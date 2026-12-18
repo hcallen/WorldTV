@@ -115,6 +115,22 @@ final class I18nAsia {
         a("Groups", "分组", "グループ", "그룹", "समूह", "Nhóm", "กลุ่ม", "Grup");
         a("New group", "新建分组", "新しいグループ", "새 그룹", "नया समूह", "Nhóm mới", "กลุ่มใหม่", "Grup baru");
         a("Group name", "分组名称", "グループ名", "그룹 이름", "समूह का नाम", "Tên nhóm", "ชื่อกลุ่ม", "Nama grup");
+        a("Sort: %s", "排序：%s", "並び順：%s", "정렬: %s", "क्रम: %s", "Sắp xếp: %s", "เรียงลำดับ: %s", "Urutan: %s");
+        a("Your own order", "自定义顺序", "自分の順番", "내가 정한 순서", "आपका अपना क्रम", "Thứ tự của bạn", "ลำดับของคุณเอง", "Urutan Anda sendiri");
+        a("A to Z", "按名称 A–Z", "名前順 (A–Z)", "이름순 (A–Z)", "A से Z", "Từ A đến Z", "A ถึง Z", "A sampai Z");
+        a("Watched most often", "观看次数最多", "視聴回数が多い順", "가장 자주 본 순", "सबसे ज़्यादा बार देखे गए", "Xem nhiều lần nhất", "ดูบ่อยที่สุด", "Paling sering ditonton");
+        a("Played most often", "收听次数最多", "再生回数が多い順", "가장 자주 들은 순", "सबसे ज़्यादा बार सुने गए", "Nghe nhiều lần nhất", "ฟังบ่อยที่สุด", "Paling sering didengarkan");
+        a("Watched longest", "观看时间最长", "視聴時間が長い順", "가장 오래 본 순", "सबसे ज़्यादा देर देखे गए", "Xem lâu nhất", "ดูนานที่สุด", "Paling lama ditonton");
+        a("Played longest", "收听时间最长", "再生時間が長い順", "가장 오래 들은 순", "सबसे ज़्यादा देर सुने गए", "Nghe lâu nhất", "ฟังนานที่สุด", "Paling lama didengarkan");
+        a("Watched once", "看过 1 次", "1回視聴", "1회 시청", "1 बार देखा गया", "Đã xem 1 lần", "ดูแล้ว 1 ครั้ง", "Ditonton 1 kali");
+        a("Watched %d times", "看过 %d 次", "%d回視聴", "%d회 시청", "%d बार देखा गया", "Đã xem %d lần", "ดูแล้ว %d ครั้ง", "Ditonton %d kali");
+        a("Played once", "听过 1 次", "1回再生", "1회 청취", "1 बार सुना गया", "Đã nghe 1 lần", "ฟังแล้ว 1 ครั้ง", "Didengarkan 1 kali");
+        a("Played %d times", "听过 %d 次", "%d回再生", "%d회 청취", "%d बार सुना गया", "Đã nghe %d lần", "ฟังแล้ว %d ครั้ง", "Didengarkan %d kali");
+        a("Move up or down", "上移或下移", "上下に移動", "위아래로 이동", "ऊपर या नीचे ले जाएँ", "Di chuyển lên hoặc xuống", "ย้ายขึ้นหรือลง", "Pindahkan ke atas atau bawah");
+        a("▲ ▼  ·  move it", "▲ ▼  ·  移动", "▲ ▼  ·  移動", "▲ ▼  ·  이동", "▲ ▼  ·  स्थान बदलें", "▲ ▼  ·  di chuyển", "▲ ▼  ·  ย้าย", "▲ ▼  ·  pindahkan");
+        a("OK  ·  leave it here", "OK  ·  放在这里", "OK  ·  ここに置く", "OK  ·  여기에 두기", "OK  ·  यहीं रखें", "OK  ·  đặt ở đây", "OK  ·  วางไว้ตรงนี้", "OK  ·  taruh di sini");
+        a("BACK  ·  put it back", "返回  ·  放回原处", "戻る  ·  元に戻す", "뒤로  ·  제자리로", "BACK  ·  वापस पहले की जगह", "QUAY LẠI  ·  trả về chỗ cũ", "BACK  ·  วางกลับที่เดิม", "KEMBALI  ·  kembalikan");
+        a("Hold OK  ·  move it, or change its groups", "按住 OK  ·  移动或更改分组", "OK 長押し  ·  移動・グループの変更", "OK 길게 누르기  ·  이동 또는 그룹 변경", "OK दबाए रखें  ·  स्थान बदलें या समूह बदलें", "Giữ OK  ·  di chuyển hoặc đổi nhóm", "กด OK ค้าง  ·  ย้ายหรือเปลี่ยนกลุ่ม", "Tahan OK  ·  pindahkan atau ubah grup");
         a("Open in multi-view", "在多画面中打开", "マルチビューで開く", "멀티뷰로 열기", "मल्टी-व्यू में खोलें", "Mở trong đa màn hình", "เปิดแบบหลายจอ", "Buka di multi-view");
         a("Edit", "编辑", "編集", "편집", "बदलें", "Sửa", "แก้ไข", "Edit");
         a("Rename", "重命名", "名前を変更", "이름 바꾸기", "नाम बदलें", "Đổi tên", "เปลี่ยนชื่อ", "Ganti nama");
@@ -132,7 +148,6 @@ final class I18nAsia {
         a("Delete all groups", "删除所有分组", "すべてのグループを削除", "모든 그룹 삭제", "सभी समूह हटाएँ", "Xóa tất cả nhóm", "ลบกลุ่มทั้งหมด", "Hapus semua grup");
         a("No groups", "没有分组", "グループはありません", "그룹 없음", "कोई समूह नहीं", "Không có nhóm nào", "ไม่มีกลุ่ม", "Tidak ada grup");
         a("All groups deleted", "已删除所有分组", "すべてのグループを削除しました", "모든 그룹을 삭제했습니다", "सभी समूह हटा दिए गए", "Đã xóa tất cả nhóm", "ลบกลุ่มทั้งหมดแล้ว", "Semua grup dihapus");
-        a("The first %d of %d channels", "前 %d 个频道，共 %d 个", "最初の %d チャンネル（全 %d）", "처음 %d개 채널 (전체 %d개)", "%2$d में से पहले %1$d चैनल", "%d kênh đầu trong %d kênh", "%d ช่องแรกจาก %d ช่อง", "%d saluran pertama dari %d");
         a("Time, busiest month, top channels and more", "时长、最活跃的月份、最常看的频道等", "視聴時間、最も多かった月、よく見たチャンネルなど", "시간, 가장 활발한 달, 많이 본 채널 등", "समय, सबसे व्यस्त महीना, सबसे ज़्यादा देखे चैनल और बहुत कुछ", "Thời gian, tháng sôi nổi nhất, kênh xem nhiều và hơn nữa", "เวลา เดือนที่ดูมากที่สุด ช่องที่ดูบ่อย และอื่น ๆ", "Waktu, bulan tersibuk, saluran teratas, dan lainnya");
         a("didn't work last time", "上次无法播放", "前回は再生できませんでした", "지난번에 재생되지 않음", "पिछली बार नहीं चला", "lần trước không phát được", "ครั้งก่อนเล่นไม่ได้", "terakhir kali tidak berfungsi");
         a("Switch stream", "切换播放源", "ストリームを切り替え", "스트림 전환", "स्ट्रीम बदलें", "Đổi nguồn phát", "สลับสตรีม", "Ganti sumber siaran");
@@ -276,6 +291,7 @@ final class I18nAsia {
         a("Sync & data", "同步和数据", "同期とデータ", "동기화 및 데이터", "सिंक और डेटा", "Đồng bộ & dữ liệu", "ซิงก์และข้อมูล", "Sinkronisasi & data");
         a("Hold OK  ·  remove", "长按 OK  ·  移除", "OK 長押し  ·  削除", "OK 길게  ·  삭제", "OK दबाए रखें  ·  हटाएँ", "Giữ OK  ·  xóa", "กด OK ค้าง  ·  ลบ", "Tahan OK  ·  hapus");
         a("◀ ▶  ·  other filters", "◀ ▶  ·  其他筛选", "◀ ▶  ·  他の絞り込み", "◀ ▶  ·  다른 필터", "◀ ▶  ·  अन्य फ़िल्टर", "◀ ▶  ·  bộ lọc khác", "◀ ▶  ·  ตัวกรองอื่น", "◀ ▶  ·  filter lain");
+        a("◀ ▶  ·  more for this group", "◀ ▶  ·  此分组的更多操作", "◀ ▶  ·  このグループのその他の操作", "◀ ▶  ·  이 그룹의 다른 기능", "◀ ▶  ·  इस समूह के लिए और विकल्प", "◀ ▶  ·  thêm cho nhóm này", "◀ ▶  ·  เพิ่มเติมสำหรับกลุ่มนี้", "◀ ▶  ·  lainnya untuk grup ini");
         a("OK  ·  choose", "OK  ·  选择", "OK  ·  選ぶ", "OK  ·  선택", "OK  ·  चुनें", "OK  ·  chọn", "OK  ·  เลือก", "OK  ·  pilih");
 
         // ---- Globe
@@ -446,7 +462,8 @@ final class I18nAsia {
         a("◀  ·  show the menu", "◀  ·  显示菜单", "◀  ·  メニューを表示", "◀  ·  메뉴 표시", "◀  ·  मेन्यू दिखाएं", "◀  ·  hiện menu", "◀  ·  แสดงเมนู", "◀  ·  tampilkan menu");
         a("◀ or BACK  ·  show the menu", "◀ 或返回  ·  显示菜单", "◀ または戻る  ·  メニューを表示", "◀ 또는 뒤로  ·  메뉴 표시", "◀ या BACK  ·  मेन्यू दिखाएं", "◀ hoặc QUAY LẠI  ·  hiện menu", "◀ หรือ BACK  ·  แสดงเมนู", "◀ atau KEMBALI  ·  tampilkan menu");
         a("BACK  ·  show the menu", "返回  ·  显示菜单", "戻る  ·  メニューを表示", "뒤로  ·  메뉴 표시", "BACK  ·  मेन्यू दिखाएं", "QUAY LẠI  ·  hiện menu", "BACK  ·  แสดงเมนู", "KEMBALI  ·  tampilkan menu");
-        a("▲ at the top  ·  choose a group", "在顶部按 ▲  ·  选择分组", "先頭で ▲  ·  グループを選択", "맨 위에서 ▲  ·  그룹 선택", "सबसे ऊपर ▲  ·  समूह चुनें", "▲ ở đầu danh sách  ·  chọn nhóm", "▲ ที่บนสุด  ·  เลือกกลุ่ม", "▲ di paling atas  ·  pilih grup");
+        a("▲ at the top  ·  choose, sort or edit the group", "在顶部按 ▲  ·  选择、排序或编辑分组", "先頭で ▲  ·  グループの選択・並べ替え・編集", "맨 위에서 ▲  ·  그룹 선택, 정렬 또는 편집", "सबसे ऊपर ▲  ·  समूह चुनें, क्रम बदलें या संपादित करें", "▲ ở đầu danh sách  ·  chọn, sắp xếp hoặc sửa nhóm", "▲ ที่บนสุด  ·  เลือก จัดเรียง หรือแก้ไขกลุ่ม", "▲ di paling atas  ·  pilih, urutkan, atau edit grup");
+        a("▲ at the top  ·  choose or edit the group", "在顶部按 ▲  ·  选择或编辑分组", "先頭で ▲  ·  グループの選択・編集", "맨 위에서 ▲  ·  그룹 선택 또는 편집", "सबसे ऊपर ▲  ·  समूह चुनें या संपादित करें", "▲ ở đầu danh sách  ·  chọn hoặc sửa nhóm", "▲ ที่บนสุด  ·  เลือกหรือแก้ไขกลุ่ม", "▲ di paling atas  ·  pilih atau edit grup");
         a("▲ at the top  ·  go to the filters", "在顶部按 ▲  ·  前往筛选", "先頭で ▲  ·  絞り込みへ", "맨 위에서 ▲  ·  필터로 이동", "सबसे ऊपर ▲  ·  फ़िल्टर पर जाएं", "▲ ở đầu danh sách  ·  đến bộ lọc", "กด ▲ ที่ด้านบนสุด  ·  ไปที่ตัวกรอง", "▲ di paling atas  ·  ke filter");
         a("Hold ▲ ▼  ·  jump by letter", "按住 ▲ ▼  ·  按字母跳转", "▲ ▼ 長押し  ·  頭文字で移動", "▲ ▼ 길게 누르기  ·  첫 글자로 이동", "▲ ▼ दबाए रखें  ·  अक्षर से जाएँ", "Giữ ▲ ▼  ·  nhảy theo chữ cái", "กด ▲ ▼ ค้าง  ·  ข้ามตามตัวอักษร", "Tahan ▲ ▼  ·  lompat per huruf");
         a("Hold OK  ·  remove from this list", "按住 OK  ·  从此列表移除", "OK 長押し  ·  この一覧から削除", "OK 길게 누르기  ·  이 목록에서 삭제", "OK दबाए रखें  ·  इस सूची से हटाएं", "Giữ OK  ·  xóa khỏi danh sách này", "กด OK ค้าง  ·  ลบออกจากรายการนี้", "Tahan OK  ·  hapus dari daftar ini");
@@ -456,6 +473,7 @@ final class I18nAsia {
         a("OK  ·  search", "OK  ·  搜索", "OK  ·  検索", "OK  ·  검색", "OK  ·  खोजें", "OK  ·  tìm kiếm", "OK  ·  ค้นหา", "OK  ·  cari");
         a("Type a name, then ✓ on the keyboard", "输入名称，然后按键盘上的 ✓", "名前を入力して、キーボードの ✓", "이름을 입력한 다음 키보드의 ✓", "नाम लिखें, फिर कीबोर्ड पर ✓", "Nhập tên, rồi nhấn ✓ trên bàn phím", "พิมพ์ชื่อ แล้วกด ✓ บนแป้นพิมพ์", "Ketik nama, lalu ✓ di keyboard");
         a("▼  ·  results", "▼  ·  结果", "▼  ·  結果", "▼  ·  결과", "▼  ·  नतीजे", "▼  ·  kết quả", "▼  ·  ผลลัพธ์", "▼  ·  hasil");
+        a("▼  ·  back to the list", "▼  ·  返回列表", "▼  ·  リストに戻る", "▼  ·  목록으로 돌아가기", "▼  ·  सूची पर वापस", "▼  ·  về danh sách", "▼  ·  กลับไปที่รายการ", "▼  ·  kembali ke daftar");
 
 
         a("Show captions", "显示字幕", "字幕を表示", "자막 표시", "कैप्शन दिखाएँ", "Hiện phụ đề", "แสดงคำบรรยาย", "Tampilkan teks");

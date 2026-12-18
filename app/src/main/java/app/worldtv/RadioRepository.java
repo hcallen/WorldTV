@@ -50,45 +50,24 @@ final class RadioRepository {
     private volatile List<Channel> popular;
     // Station lists are kept for the countries and languages used most recently, not all of them: the cache
     // otherwise lives for a day. A country can hold a few dozen stations or many thousands, so countries are
-    // limited by their stations in all.
+    // limited by their stations in all. Tests look at what is kept.
     static final int MAX_COUNTRY_STATIONS = 20_000;
-    private final Map<String, List<Channel>> byCountry = recentLists(MAX_COUNTRY_STATIONS);
-    private final Map<String, List<Channel>> byLanguage = recent(8);
+    final Map<String, List<Channel>> byCountry = Util.recentLists(MAX_COUNTRY_STATIONS);
+    final Map<String, List<Channel>> byLanguage = Util.recent(8);
+    /**
+     * Searches worldwide whose stations all arrived, for a while: a new genre or language is applied to them here, not
+     * by downloading every page again. In memory only, limited by their stations in all.
+     */
+    static final int MAX_SEARCH_STATIONS = 10_000;
+    final Map<String, List<Channel>> searches = Util.recentLists(MAX_SEARCH_STATIONS);
 
-    /** A map that keeps the lists used most recently, {@code max} items in all; the newest list always stays. */
-    static <V> Map<String, List<V>> recentLists(int max) {
-        return Collections.synchronizedMap(new java.util.LinkedHashMap<String, List<V>>(16, 0.75f, true) {
-            @Override
-            public List<V> put(String key, List<V> list) {
-                List<V> before = super.put(key, list);
-                int total = 0;
-                for (List<V> l : values()) total += l.size();
-                // Oldest use first; the one just added is last.
-                for (java.util.Iterator<Map.Entry<String, List<V>>> it = entrySet().iterator(); total > max && size() > 1; ) {
-                    total -= it.next().getValue().size();
-                    it.remove();
-                }
-                return before;
-            }
-        });
-    }
-
-    /** A map that keeps only the {@code max} entries used most recently. */
-    static <V> Map<String, V> recent(int max) {
-        return Collections.synchronizedMap(new java.util.LinkedHashMap<String, V>(max + 1, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<String, V> eldest) {
-                return size() > max;
-            }
-        });
-    }
     private volatile int hostIndex = 0;
     private volatile long maxAgeMs = 24L * 60 * 60 * 1000;
     /**
      * When each list in memory was downloaded (by its key on disk, see {@link #saved}): each is due by itself, so
-     * one list due doesn't make the others be read again.
+     * one list due doesn't make the others be read again. Only lists still in memory have theirs.
      */
-    private final Map<String, Long> fetched = new java.util.concurrent.ConcurrentHashMap<>();
+    final Map<String, Long> fetched = new java.util.concurrent.ConcurrentHashMap<>();
     /** What time it is, for how old the lists are; tests set their own. */
     java.util.function.LongSupplier clock = System::currentTimeMillis;
 
@@ -103,7 +82,7 @@ final class RadioRepository {
      */
     private boolean fresh(String key) {
         Long at = fetched.get(key);
-        return at != null && clock.getAsLong() - at <= maxAgeMs;
+        return at != null && Util.fresh(at, clock.getAsLong(), maxAgeMs);
     }
 
     /** The countries in memory, named as the menu names them now; null until loaded, or when due. */
@@ -137,6 +116,7 @@ final class RadioRepository {
         popular = null;
         byCountry.clear();
         byLanguage.clear();
+        searches.clear();
         fetched.clear();
     }
 
@@ -218,8 +198,7 @@ final class RadioRepository {
         try {
             T t = DataFile.read(f, SAVED_FORMAT, key, in -> {
                 at[0] = in.readLong();
-                long age = now - at[0];
-                if (age < 0 || age >= maxAgeMs) throw new IOException("Due"); // not read any further
+                if (!Util.fresh(at[0], now, maxAgeMs)) throw new IOException("Due"); // not read any further
                 return parser.read(in);
             });
             fetched.put(key, at[0]); // due when it is due on disk, not a refresh interval from now
@@ -300,17 +279,8 @@ final class RadioRepository {
 
     /** Every station in a country, fetched in pages. Cached once complete. */
     List<Channel> byCountry(String code, PageListener listener) throws IOException {
-        String key = "country-" + code;
-        List<Channel> l = fresh(key) ? byCountry.get(code) : null;
-        if (l == null && (l = savedStations(key)) != null) byCountry.put(code, l);
-        if (l != null) {
-            listener.onPage(l);
-            return l;
-        }
-        l = allPages("/json/stations/bycountrycodeexact/" + code + "?" + FILTER, listener);
-        byCountry.put(code, l);
-        saveStations(key, l);
-        return l;
+        return stationList(byCountry, "country-", code, true, listener,
+                () -> allPages("/json/stations/bycountrycodeexact/" + code + "?" + FILTER, listener));
     }
 
     List<Channel> popular() throws IOException {
@@ -324,24 +294,62 @@ final class RadioRepository {
     /** Popular stations worldwide in a broadcast language (ISO 639-1 code). Cached by language code. */
     List<Channel> byLanguage(String iso2) throws IOException {
         String key = iso2.toLowerCase(java.util.Locale.ROOT);
-        List<Channel> cached = fresh("language-" + key) ? byLanguage.get(key) : null;
-        if (cached == null) cached = savedStations("language-" + key);
-        if (cached != null) {
-            byLanguage.put(key, cached);
-            return cached;
-        }
-        String english = new java.util.Locale(key).getDisplayLanguage(java.util.Locale.ENGLISH)
-                .toLowerCase(java.util.Locale.ROOT);
-        List<Channel> out = stations("/json/stations/search?language=" + URLEncoder.encode(english, "UTF-8")
-                + "&" + FILTER + "&limit=200");
-        byLanguage.put(key, out);
-        saveStations("language-" + key, out);
-        return out;
+        return stationList(byLanguage, "language-", key, true, null, () -> {
+            String english = new java.util.Locale(key).getDisplayLanguage(java.util.Locale.ENGLISH)
+                    .toLowerCase(java.util.Locale.ROOT);
+            return stations("/json/stations/search?language=" + URLEncoder.encode(english, "UTF-8")
+                    + "&" + FILTER + "&limit=200");
+        });
     }
 
-    /** Every station whose name matches, fetched in pages. */
+    /** Every station whose name matches, fetched in pages. Kept for a while once complete, in memory only. */
     List<Channel> search(String q, PageListener listener) throws IOException {
-        return allPages("/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") + "&" + FILTER, listener);
+        return stationList(searches, "search:", q, false, listener,
+                () -> allPages("/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") + "&" + FILTER, listener));
+    }
+
+    private interface Fetch {
+        List<Channel> get() throws IOException;
+    }
+
+    /**
+     * A list of stations, kept in {@code kept} by its id and noted by {@code prefix + id}: from memory while it is
+     * fresh, otherwise from disk while that is (when {@code onDisk}), otherwise fetched and kept.
+     *
+     * @param listener gets a kept list in one go, and may stop it as it stops a download; or null
+     */
+    private List<Channel> stationList(Map<String, List<Channel>> kept, String prefix, String id, boolean onDisk,
+                                      PageListener listener, Fetch fetch) throws IOException {
+        String key = prefix + id;
+        List<Channel> l = fresh(key) ? kept.get(id) : null;
+        if (l == null && onDisk && (l = savedStations(key)) != null) keep(kept, prefix, id, l);
+        if (l != null) {
+            if (listener != null) tell(listener, l);
+            return l;
+        }
+        l = fetch.get();
+        if (onDisk) saveStations(key, l);
+        else fetched.put(key, clock.getAsLong());
+        keep(kept, prefix, id, l);
+        return l;
+    }
+
+    /**
+     * Keeps a list in memory. The times of the lists this leaves out go too: only theirs, not that of a list another
+     * thread has just noted and is about to keep.
+     */
+    private void keep(Map<String, List<Channel>> kept, String prefix, String id, List<Channel> l) {
+        List<String> had;
+        synchronized (kept) {
+            had = new ArrayList<>(kept.keySet());
+        }
+        kept.put(id, l);
+        for (String k : had) if (!kept.containsKey(k)) fetched.remove(prefix + k);
+    }
+
+    /** Hands stations to the listener; it may stop them there (the viewer moved on). */
+    private static void tell(PageListener listener, List<Channel> stations) throws IOException {
+        if (!listener.onPage(stations)) throw new IOException("Cancelled");
     }
 
     /** Fetches a station query page by page until the directory runs out, reporting each page. */
@@ -353,7 +361,7 @@ final class RadioRepository {
             JSONArray a = fetchArray(path + "&offset=" + offset + "&limit=" + PAGE);
             List<Channel> added = stations(a, seen, same);
             out.addAll(added);
-            if (!listener.onPage(added)) throw new IOException("Cancelled");
+            tell(listener, added);
             if (a.length() < PAGE) return out;
         }
     }

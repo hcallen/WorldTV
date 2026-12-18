@@ -1,0 +1,137 @@
+package app.worldtv;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.Assert.*;
+
+/** The station lists radio keeps in memory: how many, and what is noted of the ones it no longer keeps. */
+public class RadioMemoryTest {
+    private ServerSocket server;
+    private RadioRepository radio;
+    /** What each list holds: by country code, by searched name, or by language, as the directory is asked. */
+    private final Map<String, Integer> sizes = new java.util.concurrent.ConcurrentHashMap<>();
+    private final AtomicInteger asked = new AtomicInteger();
+
+    @Before
+    public void start() throws IOException {
+        server = TestServer.start(this::answer);
+        radio = new RadioRepository(null, "http://127.0.0.1:" + server.getLocalPort()); // in memory only
+    }
+
+    @After
+    public void stop() throws IOException {
+        server.close();
+    }
+
+    /** As the directory answers: the page asked for (offset, limit) of the list's stations. */
+    private byte[] answer(TestServer.Request r) {
+        asked.incrementAndGet();
+        int q = r.path.indexOf('?');
+        String path = r.path.substring(0, q), list = null;
+        Map<String, String> params = new HashMap<>();
+        for (String p : r.path.substring(q + 1).split("&")) params.put(p.substring(0, p.indexOf('=')), p.substring(p.indexOf('=') + 1));
+        if (path.startsWith("/json/stations/bycountrycodeexact/")) list = path.substring(path.lastIndexOf('/') + 1);
+        else if (params.containsKey("name")) list = params.get("name");
+        else if (params.containsKey("language")) list = params.get("language");
+        Integer size = list != null ? sizes.get(list) : null;
+        if (size == null) return TestServer.reply(404, "", "");
+        int from = Integer.parseInt(params.getOrDefault("offset", "0"));
+        int until = Math.min(size, from + Integer.parseInt(params.getOrDefault("limit", "100000")));
+        StringBuilder b = new StringBuilder("[");
+        for (int i = from; i < until; i++) {
+            if (i > from) b.append(',');
+            b.append("{\"stationuuid\":\"").append(list).append(i).append("\",\"name\":\"Station ").append(i)
+                    .append("\",\"url_resolved\":\"http://s.example/").append(list).append('/').append(i).append("\"}");
+        }
+        return TestServer.reply(200, "Content-Type: application/json\r\n", b.append(']').toString());
+    }
+
+    @Test
+    public void theTimesOfListsNoLongerKeptGoToo() throws Exception {
+        // Two countries of 12 000 stations are more than the 20 000 kept: the first goes.
+        sizes.put("AA", 12_000);
+        sizes.put("BB", 12_000);
+        radio.byCountry("AA", added -> true);
+        assertTrue(radio.fetched.containsKey("country-AA"));
+        radio.byCountry("BB", added -> true);
+        assertFalse("the first country is still kept", radio.byCountry.containsKey("AA"));
+        assertFalse("its time stayed for good", radio.fetched.containsKey("country-AA"));
+        assertTrue(radio.fetched.containsKey("country-BB"));
+
+        // The stations of nine languages: the first goes, eight are kept.
+        String[] codes = {"de", "fr", "es", "it", "nl", "pt", "pl", "sv", "da"};
+        for (String name : new String[]{"german", "french", "spanish", "italian", "dutch", "portuguese", "polish",
+                "swedish", "danish"}) sizes.put(name, 1); // as the directory is asked for them
+        for (String code : codes) radio.byLanguage(code);
+        assertFalse("the first language is still kept", radio.byLanguage.containsKey("de"));
+        assertFalse("its time stayed for good", radio.fetched.containsKey("language-de"));
+        assertTrue(radio.fetched.containsKey("language-fr"));
+        assertTrue(radio.fetched.containsKey("language-da"));
+
+        // Two searches of 6 000 stations are more than the 10 000 kept.
+        sizes.put("one", 6_000);
+        sizes.put("two", 6_000);
+        radio.search("one", added -> true);
+        radio.search("two", added -> true);
+        assertFalse("the first search is still kept", radio.searches.containsKey("one"));
+        assertFalse(radio.fetched.containsKey("search:one"));
+        assertTrue(radio.searches.containsKey("two"));
+        int before = asked.get();
+        radio.search("one", added -> true);
+        assertEquals("downloaded again: three pages of 2 000 and the empty fourth", before + 4, asked.get());
+
+        // The countries kept are untouched by the languages and the searches.
+        assertTrue(radio.fetched.containsKey("country-BB"));
+        assertTrue(radio.byCountry.containsKey("BB"));
+    }
+
+    @Test
+    public void refreshListsForgetsEveryListInMemory() throws Exception {
+        sizes.put("AA", 2);
+        sizes.put("jazz", 3);
+        sizes.put("german", 1);
+        radio.byCountry("AA", added -> true);
+        radio.search("jazz", added -> true);
+        radio.byLanguage("de");
+        assertEquals(3, radio.fetched.size());
+        radio.clear();
+        assertTrue("the searches were kept", radio.searches.isEmpty());
+        assertTrue(radio.byCountry.isEmpty());
+        assertTrue(radio.byLanguage.isEmpty());
+        assertTrue(radio.fetched.isEmpty());
+    }
+
+    /** The viewer moved on: a list kept in memory is stopped there too, as one being downloaded is. */
+    @Test
+    public void aListKeptInMemoryIsStoppedAsADownloadIs() throws Exception {
+        sizes.put("jazz", 3);
+        sizes.put("AA", 2);
+        radio.search("jazz", added -> true);
+        radio.byCountry("AA", added -> true);
+        List<Integer> told = new ArrayList<>();
+        try {
+            radio.search("jazz", added -> told.add(added.size()) && false);
+            fail("the search went on after it was stopped");
+        } catch (IOException cancelled) {
+            assertEquals("Cancelled", cancelled.getMessage());
+        }
+        try {
+            radio.byCountry("AA", added -> told.add(added.size()) && false);
+            fail("the country went on after it was stopped");
+        } catch (IOException cancelled) {
+            assertEquals("Cancelled", cancelled.getMessage());
+        }
+        assertEquals("each was told its stations once, from memory", List.of(3, 2), told);
+        assertEquals("nothing was downloaded again", 2, asked.get());
+    }
+}

@@ -55,7 +55,9 @@ final class Diagnostics {
     private static final int MAX_READ_BYTES = 512 * 1024;
     private static final int RECENT = 60;
 
-    private static File dir;
+    private static volatile File dir;
+    /** Held while the files are written or deleted; the class itself only while the events in memory change. */
+    private static final Object FILES = new Object();
     private static Context app;
     private static ExecutorService writer;
     private static File session; // this one's events
@@ -86,12 +88,7 @@ final class Diagnostics {
         dir = folder;
         newSession();
         if (writer == null) {
-            writer = Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "wtv-log");
-                t.setDaemon(true);
-                t.setPriority(Thread.MIN_PRIORITY);
-                return t;
-            });
+            writer = Executors.newSingleThreadExecutor(r -> Util.thread(r, "wtv-log", Thread.MIN_PRIORITY, true));
         }
     }
 
@@ -144,20 +141,24 @@ final class Diagnostics {
         return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date(ms));
     }
 
-    private static synchronized void append(File file, String line) {
-        if (!dir.isDirectory() && !dir.mkdirs()) return;
-        try {
-            if (!file.exists()) {
-                line = VERSION + version() + "\n" + line;
-                trim();
-            } else if (file.length() > MAX_SESSION_BYTES) {
-                String all = read(file);
-                int half = all.indexOf('\n', all.length() / 2) + 1;
-                write(file, VERSION + version() + "\n" + time(System.currentTimeMillis()) + "\t(older events removed)\n"
-                        + all.substring(half), false);
+    /** On the log's own thread: the screen's thread never waits for the files while it logs. */
+    private static void append(File file, String line) {
+        File folder = file.getParentFile();
+        synchronized (FILES) {
+            if (!folder.isDirectory() && !folder.mkdirs()) return;
+            try {
+                if (!file.exists()) {
+                    line = VERSION + version() + "\n" + line;
+                    trim();
+                } else if (file.length() > MAX_SESSION_BYTES) {
+                    String all = read(file);
+                    int half = all.indexOf('\n', all.length() / 2) + 1;
+                    write(file, VERSION + version() + "\n" + time(System.currentTimeMillis()) + "\t(older events removed)\n"
+                            + all.substring(half), false);
+                }
+                write(file, line, true);
+            } catch (IOException ignored) {
             }
-            write(file, line, true);
-        } catch (IOException ignored) {
         }
     }
 
@@ -183,12 +184,15 @@ final class Diagnostics {
     private static final Pattern ADDRESS = Pattern.compile("(?i)\\b[a-z][a-z0-9+.-]*://[^\\s\"'<>\\])]+");
     private static final Pattern HOST = Pattern.compile("(?i)\\b(host(?:name)?[ =:]+\"?|connect(?:ion)? to /?)[^\\s\",]+");
     private static final Pattern IP = Pattern.compile("\\b\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?\\b");
+    /** The names in a server's certificate, which Android logs when they don't match the server's: the rest of the line. */
+    private static final Pattern CERTIFICATE = Pattern.compile("\\b(DN|subjectAltNames):[^\\r\\n]*");
 
     /** Takes out web addresses, server names and IP addresses: they can hold private keys or tell what was watched. */
     static String redact(String s) {
         if (s == null) return "";
         s = ADDRESS.matcher(s).replaceAll("(address)");
         s = HOST.matcher(s).replaceAll("$1(server)");
+        s = CERTIFICATE.matcher(s).replaceAll("$1: (server)");
         return IP.matcher(s).replaceAll("(ip)");
     }
 
@@ -240,11 +244,16 @@ final class Diagnostics {
     }
 
     /** Deletes the crash reports and every session's events. */
-    static synchronized void clear() {
-        recent.clear();
-        File[] all = dir == null ? null : dir.listFiles();
-        if (all != null) for (File f : all) //noinspection ResultOfMethodCallIgnored
-            f.delete();
+    static void clear() {
+        synchronized (Diagnostics.class) {
+            recent.clear();
+        }
+        synchronized (FILES) {
+            File folder = dir;
+            File[] all = folder == null ? null : folder.listFiles();
+            if (all != null) for (File f : all) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+        }
     }
 
     // ------------------------------------------------------------------ reports

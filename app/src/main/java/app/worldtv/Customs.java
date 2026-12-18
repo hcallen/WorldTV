@@ -6,7 +6,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 
 import java.io.IOException;
-import java.net.URL;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,6 +22,10 @@ import java.util.regex.Pattern;
  */
 final class Customs {
     private static final int MAX_IMPORT = 2000;
+    /** As much of a playlist as is read: room for MAX_IMPORT streams with long descriptions. */
+    static final int MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
+    /** How much of a link's reply is looked at first, to tell a playlist from a live stream. */
+    static final int START_BYTES = 4096;
 
     private final SharedPreferences prefs;
     private final LinkedHashMap<String, Channel> map = new LinkedHashMap<>();
@@ -78,13 +83,25 @@ final class Customs {
         return c;
     }
 
-    private static final Pattern ATTRIBUTE = Pattern.compile("([a-z-]+)=\"([^\"]*)\"");
-
-    /** An #EXTINF line's quoted attributes (tvg-logo, group-title…); an empty one is left out. */
+    /**
+     * An #EXTINF line's quoted attributes (tvg-logo, group-title…), named in lower-case letters and dashes; an empty
+     * one is left out. Read by hand: a regex such as ([a-z-]+)=" takes quadratic time on a long run of dashes, and
+     * the playlist comes from anywhere.
+     */
     static java.util.Map<String, String> extinfAttributes(String line) {
         java.util.Map<String, String> out = new java.util.HashMap<>();
-        Matcher m = ATTRIBUTE.matcher(line);
-        while (m.find()) if (!m.group(2).isEmpty()) out.put(m.group(1), m.group(2));
+        for (int at = line.indexOf("=\""); at >= 0; at = line.indexOf("=\"", at)) {
+            int name = at;
+            while (name > 0 && (line.charAt(name - 1) >= 'a' && line.charAt(name - 1) <= 'z' || line.charAt(name - 1) == '-')) name--;
+            int close = line.indexOf('"', at + 2);
+            if (close < 0) break;
+            if (name == at) { // no name: what follows may be one's value all the same
+                at++;
+                continue;
+            }
+            if (close > at + 2) out.put(line.substring(name, at), line.substring(at + 2, close));
+            at = close + 1;
+        }
         return out;
     }
 
@@ -108,12 +125,47 @@ final class Customs {
         String path = lower.split("[?#]")[0];
         boolean maybeList = path.endsWith(".m3u") || path.endsWith(".pls") || path.endsWith(".txt");
         if (maybeList) {
-            String body = Http.getString(url);
+            String body;
+            HttpURLConnection c = Http.open(url);
+            try (InputStream in = c.getInputStream()) {
+                body = playlistText(in);
+            } finally {
+                c.disconnect();
+            }
             List<Channel> parsed = parsePlaylist(radio, name, url, body);
             if (!parsed.isEmpty()) return parsed;
         }
         out.add(make(radio, name.isEmpty() ? hostName(url) : name, url, null));
         return out;
+    }
+
+    /**
+     * A playlist's text, up to MAX_PLAYLIST_BYTES (the streams listed after that are left out); null when its start
+     * isn't a playlist's, which also leaves a live stream behind such a link at that, rather than read for minutes.
+     */
+    static String playlistText(InputStream in) throws IOException {
+        byte[] start = Util.readStart(in, START_BYTES);
+        if (!looksLikePlaylist(new String(start, StandardCharsets.UTF_8))) return null;
+        byte[] all = Util.readStart(new java.io.SequenceInputStream(new java.io.ByteArrayInputStream(start), in), MAX_PLAYLIST_BYTES + 1);
+        if (all.length <= MAX_PLAYLIST_BYTES) return new String(all, StandardCharsets.UTF_8);
+        String text = new String(all, 0, MAX_PLAYLIST_BYTES, StandardCharsets.UTF_8);
+        return text.substring(0, Math.max(0, text.lastIndexOf('\n'))); // cut short: its last line may be unfinished
+    }
+
+    /**
+     * Whether a line of it is one only a playlist has: #EXTM3U or #EXTINF, [playlist] or File1=, or a stream link.
+     * Anything may come before it (a comment, a title, NumberOfEntries=), as {@link #parsePlaylist} skips that too;
+     * but a web page (an error, a network's sign-in page) is none, whatever links it holds.
+     */
+    static boolean looksLikePlaylist(String start) {
+        for (String raw : start.split("\\r?\\n")) {
+            String line = raw.substring(Util.textStart(raw));
+            if (line.startsWith("<")) return false;
+            String l = line.toLowerCase(Locale.ROOT);
+            if (l.startsWith("#extm3u") || l.startsWith("#extinf") || l.startsWith("[playlist]")
+                    || PLS_FILE.matcher(line).matches() || Http.isWebLink(line)) return true;
+        }
+        return false;
     }
 
     /**
@@ -140,7 +192,7 @@ final class Customs {
         java.util.Map<String, String> plsTitles = new java.util.HashMap<>();
         List<String[]> pls = new ArrayList<>();
         for (String raw : body.split("\\r?\\n")) {
-            String line = raw.trim();
+            String line = raw.substring(Util.textStart(raw)).trim(); // a byte order mark may come first
             if (line.isEmpty()) continue;
             if (line.startsWith("#EXTINF")) {
                 // #EXTINF:-1 tvg-logo="…" group-title="…",Channel name
@@ -153,10 +205,7 @@ final class Customs {
             Matcher f = PLS_FILE.matcher(line);
             if (f.matches()) {
                 String u = f.group(2).trim();
-                String lu = u.toLowerCase(Locale.ROOT);
-                if (lu.startsWith("http://") || lu.startsWith("https://")) {
-                    pls.add(new String[]{f.group(1), u});
-                }
+                if (Http.isWebLink(u)) pls.add(new String[]{f.group(1), u});
                 continue;
             }
             Matcher t = PLS_TITLE.matcher(line);
@@ -165,8 +214,7 @@ final class Customs {
                 continue;
             }
             if (line.startsWith("#")) continue;
-            String ll = line.toLowerCase(Locale.ROOT);
-            if (ll.startsWith("http://") || ll.startsWith("https://")) {
+            if (Http.isWebLink(line)) {
                 String n = title != null && !title.isEmpty() ? title : hostName(line);
                 out.add(make(radio, n, line, logo, group));
                 title = null;
@@ -188,12 +236,10 @@ final class Customs {
         return out;
     }
 
+    /** The server a link is on, without "www."; the link itself when it names none. */
     static String hostName(String url) {
-        try {
-            String h = new URL(url).getHost();
-            return h.startsWith("www.") ? h.substring(4) : h;
-        } catch (Exception e) {
-            return url;
-        }
+        String h = Util.host(url);
+        if (h == null) return url;
+        return h.startsWith("www.") ? h.substring(4) : h;
     }
 }

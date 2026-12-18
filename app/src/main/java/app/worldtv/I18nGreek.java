@@ -117,6 +117,22 @@ final class I18nGreek {
         g("Groups", "Ομάδες");
         g("New group", "Νέα ομάδα");
         g("Group name", "Όνομα ομάδας");
+        g("Sort: %s", "Ταξινόμηση: %s");
+        g("Your own order", "Η δική σου σειρά");
+        g("A to Z", "Α έως Ω");
+        g("Watched most often", "Όσα είδες πιο συχνά");
+        g("Played most often", "Όσα άκουσες πιο συχνά");
+        g("Watched longest", "Όσα είδες περισσότερη ώρα");
+        g("Played longest", "Όσα άκουσες περισσότερη ώρα");
+        g("Watched once", "Το είδες μία φορά");
+        g("Watched %d times", "Το είδες %d φορές");
+        g("Played once", "Τον άκουσες μία φορά");
+        g("Played %d times", "Τον άκουσες %d φορές");
+        g("Move up or down", "Μετακίνηση πάνω ή κάτω");
+        g("▲ ▼  ·  move it", "▲ ▼  ·  μετακίνηση");
+        g("OK  ·  leave it here", "OK  ·  άφησέ το εδώ");
+        g("BACK  ·  put it back", "ΠΙΣΩ  ·  επιστροφή στη θέση του");
+        g("Hold OK  ·  move it, or change its groups", "Κράτα OK  ·  μετακίνηση ή αλλαγή ομάδων");
         g("Open in multi-view", "Άνοιγμα σε πολλαπλή προβολή");
         g("Edit", "Επεξεργασία");
         g("Rename", "Μετονομασία");
@@ -134,7 +150,6 @@ final class I18nGreek {
         g("Delete all groups", "Διαγραφή όλων των ομάδων");
         g("No groups", "Δεν υπάρχουν ομάδες");
         g("All groups deleted", "Όλες οι ομάδες διαγράφηκαν");
-        g("The first %d of %d channels", "Τα πρώτα %d από τα %d κανάλια");
         g("Time, busiest month, top channels and more", "Χρόνος, πιο ενεργός μήνας, κορυφαία κανάλια και άλλα");
         g("didn't work last time", "δεν λειτούργησε την τελευταία φορά");
         g("Switch stream", "Αλλαγή ροής");
@@ -278,6 +293,7 @@ final class I18nGreek {
         g("Sync & data", "Συγχρονισμός & δεδομένα");
         g("Hold OK  ·  remove", "Κράτα OK  ·  αφαίρεση");
         g("◀ ▶  ·  other filters", "◀ ▶  ·  άλλα φίλτρα");
+        g("◀ ▶  ·  more for this group", "◀ ▶  ·  περισσότερα για αυτή την ομάδα");
         g("OK  ·  choose", "OK  ·  επιλογή");
 
         // ---- Globe
@@ -400,7 +416,8 @@ final class I18nGreek {
         g("◀  ·  show the menu", "◀  ·  εμφάνιση του μενού");
         g("◀ or BACK  ·  show the menu", "◀ ή ΠΙΣΩ  ·  εμφάνιση του μενού");
         g("BACK  ·  show the menu", "ΠΙΣΩ  ·  εμφάνιση του μενού");
-        g("▲ at the top  ·  choose a group", "▲ στην κορυφή  ·  επιλογή ομάδας");
+        g("▲ at the top  ·  choose, sort or edit the group", "▲ στην κορυφή  ·  επιλογή, ταξινόμηση ή επεξεργασία ομάδας");
+        g("▲ at the top  ·  choose or edit the group", "▲ στην κορυφή  ·  επιλογή ή επεξεργασία ομάδας");
         g("▲ at the top  ·  go to the filters", "▲ στην κορυφή  ·  μετάβαση στα φίλτρα");
         g("Hold ▲ ▼  ·  jump by letter", "Κράτα ▲ ▼  ·  μετάβαση ανά γράμμα");
         g("Hold OK  ·  remove from this list", "Κράτα OK  ·  αφαίρεση από αυτή τη λίστα");
@@ -410,6 +427,7 @@ final class I18nGreek {
         g("OK  ·  search", "OK  ·  αναζήτηση");
         g("Type a name, then ✓ on the keyboard", "Πληκτρολόγησε όνομα και πάτησε ✓ στο πληκτρολόγιο");
         g("▼  ·  results", "▼  ·  αποτελέσματα");
+        g("▼  ·  back to the list", "▼  ·  πίσω στη λίστα");
 
         // ---- Sorting and captions
         g("Show captions", "Εμφάνιση υποτίτλων");

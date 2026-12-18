@@ -104,7 +104,7 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
     static String startInsideWindow(Repaired r) {
         String playlist = r.text;
         if (r.startGiven || r.target <= 0 || r.secondsTotal <= 0 || 4 * r.target <= r.secondsTotal) return playlist;
-        int eol = playlist.indexOf('\n');
+        int eol = playlist.indexOf('\n', Math.max(0, playlist.indexOf(HEADER_TAG))); // the header's line, not a blank one before it
         String offset = String.format(java.util.Locale.ROOT, "%.3f", -r.secondsTotal / 2);
         return eol < 0 ? playlist : playlist.substring(0, eol + 1) + START + ":TIME-OFFSET=" + offset + "\n"
                 + playlist.substring(eol + 1);
@@ -112,7 +112,13 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
 
     /** No playlist is this long: six hours of two-second segments take about 1 MB. */
     static final int MAX_BYTES = 8 * 1024 * 1024;
-    private static final byte[] HEADER = "#EXTM3U".getBytes(StandardCharsets.US_ASCII);
+    private static final String HEADER_TAG = "#EXTM3U";
+    private static final byte[] HEADER = HEADER_TAG.getBytes(StandardCharsets.US_ASCII);
+
+    /** The header's line: blank lines and a byte order mark may come before it, as {@link #read} lets them. */
+    private static boolean isHeader(String line) {
+        return line.startsWith(HEADER_TAG, app.worldtv.Util.textStart(line));
+    }
     /** Blank lines and spaces before the header, as ExoPlayer's parser skips them too; more than this and it isn't a playlist. */
     private static final int MAX_LEADING_SPACE = 1024;
 
@@ -186,10 +192,13 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
         boolean removedStamp = false;
         String stamp = null;
         double total = 0, before = 0, target = 0;
-        boolean startGiven = !playlist.startsWith("#EXTM3U");
+        int headerLine = 0;
+        while (headerLine < lines.length && !isHeader(lines[headerLine])) headerLine++;
+        boolean startGiven = headerLine == lines.length; // no header: ExoPlayer says so itself
         // Segment i (in order) has number mediaSeq + i and comes after tagsBefore[i] discontinuities.
         ArrayList<Integer> tagsBefore = new ArrayList<>();
-        for (int i = 0; i < lines.length; i++) {
+        // From after the header: what comes before it (blank lines, a byte order mark) is no segment.
+        for (int i = headerLine + 1; i < lines.length; i++) {
             String t = lines[i].trim();
             if (t.startsWith(STAMP)) {
                 if (stamp == null && t.length() > STAMP.length() + 1) {
@@ -251,7 +260,8 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
                 out.append(lines[i]);
             }
             if (i < lines.length - 1) out.append('\n');
-            if (i == 0 && countLine < 0 && count != 0) out.append(DISC_SEQ).append(':').append(count).append('\n');
+            // Right after the header, never above it: a tag before the header makes the playlist unreadable.
+            if (i == headerLine && countLine < 0 && count != 0) out.append(DISC_SEQ).append(':').append(count).append('\n');
         }
         return new Repaired(out.toString(), stamp, before, total, target, startGiven);
     }

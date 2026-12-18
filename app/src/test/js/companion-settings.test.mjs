@@ -1,0 +1,219 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {fakePage, settled} from './fake-page.mjs';
+
+/**
+ * A TV that answers as WorldTV does and refuses to change "timeout".
+ *
+ * @param tv what it has, which a test may change as it goes: section, the first section's name (another menu
+ *           language changes it); name, the TV's own name; without, the id of a setting the first section leaves out (as a setting that
+ *           the mode in use has no use for); all, whether it has more sections than the first
+ */
+function tv(tv = {}) {
+    const now = {health: 'off', timeout: '15', captions: 'on', bass: 'on', balance: '0', mono: 'off'}, onOff = [['on', 'On'], ['off', 'Off']];
+    let rev = 1, was = JSON.stringify(tv);
+    const ok = body => ({ok: true, status: 200, json: async () => body});
+    const choice = (id, title, options = onOff, more = {}) => ({type: 'choice', id, title, desc: '', options, now: now[id], ...more});
+    const notes = {type: 'notes', notes: [['About streams', 'They come from their own servers.']]};
+    return async function fetch(path, options = {}) {
+        if (was !== JSON.stringify(tv)) {
+            was = JSON.stringify(tv);
+            rev++;
+        }
+        if (path === '/worldtv/status') return {ok: true, text: async () => rev + ' 1'};
+        if (path === '/worldtv/channels.json') return ok({rev: 1, tv: [], radio: []});
+        if (path === '/worldtv/settings/set') {
+            const {id, value} = JSON.parse(options.body);
+            if (id !== 'timeout') {
+                now[id] = value;
+                rev++;
+            }
+            return ok({ok: true});
+        }
+        const sections = [{icon: '', title: tv.section ?? 'Playback', rows: [
+            {type: 'heading', title: 'Streams'},
+            choice('health', 'Stream health', onOff, {desc: 'How the stream is doing'}),
+            choice('timeout', 'Give up after', [['10', '10 seconds'], ['15', '15 seconds']]),
+            notes,
+            choice('captions', 'Captions')].filter(row => row.id !== tv.without || !row.id)}];
+        // Rows of the same kinds as the first section's, in the same places.
+        if (tv.all) sections.push({icon: '', title: 'Sound', rows: [{type: 'heading', title: 'Speakers'}, choice('bass', 'Bass'),
+                choice('balance', 'Balance', [['-1', 'Left'], ['0', 'Middle']]), notes, choice('mono', 'Mono')]},
+            // Chosen by itself on the TV: what it is now is none of the choices, and the TV says what it is.
+            {icon: '', title: 'Picture', rows: [{type: 'heading', title: 'Quality'},
+                {type: 'choice', id: 'quality', title: 'Quality', desc: '', options: [['low', 'Low'], ['high', 'High']], now: 'auto', value: 'Auto (720p)'}]},
+            // A row this page can't draw: a choice without its choices.
+            {icon: '', title: 'Broken', rows: [{type: 'heading', title: 'Odd'}, choice('bass', 'Bass'), {type: 'choice', id: 'odd', title: 'Odd', desc: ''}]});
+        return ok({rev, lang: 'en', tv: {name: tv.name ?? 'Living room', model: 'TV', ip: '192.0.2.7'}, sections});
+    };
+}
+
+/** The ids of the settings on screen, in the order of the page. */
+const shown = $ => $('setRows').querySelectorAll('[data-id]').map(c => c.dataset.id);
+
+/** Opens a section as its entry in the menu does. */
+function open(browser, n) {
+    browser.location.hash = '#settings-' + n;
+    browser.show();
+}
+
+/** What the box of settings is told its least height is, from now on, in the order it is told. */
+function heights(box) {
+    const told = [];
+    Object.defineProperty(box.style, 'minHeight', {configurable: true, get: () => told.at(-1) ?? '', set: h => told.push(h)});
+    return told;
+}
+
+// Owner (2026-12-18): turning on Stream health on the website made the page jump up. The whole section was
+// emptied and filled again after every change (and the menu's entries with it), so the page was shorter for a
+// moment and the browser moved it. Only the row of the setting that changed is made again, in its place.
+test('changing a setting makes only its own row again, and nothing scrolls', async () => {
+    const {document, log, $} = fakePage({fetch: tv(), hash: '#settings-0'});
+    await settled();
+    const box = $('setRows'), controls = () => box.querySelectorAll('[data-id]');
+    const [health, timeout, captions] = controls();
+    assert.deepEqual(controls().map(c => c.dataset.id), ['health', 'timeout', 'captions']);
+    assert.equal(health.checked, false);
+    const before = {parts: [...box.children], links: $('nav').querySelectorAll('.s'), emptied: box.emptied, ...log};
+    assert.equal(before.links.length, 1);
+
+    // The checkbox is ticked, as with a finger.
+    health.focus();
+    health.checked = true;
+    await health.onchange();
+    await settled();
+
+    const [healthNow, timeoutNow, captionsNow] = controls();
+    assert.equal(box.emptied, before.emptied, 'the section was emptied and filled again');
+    assert.ok(box.children.length === before.parts.length && box.children.every((part, i) => part === before.parts[i]), 'the headings and cards were made again');
+    // Elements are compared with ===: a failed assert.equal would print the whole page.
+    assert.ok(timeoutNow === timeout && captionsNow === captions, 'a setting that did not change was made again');
+    assert.equal(healthNow.checked, true);
+    assert.ok(healthNow !== health && health.parent.parent === null, 'the row of the setting that changed is still the old one');
+    const card = timeout.parent.parent;
+    assert.equal(card.className, 'card');
+    assert.ok(card.children[0] === healthNow.parent && card.children.length === 2, 'its row is not where it was');
+    assert.ok(document.activeElement === healthNow, 'the setting that was changed lost the focus');
+    const links = $('nav').querySelectorAll('.s');
+    assert.ok(links.length === 1 && links[0] === before.links[0], 'the menu was made again');
+    assert.equal(log.scrolledToTop, before.scrolledToTop, 'the page went to the top');
+    assert.equal(log.broughtIntoView, before.broughtIntoView, 'the menu was scrolled');
+
+    // What the TV doesn't take is put back as the TV has it, in the control that is there.
+    timeout.value = '10';
+    await timeout.onchange();
+    await settled();
+    assert.ok(controls()[1] === timeout, 'a setting the TV refused to change was made again');
+    assert.equal(timeout.value, '15');
+    assert.equal(box.emptied, before.emptied);
+});
+
+// Found while reviewing the fix above (2026-12-18): with only the changed rows made again, a section whose own
+// name changed (another menu language on the TV) kept its old name above the settings.
+test('a section named anew on the TV shows its new name, above its settings and in the menu', async () => {
+    const names = {};
+    const {globals: browser, $} = fakePage({fetch: tv(names), hash: '#settings-0'});
+    await settled();
+    assert.equal($('setTitle').textContent, 'Playback');
+    const control = $('setRows').querySelector('[data-id]');
+
+    names.section = 'Lecture';
+    await browser.poll();
+    await settled();
+    assert.equal($('setTitle').textContent, 'Lecture');
+    assert.deepEqual($('nav').querySelectorAll('.s').map(link => link.textContent), ['Lecture']);
+    assert.ok($('setRows').querySelector('[data-id]') === control, 'the settings, which are as they were, were made again');
+});
+
+// The four below were found by an independent review of the fix (2026-12-18).
+
+test('another section takes the place of the one shown, and that one comes back after it', async () => {
+    const {globals: browser, $} = fakePage({fetch: tv({all: true}), hash: '#settings-0'});
+    await settled();
+    assert.deepEqual(shown($), ['health', 'timeout', 'captions']);
+
+    open(browser, 1);
+    assert.equal($('setTitle').textContent, 'Sound');
+    assert.deepEqual(shown($), ['bass', 'balance', 'mono']);
+    assert.equal($('setRows').querySelectorAll('.grp')[0].textContent, 'Speakers');
+    assert.deepEqual($('setRows').querySelectorAll('[data-id]').map(c => c.tag === 'select' ? c.value : c.checked), [true, '0', false]);
+
+    open(browser, 0);
+    assert.equal($('setTitle').textContent, 'Playback');
+    assert.deepEqual(shown($), ['health', 'timeout', 'captions']);
+    assert.equal($('setRows').querySelectorAll('.grp')[0].textContent, 'Streams');
+});
+
+test('a setting that goes or comes fills the section again, the page no shorter meanwhile', async () => {
+    const has = {};
+    const {globals: browser, $} = fakePage({fetch: tv(has), hash: '#settings-0'});
+    await settled();
+    const box = $('setRows');
+    box.offsetHeight = 300;
+    const told = heights(box);
+
+    has.without = 'timeout';
+    await browser.poll();
+    await settled();
+    assert.deepEqual(shown($), ['health', 'captions']);
+    assert.deepEqual(box.children.map(part => part.className), ['grp', 'card', 'card', 'card']);
+    assert.deepEqual(box.children.slice(1).map(card => card.children.length), [1, 1, 1], 'Stream health by itself, the notes, Captions');
+    assert.deepEqual(told, ['300px', ''], 'the box keeps its height while it is filled, and only then');
+
+    delete has.without;
+    await browser.poll();
+    await settled();
+    assert.deepEqual(shown($), ['health', 'timeout', 'captions']);
+    assert.deepEqual(told, ['300px', '', '300px', '']);
+});
+
+test('a setting whose value is none of its choices is drawn, with what the TV says it is', async () => {
+    const {globals: browser, $} = fakePage({fetch: tv({all: true}), hash: '#settings-0'});
+    await settled();
+    open(browser, 2);
+    assert.deepEqual(shown($), ['quality']);
+    assert.ok($('setRows').textContent.includes('Auto (720p)'), $('setRows').textContent);
+});
+
+test('a section with a row that cannot be drawn leaves the other sections as they were', async () => {
+    const {globals: browser, $} = fakePage({fetch: tv({all: true}), hash: '#settings-0'});
+    await settled();
+    const box = $('setRows');
+    box.offsetHeight = 300;
+    const told = heights(box);
+
+    assert.throws(() => open(browser, 3), {name: 'TypeError'}); // the page's own TypeError, not this file's
+    assert.deepEqual(told, ['300px', ''], 'the box was left with a height of its own');
+
+    open(browser, 0);
+    assert.deepEqual(shown($), ['health', 'timeout', 'captions']);
+    assert.equal($('setTitle').textContent, 'Playback');
+});
+
+test("the TV's name is drawn when it is another one, not with every setting that changes", async () => {
+    const has = {};
+    const {globals: browser, document, $} = fakePage({fetch: tv(has), hash: '#settings-0'});
+    await settled();
+    const name = $('tvName'), draw = name.replaceChildren;
+    let drawn = 0;
+    name.replaceChildren = function (...parts) {
+        drawn++;
+        return draw.apply(this, parts);
+    };
+    assert.ok(name.textContent.endsWith('Living room'), name.textContent);
+
+    const health = $('setRows').querySelector('[data-id]');
+    health.checked = true;
+    await health.onchange();
+    await settled();
+    assert.equal($('setRows').querySelector('[data-id]').checked, true);
+    assert.equal(drawn, 0, 'the name was drawn again though it is the same');
+
+    has.name = 'Bedroom';
+    await browser.poll();
+    await settled();
+    assert.ok(name.textContent.endsWith('Bedroom'), name.textContent);
+    assert.equal(drawn, 1);
+    assert.equal(document.title, 'WorldTV · Bedroom');
+    assert.equal($('tvModel').textContent, 'TV · 192.0.2.7');
+});

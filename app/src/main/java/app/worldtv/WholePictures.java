@@ -68,8 +68,12 @@ final class WholePictures extends DefaultRenderersFactory {
     }
 
     private static final class VideoRenderer extends MediaCodecVideoRenderer {
-        private byte[] settings; // waiting for the picture at settingsTimeUs
+        /** Settings waiting for the picture at settingsTimeUs: the first settingsLength bytes; 0 for none. */
+        private final byte[] settings = new byte[MAX_SETTINGS];
+        private int settingsLength;
         private long settingsTimeUs;
+        /** Reused for every picture that gets settings, rather than a copy of the whole picture each time. */
+        private final byte[] scratch = new byte[SCRATCH];
 
         VideoRenderer(Builder builder) {
             super(builder);
@@ -79,16 +83,16 @@ final class WholePictures extends DefaultRenderersFactory {
         protected boolean shouldDiscardDecoderInputBuffer(DecoderInputBuffer buffer) {
             MediaCodecInfo codec = getCodecInfo();
             if (codec != null && MimeTypes.VIDEO_H264.equals(codec.mimeType) && buffer.data != null && !buffer.isEncrypted()) {
-                if (settings != null) {
+                if (settingsLength > 0) {
                     // After a jump the settings belong to another moment; the new one brings its own.
-                    if (settingsTimeUs == buffer.timeUs) prepend(settings, buffer.data);
-                    settings = null;
+                    if (settingsTimeUs == buffer.timeUs) prepend(settings, settingsLength, buffer.data, scratch);
+                    settingsLength = 0;
                 }
                 if (!buffer.isLastSample() && !hasPicture(buffer.data)) {
-                    settings = new byte[buffer.data.position()];
+                    settingsLength = buffer.data.position(); // no more than MAX_SETTINGS: see hasPicture
                     ByteBuffer from = buffer.data.duplicate();
                     from.flip();
-                    from.get(settings);
+                    from.get(settings, 0, settingsLength);
                     settingsTimeUs = buffer.timeUs;
                     buffer.clear();
                     return true;
@@ -128,25 +132,44 @@ final class WholePictures extends DefaultRenderersFactory {
         return !settings; // nothing recognizable: leave it alone
     }
 
+    /** How much of a picture is moved at a time when settings go in front of it. */
+    static final int SCRATCH = 8192;
+
     /**
-     * Puts the settings in front of the picture, without the picture's own start mark: there is one already.
-     * Skipped when they don't fit, as the decoder has had the same settings before.
+     * Puts the first {@code length} bytes of {@code settings} in front of the picture, without the picture's own
+     * start mark: there is one already. Skipped when they don't fit, as the decoder has had the same settings
+     * before. The picture moves within its buffer, a piece at a time through {@code scratch}.
      */
-    static void prepend(byte[] settings, ByteBuffer data) {
+    static void prepend(byte[] settings, int length, ByteBuffer data, byte[] scratch) {
         int end = data.position(), from = 0;
         int first = nextUnit(data, 0, Math.min(end, 16));
         if (first < end && first < 16 && (data.get(first) & 0x1F) == 9) {
             int second = nextUnit(data, first, Math.min(end, first + 16));
             if (second < Math.min(end, first + 16)) from = second - 3; // keeps the next unit's 00 00 01
         }
-        int length = end - from;
-        if (settings.length + length > data.capacity()) return;
-        byte[] picture = new byte[length];
-        ByteBuffer read = data.duplicate();
-        read.position(from);
-        read.get(picture);
+        int picture = end - from;
+        if (length + picture > data.capacity()) return;
+        move(data, from, length, picture, scratch);
         data.clear();
-        data.put(settings).put(picture);
+        data.put(settings, 0, length);
+        data.position(length + picture);
+    }
+
+    /** Moves {@code count} bytes within {@code data} from one place to another; the two may overlap. */
+    static void move(ByteBuffer data, int from, int to, int count, byte[] scratch) {
+        ByteBuffer read = data.duplicate(), write = data.duplicate();
+        read.clear();
+        write.clear();
+        boolean later = to > from; // then from the end, so nothing is written over before it is read
+        for (int done = 0; done < count; ) {
+            int n = Math.min(count - done, scratch.length);
+            int at = later ? count - done - n : done;
+            read.position(from + at);
+            read.get(scratch, 0, n);
+            write.position(to + at);
+            write.put(scratch, 0, n);
+            done += n;
+        }
     }
 
     /** The index just after the next 00 00 01 at or after {@code from}, or {@code end}. */

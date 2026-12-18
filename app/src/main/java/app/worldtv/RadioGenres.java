@@ -18,7 +18,7 @@ final class RadioGenres {
             {"80s", "80s", "80s", "80er"},
             {"90s", "90s", "90s", "90er"},
             {"dance", "Dance & electronic", "dance", "electronic", "edm", "house", "techno", "trance", "dubstep", "electro"},
-            {"hiphop", "Hip-hop & rap", "hip hop", "hiphop", "hip-hop", "rap"},
+            {"hiphop", "Hip-hop & rap", "hip hop", "hiphop", "hip-hop", "rap", "trap"},
             {"rnb", "R&B & soul", "r&b", "rnb", "soul", "funk", "motown"},
             {"jazz", "Jazz", "jazz", "swing", "big band"},
             {"blues", "Blues", "blues"},
@@ -31,6 +31,16 @@ final class RadioGenres {
             {"kids", "Kids", "kids", "children"},
     };
 
+    /** Fragments that count only at the start of a word: "ska punk", not "alaska"; "trapsoul", not "strap". */
+    private static final java.util.List<String> WORD_START = java.util.Arrays.asList("ska", "trap");
+    /** Fragments that count only at the end of a word: "k-pop" and "synthpop", not "popular". */
+    private static final java.util.List<String> WORD_END = java.util.Collections.singletonList("pop");
+    /**
+     * Fragments that count at either end of a word, not in its middle: "rapper", "deutschrap" and "trap", not
+     * "therapy" or "paraphrase".
+     */
+    private static final java.util.List<String> WORD_EDGE = java.util.Collections.singletonList("rap");
+
     static int classify(String tags) {
         if (tags.isEmpty()) return 0;
         String lower = tags.toLowerCase(Locale.ROOT);
@@ -39,13 +49,26 @@ final class RadioGenres {
         for (int i = 0; i < RADIO_GENRES.length; i++) {
             String[] genre = RADIO_GENRES[i];
             for (int j = 2; j < genre.length; j++) {
-                if (lower.contains(genre[j])) {
+                if (has(lower, genre[j])) {
                     mask |= 1 << i;
                     break;
                 }
             }
         }
         return mask;
+    }
+
+    /** Whether the tags hold the fragment, where it may be in a word (see WORD_START, WORD_END and WORD_EDGE). */
+    private static boolean has(String tags, String fragment) {
+        boolean start = WORD_START.contains(fragment), end = WORD_END.contains(fragment), edge = WORD_EDGE.contains(fragment);
+        for (int at = tags.indexOf(fragment); at >= 0; at = tags.indexOf(fragment, at + 1)) {
+            int after = at + fragment.length();
+            boolean atStart = at == 0 || !Character.isLetter(tags.charAt(at - 1));
+            boolean atEnd = after == tags.length() || !Character.isLetter(tags.charAt(after));
+            if (start && !atStart || end && !atEnd || edge && !atStart && !atEnd) continue;
+            return true;
+        }
+        return false;
     }
 
     /** Each matching station counts once in every genre it belongs to. */

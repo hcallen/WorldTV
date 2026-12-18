@@ -45,7 +45,7 @@ public class MyChannelsTest {
                 assertTrue("the new one never showed", Reach.waitFor(scenario, a -> position(a, "Test apple") >= 0));
                 List<String> names = Reach.read(scenario, a -> {
                     List<String> out = new ArrayList<>();
-                    for (Channel c : shown(a)) if (c.name.startsWith("Test ")) out.add(c.name);
+                    for (Channel c : Reach.shown(a)) if (c.name.startsWith("Test ")) out.add(c.name);
                     return out;
                 });
                 assertEquals("[Test apple, Test Mango, Test zebra]", names.toString());
@@ -59,21 +59,16 @@ public class MyChannelsTest {
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private static List<Channel> shown(MainActivity a) {
-        return (List<Channel>) Reach.field(a, "shown");
-    }
-
     /** Its row in the list, or -1. */
     private static int position(MainActivity a, String name) {
-        for (int i = 0; i < shown(a).size(); i++) {
-            if (shown(a).get(i).name.equals(name)) return i + ((List<?>) Reach.field(a, "shownCountries")).size();
+        for (int i = 0; i < Reach.shown(a).size(); i++) {
+            if (Reach.shown(a).get(i).name.equals(name)) return i + ((List<?>) Reach.field(a, "shownCountries")).size();
         }
         return -1;
     }
 
     private static String highlighted(MainActivity a) {
         int i = Reach.channelList(a).getSelectedItemPosition() - ((List<?>) Reach.field(a, "shownCountries")).size();
-        return i >= 0 && i < shown(a).size() ? shown(a).get(i).name : "row " + i;
+        return i >= 0 && i < Reach.shown(a).size() ? Reach.shown(a).get(i).name : "row " + i;
     }
 }

@@ -317,6 +317,7 @@ public class QuietRefreshTest {
         @Override public BackupServer.Revisions revisions() { return real.revisions(); }
         @Override public String settings() throws IOException { settings.incrementAndGet(); return real.settings(); }
         @Override public String stats() throws IOException { return real.stats(); }
+        @Override public void saveStats() throws IOException { real.saveStats(); }
         @Override public String library() throws IOException { return real.library(); }
         @Override public boolean set(String id, String value) throws IOException { return real.set(id, value); }
         @Override public boolean run(String id) throws IOException { return real.run(id); }

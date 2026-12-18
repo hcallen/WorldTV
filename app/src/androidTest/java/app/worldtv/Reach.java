@@ -113,11 +113,10 @@ final class Reach {
 
     /** Looks every everyMs, up to ms (and once more then), until it is there. @return whether it got there */
     static boolean waitUntil(BooleanSupplier there, long ms, long everyMs) {
-        long until = SystemClock.elapsedRealtime() + ms;
-        while (true) {
-            if (there.getAsBoolean()) return true;
-            if (SystemClock.elapsedRealtime() >= until) return false;
-            SystemClock.sleep(everyMs);
+        try {
+            return Waits.until(there, ms, everyMs);
+        } catch (InterruptedException e) {
+            throw new AssertionError("interrupted while waiting", e);
         }
     }
 
@@ -258,7 +257,11 @@ final class Reach {
 
     /** Plays the first of n single-stream channels full screen, with the rest to zap to. @return the n channels */
     static List<Channel> playFullScreen(ActivityScenario<MainActivity> scenario, int n) {
-        List<Channel> channels = read(scenario, a -> singleStreamChannels(a, n));
+        return playFullScreen(scenario, read(scenario, a -> singleStreamChannels(a, n)));
+    }
+
+    /** Plays the first of these channels in full screen, the others above and below it. */
+    static List<Channel> playFullScreen(ActivityScenario<MainActivity> scenario, List<Channel> channels) {
         scenario.onActivity(a -> call(a, "play", channels, 0, true));
         assertTrue("full screen didn't open", waitFor(scenario, a -> (boolean) field(a, "fullscreen")));
         return channels;
@@ -292,6 +295,12 @@ final class Reach {
     @SuppressWarnings("unchecked")
     static List<Channel> guideChannels(MainActivity a) {
         return (List<Channel>) field(a, "guideChannels");
+    }
+
+    /** The channels or stations the list on screen has. */
+    @SuppressWarnings("unchecked")
+    static List<Channel> shown(MainActivity a) {
+        return (List<Channel>) field(a, "shown");
     }
 
     static ListView channelList(MainActivity a) {

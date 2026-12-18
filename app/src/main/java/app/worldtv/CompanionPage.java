@@ -228,45 +228,72 @@ async function loadSettings(signal){
  if(!differs('settings',d.sections))return;settings=d.sections;
  // The TV's language, for its letters, capitals and reading aloud; the rest of the page is English.
  $('t_settings').lang=d.lang;
- const nav=$('nav'),from=document.activeElement,at=from&&from.classList.contains('s')&&nav.contains(from)&&from.hash;
- nav.querySelectorAll('.s').forEach(a=>a.remove());
- settings.forEach((s,i)=>{const a=el('a',undefined,'s');a.href='#settings-'+i;a.lang=d.lang;a.append(el('i',s.icon),s.title);nav.appendChild(a);if(a.hash===at)a.focus({preventScroll:true})});
+ // The menu's entries are made again only when the sections themselves are other ones (another menu language),
+ // not for every setting that changes.
+ if(differs('sections',[d.lang,settings.map(s=>[s.icon,s.title])])){
+  const nav=$('nav'),from=document.activeElement,at=from&&from.classList.contains('s')&&nav.contains(from)&&from.hash;
+  nav.querySelectorAll('.s').forEach(a=>a.remove());
+  settings.forEach((s,i)=>{const a=el('a',undefined,'s');a.href='#settings-'+i;a.lang=d.lang;a.append(el('i',s.icon),s.title);nav.appendChild(a);if(a.hash===at)a.focus({preventScroll:true})})}
  show()}
 // The TV this page belongs to, beside the name, as on Rewind's website.
 function showTv(tv){
- if(!tv)return;
+ if(!tv||!differs('tv',tv))return;
  put($('tvName'),'📺 '+tv.name);
  $('tvModel').textContent=tv.model+(tv.ip?' · '+tv.ip:'');
  document.title='WorldTV · '+tv.name}
+// One row of a section: a heading, notes, or a setting with its control. sync puts the control back to what the TV says.
+function rowNode(r,i){
+ if(r.type==='heading')return {node:el('div',r.title,'grp')};
+ if(r.type==='notes'){const c=el('div',undefined,'card');for(const n of r.notes){const d=el('div',undefined,'item');d.append(el('h2',n[0]),el('p',n[1]));c.append(d)}return {node:c}}
+ const about=el('p',r.desc),id='r'+i;let row,c=null,sync;
+ if(r.type==='choice'){
+  const set=value=>change('/settings/set',{id:r.id,value});
+  if(r.options.length===2&&r.options.every(o=>o[0]==='on'||o[0]==='off')){
+   row=el('label',undefined,'item');c=el('input');c.type='checkbox';c.onchange=()=>set(c.checked?'on':'off');
+   sync=()=>{const on=r.now==='on';if(c.checked!==on)c.checked=on};sync();
+   const text=el('div',r.title);text.append(about);row.append(c,text)
+  }else{
+   row=el('div',undefined,'item');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.onchange=()=>set(c.value);
+   sync=()=>{if(c.value!==r.now)c.value=r.now};sync();
+   const name=el('label',r.title,'lbl');name.htmlFor=id;row.append(name,about);
+   if(r.value&&!r.options.some(o=>o[1]===r.value)&&!c.selectedOptions[0]?.textContent.includes(r.value))row.append(el('p',r.value));
+   row.append(c)}
+ }else{
+  row=el('div',undefined,'item');const name=el('b',r.title);name.id=id;row.append(name,about);
+  if(r.type==='action'&&r.available){
+   c=el('button',r.value||(r.onTv?'Open on the TV':r.title),'plain');c.setAttribute('aria-describedby',id);
+   if(r.id==='Sync with another TV'){c.textContent='Find TVs';c.onclick=()=>{location.hash='backup';findTvs()}}
+   else c.onclick=()=>{if(r.confirm&&!confirm(r.title+'?'))return;change('/settings/run',{id:r.id},r.onTv?'Carry on on the TV.':'')};
+   row.append(c)}}
+ if(c)c.dataset.id=r.id;return {node:row,sync}}
+// The section on screen: the kinds of its rows, and what each row was made from. A setting that changes has
+// only its own row made again, in its place: the rest stays, and so does where the page was scrolled to (found
+// by the owner, 2026-12-18: the whole section was emptied and filled, and the page jumped up). Another section
+// with rows of the same kinds is drawn the same way, row by row.
+let section=null;
 function drawSettings(n){
  const s=settings[n],box=$('setRows');if(!s)return;
  const at=document.activeElement&&document.activeElement.dataset.id;
- $('setTitle').textContent=s.title;box.textContent='';
- let card=null;
- s.rows.forEach((r,i)=>{
-  if(r.type==='heading'){box.appendChild(el('div',r.title,'grp'));card=null;return}
-  if(r.type==='notes'){card=null;const c=el('div',undefined,'card');for(const n of r.notes){const d=el('div',undefined,'item');d.append(el('h2',n[0]),el('p',n[1]));c.append(d)}box.appendChild(c);return}
+ const kinds=s.rows.map(r=>r.type==='heading'||r.type==='notes'?r.type:'row').join();
+ const made=(r,i,from)=>Object.assign(rowNode(r,i),{from});
+ const focus=(r,row)=>{if(at!==r.id)return;const c=row.node.querySelector('[data-id]');if(c)c.focus({preventScroll:true})};
+ const title=$('setTitle');if(title.textContent!==s.title)title.textContent=s.title;
+ if(section&&section.kinds===kinds){
+  s.rows.forEach((r,i)=>{const was=section.rows[i],from=JSON.stringify(r);
+   if(was.from===from){if(was.sync)was.sync();return}
+   const now=made(r,i,from);was.node.replaceWith(now.node);section.rows[i]=now;focus(r,now)});
+  return}
+ // Rows of other kinds: all of it, the page no shorter meanwhile. Should a row fail to draw, nothing is taken
+ // for drawn.
+ section=null;box.style.minHeight=box.offsetHeight+'px';box.textContent='';
+ let card=null;const rows=[];
+ try{s.rows.forEach((r,i)=>{
+  const row=made(r,i,JSON.stringify(r));rows.push(row);
+  if(r.type==='heading'||r.type==='notes'){card=null;box.appendChild(row.node);return}
   // The rows under a heading share a card.
   if(!card)card=box.appendChild(el('div',undefined,'card'));
-  const about=el('p',r.desc),id='r'+i;let row,c=null;
-  if(r.type==='choice'){
-   const set=value=>change('/settings/set',{id:r.id,value});
-   if(r.options.length===2&&r.options.every(o=>o[0]==='on'||o[0]==='off')){
-    row=el('label',undefined,'item');c=el('input');c.type='checkbox';c.checked=r.now==='on';c.onchange=()=>set(c.checked?'on':'off');
-    const text=el('div',r.title);text.append(about);row.append(c,text)
-   }else{
-    row=el('div',undefined,'item');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.value=r.now;c.onchange=()=>set(c.value);
-    const name=el('label',r.title,'lbl');name.htmlFor=id;row.append(name,about);
-    if(r.value&&!r.options.some(o=>o[1]===r.value)&&!c.selectedOptions[0].textContent.includes(r.value))row.append(el('p',r.value));
-    row.append(c)}
-  }else{
-   row=el('div',undefined,'item');const name=el('b',r.title);name.id=id;row.append(name,about);
-   if(r.type==='action'&&r.available){
-    c=el('button',r.value||(r.onTv?'Open on the TV':r.title),'plain');c.setAttribute('aria-describedby',id);
-    if(r.id==='Sync with another TV'){c.textContent='Find TVs';c.onclick=()=>{location.hash='backup';findTvs()}}
-    else c.onclick=()=>{if(r.confirm&&!confirm(r.title+'?'))return;change('/settings/run',{id:r.id},r.onTv?'Carry on on the TV.':'')};
-    row.append(c)}}
-  if(c)c.dataset.id=r.id;card.appendChild(row);if(c&&at===r.id)c.focus({preventScroll:true})})}
+  card.appendChild(row.node);focus(r,row)})}finally{box.style.minHeight=''}
+ section={kinds,rows}}
 async function change(path,body,done){
  $('setMsg').textContent='';const d=await ask(path,'setMsg',body);
  if(d)$('setMsg').textContent=d.ok?done||'':FAILED;drawn.settings='';await loadSettings();next=Date.now()+1500}

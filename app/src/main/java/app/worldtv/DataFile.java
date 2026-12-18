@@ -26,7 +26,7 @@ final class DataFile {
     }
 
     static void write(File file, int format, String header, Body body) throws IOException {
-        Util.writeAtomically(file, raw -> {
+        Util.writeAtomically(file, true, raw -> {
             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(raw, 65536));
             out.writeInt(format);
             out.writeUTF(header);
@@ -36,10 +36,15 @@ final class DataFile {
         });
     }
 
-    /** @throws IOException when there is none, it is damaged, or it has another format or header */
+    /**
+     * @param header what it must have been made from, or null for anything
+     * @throws IOException when there is none, it is damaged, or it has another format or header
+     */
     static <T> T read(File file, int format, String header, Parser<T> parser) throws IOException {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 65536))) {
-            if (in.readInt() != format || !in.readUTF().equals(header)) throw new IOException("Outdated");
+            if (in.readInt() != format) throw new IOException("Outdated");
+            String madeFrom = in.readUTF();
+            if (header != null && !madeFrom.equals(header)) throw new IOException("Outdated");
             T t = parser.read(in);
             if (in.readInt() != format) throw new IOException("Damaged");
             return t;

@@ -6,8 +6,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -18,7 +20,7 @@ final class Fakes {
     }
 
     /** SharedPreferences kept in memory, for pure JVM unit tests. */
-    static final class MemoryPrefs implements SharedPreferences {
+    static class MemoryPrefs implements SharedPreferences {
         boolean failCommit;
         int writes;
         private final Map<String, Object> data = new HashMap<>();
@@ -82,6 +84,18 @@ final class Fakes {
         return c;
     }
 
+    /** A made-up radio station, "FM " and its id, with one stream. */
+    static Channel station(String id) {
+        Channel c = new Channel(true, id, "FM " + id);
+        c.sources.add(new Channel.Source("https://radio.example/" + id, null, null, null, null, false));
+        return c;
+    }
+
+    /** The channels' names, in their order. */
+    static List<String> names(List<Channel> channels) {
+        return Waits.names(channels);
+    }
+
     /** A new, empty folder of its own. */
     static File tempDir() throws IOException {
         return Files.createTempDirectory("worldtv-test").toFile();
@@ -97,11 +111,6 @@ final class Fakes {
      * (looked at once more as time runs out)
      */
     static boolean waitUntil(BooleanSupplier there, long ms) throws InterruptedException {
-        long until = System.nanoTime() + ms * 1_000_000;
-        while (true) {
-            if (there.getAsBoolean()) return true;
-            if (System.nanoTime() - until >= 0) return false;
-            Thread.sleep(20);
-        }
+        return Waits.until(there, ms, 20);
     }
 }

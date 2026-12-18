@@ -30,6 +30,7 @@ final class Stats {
         String name;
         long ms;
         int works, fails;   // how often it played and how often it didn't, while other streams did
+        int views;          // how many times it was watched: see Entry.views
         boolean failing;    // it didn't play the last time
         long lastFail;
         final Map<Integer, Long> years = new HashMap<>(); // year → ms
@@ -75,6 +76,11 @@ final class Stats {
         String json;                                      // the channel itself, so Stats can play it
         final Map<Integer, Long> years = new HashMap<>(); // year → ms
         int tries, fails, failStreak;                     // plays started, gave up, gave up in a row
+        /**
+         * How many times it was watched or listened to: chosen, and then played for ten seconds ({@link #countView}).
+         * Not {@link #tries}: those count every start, also the ones that never played.
+         */
+        int views;
         long lastFail;                                    // when it last gave up (wall clock)
 
         Entry(String key, String name, String country, boolean radio, long ms) {
@@ -94,8 +100,13 @@ final class Stats {
         }
     }
 
-    /** One minute: shorter plays don't count as having watched or listened. */
     static final long MINUTE = 60_000;
+    /**
+     * What adds up to less is no time watched or listened: it is left out of the lists here, a day with less isn't
+     * a day watched, and {@link #watched} says none. The same ten seconds that make a visit one more time watched
+     * (owner, 2026-12-18: one threshold everywhere, Stats too; it was a minute here).
+     */
+    static final long WATCHED = PlayCounter.COUNTS_AFTER_MS;
     static final long DAY = 24L * 3600 * 1000;
     /** How long a stream that failed is skipped by default (Settings, Skip failed streams for). */
     static final int DEFAULT_SKIP_DAYS = 7;
@@ -150,14 +161,18 @@ final class Stats {
                             st.name = x.optString("n");
                             st.ms = x.optLong("ms");
                             readYears(x.optJSONObject("y"), st.years);
-                            if (st.years.isEmpty() && st.ms > 0) st.years.put(thisYear(), st.ms);
+                            // A save from before streams had years. (One with years, all of them too old to be
+                            // kept, says so with an empty "y": its time isn't this year's.)
+                            if (!x.has("y") && st.ms > 0) st.years.put(thisYear(), st.ms);
                             st.works = x.optInt("o");
+                            st.views = x.optInt("v");
                             st.fails = x.optInt("f");
                             st.failing = x.optBoolean("x");
                             st.lastFail = x.optLong("lf");
                             en.streams.put(x.getString("u"), st);
                         }
                         en.tries = e.optInt("t");
+                        en.views = e.optInt("v");
                         en.fails = e.optInt("f");
                         en.failStreak = e.optInt("fs");
                         en.lastFail = e.optLong("lf");
@@ -177,9 +192,10 @@ final class Stats {
                     }
                 }
             }
-            // Older saves may have dropped channels or days. The two histories overlap,
-            // so use the larger surviving total for each mode, never their sum.
-            for (Entry e : entries.values()) lifetime[e.radio ? 1 : 0] += e.ms;
+            // Older saves kept no totals and may have dropped channels or days. The two histories overlap,
+            // so use the larger surviving total for each mode, never their sum. With a total kept, the channels'
+            // times don't count: in multi-view every pane's time is its channel's, but only one's is time tuned in.
+            if (totals == null) for (Entry e : entries.values()) lifetime[e.radio ? 1 : 0] += e.ms;
             for (int i = 0; i < lifetime.length; i++) {
                 long recent = 0, recentBytes = 0;
                 for (long[] times : days.values()) {
@@ -204,13 +220,13 @@ final class Stats {
         }
     }
 
-    /** This year and last. */
-    private static void writeYears(Map<Integer, Long> years, JSONObject into) throws JSONException {
+    /** This year and last. @param always written even when there is none (a stream's: see where they're read) */
+    private static void writeYears(Map<Integer, Long> years, JSONObject into, boolean always) throws JSONException {
         JSONObject yrs = new JSONObject();
         for (Map.Entry<Integer, Long> x : years.entrySet()) {
             if (x.getKey() >= thisYear() - 1) yrs.put(String.valueOf(x.getKey()), x.getValue());
         }
-        if (yrs.length() > 0) into.put("y", yrs);
+        if (always || yrs.length() > 0) into.put("y", yrs);
     }
 
     private static final ThreadLocal<SimpleDateFormat> DAY_FMT = new ThreadLocal<SimpleDateFormat>() {
@@ -290,6 +306,54 @@ final class Stats {
         dirty = true;
     }
 
+    /**
+     * One more time watched: counted by {@link PlayCounter} once a visit has played for ten seconds ({@link PlayCounter#COUNTS_AFTER_MS}).
+     *
+     * @param stream the address of the stream that is counted, or null to count the channel itself
+     */
+    void countView(Channel c, String stream) {
+        Entry e = c == null ? null : entries.get(c.key());
+        if (e == null) return;
+        if (stream == null) {
+            e.views++;
+        } else {
+            Stream s = e.streams.get(stream);
+            if (s == null) return;
+            s.views++;
+        }
+        dirty = true;
+    }
+
+    /** How many times a group's entry was watched: its own stream when it is tied to one of several, else the channel. */
+    int timesWatched(Channel c) {
+        return (int) watched(c)[0];
+    }
+
+    /** For how long a group's entry was watched, counted as {@link #timesWatched} is. */
+    long timeWatched(Channel c) {
+        return watched(c)[1];
+    }
+
+    /** The times and the time {times, ms} a group's entry was watched. */
+    private long[] watched(Channel c) {
+        return watched(c, c.groupStream() < 0 ? null : c.groupStreamUrl());
+    }
+
+    /**
+     * The times and the time {times, ms} a channel was watched. The time has the same threshold as a time watched
+     * (owner, 2026-12-18): what adds up to less than {@link #WATCHED} is no time watched.
+     *
+     * @param stream the address of one of its streams, for that stream alone; null for the channel
+     */
+    long[] watched(Channel c, String stream) {
+        Entry e = entries.get(c.key());
+        if (e == null) return new long[2];
+        Stream s = stream == null ? null : e.streams.get(stream);
+        if (stream != null && s == null) return new long[2];
+        long ms = s != null ? s.ms : e.ms;
+        return new long[]{s != null ? s.views : e.views, ms >= WATCHED ? ms : 0};
+    }
+
     /** A play was started. */
     void tried(Channel c) {
         if (c == null) return;
@@ -311,8 +375,13 @@ final class Stats {
             dirty = true;
             hiddenChanges.incrementAndGet();
         }
-        Stream s = stream < 0 || stream >= c.sources.size() ? null : e.streams.get(c.sources.get(stream).url);
-        if (s == null) return;
+        if (stream < 0 || stream >= c.sources.size()) return;
+        String url = c.sources.get(stream).url;
+        Stream s = e.streams.get(url);
+        if (s == null) {
+            if (c.sources.size() < 2) return; // streams count by themselves only when there are several, as in streamFailed
+            e.streams.put(url, s = new Stream()); // its first play counts too: "failed 1 of 2", not "1 of 1"
+        }
         s.works++;
         if (s.failing) hiddenChanges.incrementAndGet();
         s.failing = false;
@@ -374,7 +443,15 @@ final class Stats {
     boolean streamFailing(Channel c, int stream) {
         Entry e = entries.get(c.key());
         Stream s = e == null ? null : e.streams.get(c.sources.get(stream).url);
-        return s != null && s.failing && System.currentTimeMillis() - s.lastFail < skipFailedFor;
+        return s != null && s.failing && stillSkipped(s.lastFail, System.currentTimeMillis());
+    }
+
+    /**
+     * Whether a failure at that time is within the time failed streams are skipped for. One dated in the future (the
+     * TV's clock was ahead then) isn't: it would count until the clock caught up, which may be never.
+     */
+    private boolean stillSkipped(long failedAt, long now) {
+        return Util.fresh(failedAt, now, skipFailedFor);
     }
 
     /**
@@ -392,7 +469,7 @@ final class Stats {
     boolean recentlyFailed(Channel c) {
         Entry e = entries.get(c.key());
         if (e == null) return false;
-        if (e.failStreak > 0 && System.currentTimeMillis() - e.lastFail < skipFailedFor) return true;
+        if (e.failStreak > 0 && stillSkipped(e.lastFail, System.currentTimeMillis())) return true;
         if (c.sources.size() < 2 || e.streams.size() < c.sources.size()) return false;
         for (int i = 0; i < c.sources.size(); i++) if (!streamFailing(c, i)) return false;
         return true;
@@ -400,10 +477,10 @@ final class Stats {
 
     /** Whether anything counts as not working now. */
     boolean hasFailing() {
-        long since = System.currentTimeMillis() - skipFailedFor; // no overflow: the clock is past 0
+        long now = System.currentTimeMillis();
         for (Entry e : entries.values()) {
-            if (e.failStreak > 0 && e.lastFail > since) return true;
-            for (Stream s : e.streams.values()) if (s.failing && s.lastFail > since) return true;
+            if (e.failStreak > 0 && stillSkipped(e.lastFail, now)) return true;
+            for (Stream s : e.streams.values()) if (s.failing && stillSkipped(s.lastFail, now)) return true;
         }
         return false;
     }
@@ -558,10 +635,10 @@ final class Stats {
 
     private boolean active(Calendar cal) {
         long[] t = dayTotals(cal);
-        return t[0] + t[1] >= MINUTE;
+        return t[0] + t[1] >= WATCHED;
     }
 
-    /** Days in a row with at least a minute, ending today (or yesterday, if today hasn't started yet). */
+    /** Days in a row with something watched ({@link #WATCHED}), ending today (or yesterday, if today hasn't started yet). */
     int currentStreak() {
         Calendar cal = Calendar.getInstance();
         if (!active(cal)) cal.add(Calendar.DAY_OF_YEAR, -1);
@@ -577,7 +654,7 @@ final class Stats {
     int longestStreak(int year) {
         TreeSet<String> active = new TreeSet<>();
         for (Map.Entry<String, long[]> d : days.entrySet()) {
-            if (d.getValue()[0] + d.getValue()[1] < MINUTE) continue;
+            if (d.getValue()[0] + d.getValue()[1] < WATCHED) continue;
             if (year > 0 && !d.getKey().startsWith(year + "-")) continue;
             active.add(d.getKey());
         }
@@ -611,7 +688,7 @@ final class Stats {
         int active = 0;
         for (int i = 0; i < n; i++) {
             long[] t = dayTotals(cal);
-            if (t[0] + t[1] >= MINUTE) {
+            if (t[0] + t[1] >= WATCHED) {
                 sum += t[0] + t[1];
                 active++;
             }
@@ -622,7 +699,7 @@ final class Stats {
 
     int count(boolean radio) {
         int n = 0;
-        for (Entry e : entries.values()) if (e.radio == radio && e.ms >= MINUTE) n++;
+        for (Entry e : entries.values()) if (e.radio == radio && e.ms >= WATCHED) n++;
         return n;
     }
 
@@ -655,9 +732,9 @@ final class Stats {
                 Long inYear = year > 0 ? s.years.get(year) : Long.valueOf(s.ms);
                 long ms = inYear == null ? 0 : inYear;
                 rest -= ms;
-                if (ms >= MINUTE) out.add(new Play(e, x.getKey(), s, ms));
+                if (ms >= WATCHED) out.add(new Play(e, x.getKey(), s, ms));
             }
-            if (rest >= MINUTE) out.add(new Play(e, null, null, rest));
+            if (rest >= WATCHED) out.add(new Play(e, null, null, rest));
         }
         Collections.sort(out, (a, b) -> Long.compare(b.ms, a.ms));
         return out.size() > n ? out.subList(0, n) : out;
@@ -668,7 +745,7 @@ final class Stats {
         return countriesBy(0, n);
     }
 
-    /** Country codes with at least a minute, largest first; {@code year} > 0 counts only that year. */
+    /** Country codes with something watched ({@link #WATCHED}), largest first; {@code year} > 0 counts only that year. */
     List<Map.Entry<String, Long>> countriesBy(int year, int n) {
         return countriesBy(year, n, null);
     }
@@ -683,7 +760,7 @@ final class Stats {
             m.merge(code, year > 0 ? e.yearMs(year) : e.ms, Long::sum);
         }
         List<Map.Entry<String, Long>> out = new ArrayList<>();
-        for (Map.Entry<String, Long> x : m.entrySet()) if (x.getValue() >= MINUTE) out.add(x);
+        for (Map.Entry<String, Long> x : m.entrySet()) if (x.getValue() >= WATCHED) out.add(x);
         Collections.sort(out, (a, b) -> {
             int byTime = Long.compare(b.getValue(), a.getValue());
             return byTime != 0 ? byTime : a.getKey().compareTo(b.getKey());
@@ -764,7 +841,7 @@ final class Stats {
     int activeDays(int year) {
         int n = 0;
         for (Map.Entry<String, long[]> d : days.entrySet()) {
-            if (d.getKey().startsWith(year + "-") && d.getValue()[0] + d.getValue()[1] >= MINUTE) n++;
+            if (d.getKey().startsWith(year + "-") && d.getValue()[0] + d.getValue()[1] >= WATCHED) n++;
         }
         return n;
     }
@@ -805,8 +882,11 @@ final class Stats {
         return t == null ? 0 : t[0] + t[1];
     }
 
-    private static long keepScore(Entry e) {
-        return e.ms + (markedFailing(e) ? 1 : 0);
+    /** When the channel, or a stream of it that is marked as failing, last failed. */
+    private static long lastFailure(Entry e) {
+        long last = e.failStreak > 0 ? e.lastFail : 0;
+        for (Stream s : e.streams.values()) if (s.failing) last = Math.max(last, s.lastFail);
+        return last;
     }
 
     /** Marked as failing, the channel or any of its streams (however long ago). */
@@ -816,9 +896,12 @@ final class Stats {
         return false;
     }
 
-    void clear() {
+    /** @return whether anything was marked as failing: the lists that skip or hide those show them again */
+    boolean clear() {
+        boolean hadFailing = false;
         synchronized (this) {
-            hiddenChanges.incrementAndGet();
+            for (Entry e : entries.values()) hadFailing |= markedFailing(e);
+            if (hadFailing) hiddenChanges.incrementAndGet(); // with nothing failing, no list has anything to show again
             entries.clear();
             days.clear();
             lifetime[0] = lifetime[1] = 0;
@@ -826,6 +909,7 @@ final class Stats {
             dirty = true;
         }
         save(); // outside the lock: write() takes "writing" before this, so holding this here could deadlock
+        return hadFailing;
     }
 
     private boolean restoring;
@@ -849,11 +933,8 @@ final class Stats {
     private JSONObject unwritten;
 
     private static final class Writer {
-        static final java.util.concurrent.ExecutorService THREAD = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "wtv-stats");
-            t.setDaemon(true);
-            return t;
-        });
+        static final java.util.concurrent.ExecutorService THREAD = java.util.concurrent.Executors.newSingleThreadExecutor(
+                r -> Util.thread(r, "wtv-stats", Thread.currentThread().getPriority(), true));
     }
 
     /** The thread that {@link #saveSoon} writes on. */
@@ -891,14 +972,23 @@ final class Stats {
     private synchronized boolean stage() {
         if (restoring || !dirty) return false;
         dirty = false;
-        // Keep the busiest channels and about a year of days so the stored data stays small.
-        // (A recent failure is kept ahead of channels that were only flicked past, so hiding failed streams works.)
-        List<Entry> all = new ArrayList<>(entries.values());
-        Collections.sort(all, (a, b) -> Long.compare(keepScore(b), keepScore(a)));
-        if (all.size() > MAX_ENTRIES) {
+        // Keep the busiest channels and about a year of days so the stored data stays small. What is marked as
+        // failing is kept besides them (as many again, the latest failures first): a channel that never played has
+        // no time at all, and skipping and hiding failed streams must go on working however much was watched.
+        if (entries.size() > MAX_ENTRIES) {
+            List<Entry> all = new ArrayList<>(entries.values());
+            Collections.sort(all, (a, b) -> Long.compare(b.ms, a.ms));
+            List<Entry> failing = new ArrayList<>();
             for (Entry e : all.subList(MAX_ENTRIES, all.size())) {
-                entries.remove(e.key);
-                if (markedFailing(e)) hiddenChanges.incrementAndGet(); // no longer hidden
+                if (markedFailing(e)) failing.add(e);
+                else entries.remove(e.key);
+            }
+            if (failing.size() > MAX_ENTRIES) {
+                Collections.sort(failing, (a, b) -> Long.compare(lastFailure(b), lastFailure(a)));
+                for (Entry e : failing.subList(MAX_ENTRIES, failing.size())) {
+                    entries.remove(e.key);
+                    hiddenChanges.incrementAndGet(); // no longer hidden
+                }
             }
         }
         Calendar cutoff = Calendar.getInstance();
@@ -912,7 +1002,7 @@ final class Stats {
                 JSONObject j = new JSONObject().put("k", e.key).put("n", e.name).put("c", e.country)
                         .put("r", e.radio).put("ms", e.ms);
                 if (e.json != null) j.put("j", e.json);
-                writeYears(e.years, j);
+                writeYears(e.years, j, false);
                 if (!e.streams.isEmpty()) {
                     List<Map.Entry<String, Stream>> most = new ArrayList<>(e.streams.entrySet());
                     Collections.sort(most, (p, q) -> Long.compare(q.getValue().ms, p.getValue().ms));
@@ -924,14 +1014,16 @@ final class Stats {
                         else if ((v.fails > 0 || v.failing) && keptFailed < MAX_STREAMS) keptFailed++;
                         else continue;
                         JSONObject w = new JSONObject().put("u", x.getKey()).put("n", v.name).put("ms", v.ms);
-                        writeYears(v.years, w);
+                        writeYears(v.years, w, true);
                         if (v.works > 0) w.put("o", v.works);
+                        if (v.views > 0) w.put("v", v.views);
                         if (v.fails > 0 || v.failing) w.put("f", v.fails).put("x", v.failing).put("lf", v.lastFail);
                         s.put(w);
                     }
                     j.put("s", s);
                 }
                 if (e.tries > 0) j.put("t", e.tries);
+                if (e.views > 0) j.put("v", e.views);
                 if (e.fails > 0) j.put("f", e.fails).put("fs", e.failStreak).put("lf", e.lastFail);
                 a.put(j);
             }

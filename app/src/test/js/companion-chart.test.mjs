@@ -1,28 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {runInNewContext} from 'node:vm';
+import {fakePage, find, page, script} from './fake-page.mjs';
 
-const page = readFileSync(new URL('../../main/java/app/worldtv/CompanionPage.java', import.meta.url), 'utf8');
-const script = page.split('<script>')[1].split('</script>')[0];
-
-/** Just enough of a page for the Stats charts to be drawn into. */
-function element(tag) {
-    return {tag, children: [], style: {}, attributes: {}, className: '',
-        append(...kids) { this.children.push(...kids); }, setAttribute(k, v) { this.attributes[k] = v; },
-        replaceChildren(...kids) { this.children = kids.filter(k => k !== ''); }, querySelectorAll: () => [],
-        get textContent() { return this.children.map(c => typeof c === 'string' ? c : c.textContent).join(''); }};
-}
-const find = (e, cls) => e.className === cls ? e : e.children.filter(c => typeof c !== 'string').map(c => find(c, cls)).find(Boolean);
-
-function page_() {
-    const document = {createElement: element, createElementNS: (ns, tag) => element(tag), querySelectorAll: () => [], addEventListener() {},
-        getElementById: () => element('div'), activeElement: {tagName: 'BODY', classList: {contains: () => false}}};
-    const browser = {document, fetch: () => new Promise(() => {}), location: {hash: ''}, window: {addEventListener() {}},
-        ICON_TABLE: {}, setInterval() {}, setTimeout, clearTimeout, AbortController};
-    runInNewContext(script, browser);
-    return browser;
-}
+const page_ = () => fakePage().globals;
 
 // Owner (2026-12-17): without a scale, a bar's height said nothing. The app sends the step; the bars fit its marks.
 test('the charts have a time scale in the step the app sends', () => {

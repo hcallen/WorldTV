@@ -79,7 +79,7 @@ final class GuideTimeline extends View {
         this.now = now;
         this.cursor = cursor;
         if (from != shownFrom || GuideDrawing.nowMoved(programs, from, SPAN, getWidth(), shownNow, now)
-                || GuideDrawing.cursorMoved(programs, shownCursor, cursor)) {
+                || GuideDrawing.cursorMoved(programs, isSelected(), shownCursor, cursor)) {
             invalidate();
         }
     }
@@ -124,13 +124,12 @@ final class GuideTimeline extends View {
     }
 
     private void drawPrograms(Canvas c) {
-        boolean drawn = false;
-        if (programs != null) {
+        boolean drawn = GuideDrawing.anyInView(programs, from, SPAN);
+        if (drawn) {
             for (Guide.Program p : programs) {
                 if (p.stop <= from) continue;
                 if (p.start >= from + SPAN) break;
                 drawBlock(c, p);
-                drawn = true;
             }
         }
         if (!drawn) {

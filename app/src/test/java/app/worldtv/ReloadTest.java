@@ -37,6 +37,8 @@ public class ReloadTest {
     private final Map<String, String> asked = new ConcurrentHashMap<>();
     /** Path → how many requests of any kind (HEAD too) it got, served or not. */
     private final Map<String, AtomicInteger> hits = new ConcurrentHashMap<>();
+    /** Every address asked for, with what follows its path. */
+    private final List<String> addresses = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     /** Refresh lists' interval, as the app had it: tests that change it get it back. */
     private final long maxAgeMs = TvRepository.maxAgeMs;
@@ -57,6 +59,7 @@ public class ReloadTest {
     private byte[] answer(TestServer.Request r) {
         String path = r.path.contains("?") ? r.path.substring(0, r.path.indexOf('?')) : r.path;
         hits.computeIfAbsent(path, k -> new AtomicInteger()).incrementAndGet();
+        addresses.add(r.path);
         String[] reply = routes.get(path);
         if (reply == null) return TestServer.reply(404, "", "");
         String body = reply[0], etag = reply[1], modified = reply[2];
@@ -227,6 +230,24 @@ public class ReloadTest {
         }
     }
 
+    /** The Prime time filter asks for many more stations than the 300 listed without it, and keeps the two lists apart. */
+    @Test
+    public void thePrimeTimeFilterHasItsOwnLongerList() throws Exception {
+        serve("/json/stations/search", new String[]{"[" + station("p1", "Popular One", "pop") + "]", null, null});
+        RadioRepository r = radio(null, 60 * 60_000, new AtomicLong(System.currentTimeMillis()));
+        for (boolean prime : new boolean[]{false, true, false, true}) {
+            List<Channel> got = new ArrayList<>();
+            new RadioBrowse.Query(null, null, "", "any", prime).load(r, got::addAll);
+            assertEquals(1, got.size());
+        }
+        assertEquals("one download each", 2, count(full, "/json/stations/search"));
+        new RadioBrowse.Query(null, null, "", "fr", true).load(r, added -> true);
+        assertEquals("another language is another list", 3, count(full, "/json/stations/search"));
+        assertTrue("without it: " + addresses, addresses.get(0).contains("limit=300"));
+        assertTrue("its longer list: " + addresses, addresses.get(1).contains("limit=2000") && !addresses.get(1).contains("language="));
+        assertTrue("in French: " + addresses, addresses.get(2).contains("limit=2000") && addresses.get(2).contains("language=french"));
+    }
+
     @Test
     public void anotherGenreOrLanguageDoesntDownloadAWorldwideSearchAgain() throws Exception {
         serve("/json/stations/search", new String[]{"[" + station("j1", "Jazz One", "jazz") + ","
@@ -234,17 +255,17 @@ public class ReloadTest {
         AtomicLong now = new AtomicLong(System.currentTimeMillis());
         RadioRepository r = radio(null, 60 * 60_000, now);
         List<Channel> all = new ArrayList<>();
-        new RadioBrowse.Query(null, null, "jazz", "en").load(r, added -> all.addAll(added));
+        new RadioBrowse.Query(null, null, "jazz", "en", false).load(r, added -> all.addAll(added));
         assertEquals(2, all.size());
         assertEquals(1, count(full, "/json/stations/search"));
         // Rock only: the stations found are filtered again, not downloaded again.
         List<Channel> rock = new ArrayList<>();
-        new RadioBrowse.Query(null, "rock", "jazz", "en").load(r, added -> rock.addAll(added));
+        new RadioBrowse.Query(null, "rock", "jazz", "en", false).load(r, added -> rock.addAll(added));
         assertEquals(1, rock.size());
         assertEquals("Jazz Rock", rock.get(0).name);
         // A search worldwide doesn't ask the directory for a broadcast language: in another, it is the same search,
         // still in memory.
-        new RadioBrowse.Query(null, null, "jazz", "fr").load(r, added -> true);
+        new RadioBrowse.Query(null, null, "jazz", "fr", false).load(r, added -> true);
         assertEquals(1, count(full, "/json/stations/search"));
         // Another search is downloaded, and so is this one once it is older than Refresh lists.
         r.search("rock", added -> true);

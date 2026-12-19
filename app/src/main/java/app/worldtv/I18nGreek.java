@@ -327,6 +327,12 @@ final class I18nGreek {
         g("Browsing", "Περιήγηση");
         g("Hide region-locked TV channels", "Απόκρυψη καναλιών TV με περιορισμό περιοχής");
         g("Channels marked as working only in some countries", "Κανάλια που λειτουργούν μόνο σε ορισμένες χώρες");
+        g("Prime time", "Ζώνη prime time");
+        g("Show prime time", "Εμφάνιση της ζώνης prime time");
+        g("Marks countries, channels and stations where it's prime time now, and adds a filter for them", "Επισημαίνει χώρες, κανάλια και σταθμούς όπου τώρα είναι prime time και προσθέτει ένα φίλτρο γι' αυτά");
+        g("Prime time starts", "Έναρξη της ζώνης prime time");
+        g("Prime time ends", "Λήξη της ζώνης prime time");
+        g("By the local time of each country", "Με την τοπική ώρα κάθε χώρας");
         g("Playback", "Αναπαραγωγή");
         g("Even volume", "Σταθερή ένταση ήχου");
         g("Evens out loud and quiet channels and stations", "Εξισορροπεί τα δυνατά και τα σιγανά κανάλια και σταθμούς");

@@ -70,7 +70,7 @@ public class GlobeHopsTest {
                 assertEquals("step " + i + " of " + way, way.get(i), globe.selected().code);
             }
             return null;
-        });
+        }, 60);
     }
 
     /** A country chosen from the list starts afresh: the arrows don't lead back to where the globe was before. */
@@ -247,7 +247,7 @@ public class GlobeHopsTest {
                 }
             }
             return left;
-        });
+        }, 60);
     }
 
     private static String code(MainActivity a) {

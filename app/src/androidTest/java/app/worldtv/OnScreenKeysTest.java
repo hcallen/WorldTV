@@ -43,9 +43,9 @@ public class OnScreenKeysTest {
         Reach.startOnTheMenu();
         Runnable lang = Reach.keep(Reach.prefs("worldtv"), "set_lang");
         Reach.prefs("worldtv").edit().putString("set_lang", "en").commit();
-        Runnable plays = Reach.keepPlays(), filters = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory");
+        Runnable plays = Reach.keepPlays(), filters = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory", "primeOnly");
         // No filters left by whoever used the profile before: a category can leave one country, with no other to choose.
-        Reach.prefs("worldtv_state").edit().remove("browseCountry").remove("browseCategory").commit();
+        Reach.prefs("worldtv_state").edit().remove("browseCountry").remove("browseCategory").remove("primeOnly").commit();
         putBack = () -> {
             plays.run();
             filters.run();
@@ -588,6 +588,59 @@ public class OnScreenKeysTest {
     }
 
     /**
+     * The left menu is there while going through the groups (owner, 2026-12-19): a long list of them is beside its
+     * icons, and ◀ opens the menu from it, long or short. BACK then closes the menu, back on what opened the list.
+     */
+    @Test
+    public void theListOfGroupsHasTheMenuBesideIt() {
+        Runnable groups = Reach.keep(Reach.prefs("worldtv"), "groups"), shown = Reach.keep(Reach.prefs("worldtv_state"), "group");
+        try {
+            for (int n : new int[]{12, 3}) {
+                StringBuilder json = new StringBuilder();
+                for (int i = 1; i <= n; i++) json.append(i > 1 ? "," : "").append("{\"name\":\"Group ").append(i).append("\",\"radio\":false,\"channels\":[]}");
+                Reach.prefs("worldtv").edit().putString("groups", "[" + json + "]").commit();
+                try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                    openMenu(scenario);
+                    choose(scenario, Group.GROUPS);
+                    assertTrue("the groups never opened", Reach.waitFor(scenario, a -> chipWithFocus(a, "browseCountryRow", "group")));
+                    press(KeyEvent.KEYCODE_DPAD_CENTER);
+                    assertTrue("the list of " + n + " groups never opened", in(scenario, "listPickerOverlay"));
+                    assertEquals(n + 1, (int) Reach.read(scenario, a -> ((ListView) Reach.field(a, "listPickerList")).getCount())); // and New group
+                    if (n == 12) assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "listPickerOverlay")));
+                    assertEquals("the keys", "◀ show the menu OK select BACK cancel", keys(scenario, "listPickerHint"));
+                    press(KeyEvent.KEYCODE_DPAD_LEFT);
+                    assertTrue("◀ should open the menu", on(scenario, "leftList"));
+                    assertFalse("the list is still open", showing(scenario, "listPickerOverlay"));
+                    assertFalse("the menu is folded", (boolean) Reach.read(scenario, a -> (boolean) Reach.field(a, "leftCollapsed")));
+                    press(KeyEvent.KEYCODE_BACK);
+                    assertTrue("BACK should go back to the group", Reach.waitFor(scenario, a -> chipWithFocus(a, "browseCountryRow", "group"), 5_000));
+                    // A list of something else has the whole screen again, and ◀ there jumps by letter.
+                    scenario.onActivity(a -> Reach.call(a, "openBrowse", false));
+                    scenario.onActivity(a -> {
+                        android.view.ViewGroup row = (android.view.ViewGroup) Reach.field(a, "browseCountryRow");
+                        row.getChildAt(0).requestFocus();
+                        row.getChildAt(0).performClick();
+                    });
+                    assertTrue("the countries never opened", in(scenario, "listPickerOverlay"));
+                    assertEquals("the countries' list has the whole width", 0, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "listPickerOverlay")).getLeft()));
+                    press(KeyEvent.KEYCODE_DPAD_LEFT);
+                    assertTrue("◀ closed the list of countries", in(scenario, "listPickerOverlay"));
+                    press(KeyEvent.KEYCODE_BACK);
+                }
+            }
+        } finally {
+            groups.run();
+            shown.run();
+        }
+    }
+
+    /** Whether the highlight is on the chip with this tag. */
+    private static boolean chipWithFocus(MainActivity a, String row, String tag) {
+        View f = a.getCurrentFocus();
+        return f != null && f.getParent() == Reach.field(a, row) && tag.equals(f.getTag());
+    }
+
+    /**
      * Opening the menu from the sections takes the highlight straight to the menu: never by way of the section's first
      * setting, which scrolled the settings back to their top beside the opening menu (review, 2026-12-18).
      */
@@ -1004,23 +1057,53 @@ public class OnScreenKeysTest {
             choose(scenario, Group.GLOBE);
             assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
             scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters"));
-            scenario.onActivity(a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(1).requestFocus()); // the category
+            firstFilterLeadsToTheMenu(scenario, Group.GLOBE, "globeShowing", "globeFilterRow");
+        }
+    }
+
+    /** Owner (2026-12-19): the same in the Guide, also while its filters leave no rows to go back to. */
+    @Test
+    public void leftFromTheGuidesCountryFilterOpensTheMenu() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GUIDE);
+            assertTrue("the Guide never had its rows", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() > 2
+                    && ((View) Reach.field(a, "guideList")).hasFocus(), 30_000));
+            firstFilterLeadsToTheMenu(scenario, Group.GUIDE, "guideShowing", "guideFilters");
+            assertTrue("the keys: " + keys(scenario, "guideKeys"), keys(scenario, "guideKeys").startsWith("OK choose ▶ filters ▼ results ◀ show the menu"));
+            // From the rows the menu still goes back to the rows.
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("▼ should go to the rows", on(scenario, "guideList"));
             press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("◀ on the category should go to the country", Reach.read(scenario, a ->
-                    ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).hasFocus()));
-            press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("◀ on the country should open the menu", on(scenario, "leftList"));
-            assertTrue("the globe stays", Reach.read(scenario, a -> (boolean) Reach.call(a, "globeShowing")));
-            assertEquals("the globe's icon is lit", Group.GLOBE, lit(scenario));
-            // Closed again, BACK or ▶, the menu goes back to the filter it was opened from, not to the globe.
-            for (int key : new int[]{KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_RIGHT}) {
-                press(key);
-                assertTrue("closing the menu should go back to the country filter, not the globe", Reach.waitFor(scenario, a ->
-                        ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).hasFocus(), 3_000));
-                if (key == KeyEvent.KEYCODE_BACK) {
-                    press(KeyEvent.KEYCODE_DPAD_LEFT);
-                    assertTrue("◀ should open the menu again", on(scenario, "leftList"));
-                }
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should go back to the rows", on(scenario, "guideList"));
+            // No rows: a country there is none from.
+            scenario.onActivity(a -> {
+                Reach.set(a, "guideCountry", "none");
+                Reach.call(a, "listGuide");
+                assertTrue("rows from no country", Reach.guideChannels(a).isEmpty());
+            });
+            firstFilterLeadsToTheMenu(scenario, Group.GUIDE, "guideShowing", "guideFilters");
+        }
+    }
+
+    /** ◀ on a page's second filter goes to the first, and there opens the menu; closed, the menu goes back to that filter. */
+    private static void firstFilterLeadsToTheMenu(ActivityScenario<MainActivity> scenario, int page, String showing, String row) {
+        scenario.onActivity(a -> ((ViewGroup) Reach.field(a, row)).getChildAt(1).requestFocus()); // the category
+        press(KeyEvent.KEYCODE_DPAD_LEFT);
+        assertTrue("◀ on the category should go to the country", Reach.read(scenario, a -> ((ViewGroup) Reach.field(a, row)).getChildAt(0).hasFocus()));
+        press(KeyEvent.KEYCODE_DPAD_LEFT);
+        assertTrue("◀ on the country should open the menu", on(scenario, "leftList"));
+        assertTrue("the page stays", Reach.read(scenario, a -> (boolean) Reach.call(a, showing)));
+        assertEquals("its icon is lit", page, lit(scenario));
+        // Closed again, BACK or ▶, the menu goes back to the filter it was opened from.
+        for (int key : new int[]{KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_RIGHT}) {
+            press(key);
+            assertTrue("closing the menu should go back to the country filter", Reach.waitFor(scenario, a ->
+                    ((ViewGroup) Reach.field(a, row)).getChildAt(0).hasFocus(), 3_000));
+            if (key == KeyEvent.KEYCODE_BACK) {
+                press(KeyEvent.KEYCODE_DPAD_LEFT);
+                assertTrue("◀ should open the menu again", on(scenario, "leftList"));
             }
         }
     }
@@ -1559,6 +1642,9 @@ public class OnScreenKeysTest {
             scenario.onActivity(a -> ((android.widget.ListView) Reach.field(a, "guideList")).setSelection(0));
             press(KeyEvent.KEYCODE_DPAD_UP);
             assertTrue("the filters' keys: " + keys(scenario, "guideKeys"), Reach.waitFor(scenario,
+                    a -> text(a, "guideKeys").startsWith("OK choose ▶ filters ▼ results ◀ show the menu\n")));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("the next filter's keys: " + keys(scenario, "guideKeys"), Reach.waitFor(scenario,
                     a -> text(a, "guideKeys").startsWith("OK choose ◀ ▶ other filters ▼ results\n")));
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             assertEquals("the keys' height", height, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "guideKeys")).getHeight()));

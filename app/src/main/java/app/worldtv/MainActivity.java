@@ -368,6 +368,8 @@ public class MainActivity extends Activity {
         updateRadioStageClock(); // a paused station gets no player-ready callback
         startBackupServer();
         syncHealth();
+        followPrimeTime();
+        primeTimeMoved();
         ui.removeCallbacks(statsTick);
         ui.postDelayed(statsTick, 30_000);
         if (guideShowing()) {
@@ -395,6 +397,7 @@ public class MainActivity extends Activity {
         for (Pane p : panes) p.playTime.stop(); // nothing to count until it plays again
         ui.removeCallbacks(statsTick);
         ui.removeCallbacks(guideTick);
+        ui.removeCallbacks(primeTick);
         ui.removeCallbacks(sleepTick); // nothing plays while WorldTV is off screen: see resumeSleepTimer
         keepScreenOn(false);
         if (backupShowing()) hideBackup();
@@ -630,8 +633,7 @@ public class MainActivity extends Activity {
         middleTitle = marquee(text(HEADING_SP, TEXT, true), true);
         middleTitle.setPadding(dp(6), dp(4), 0, dp(10));
         // The count sits apart from the title so a long country name can't push it off screen.
-        middleCount = text(ROW_SP, MUTED, false);
-        middleCount.setSingleLine(true);
+        middleCount = countText();
         middleCount.setPadding(dp(12), dp(6), dp(4), dp(10));
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.BOTTOM);
@@ -715,9 +717,11 @@ public class MainActivity extends Activity {
                 focusInlineSearch(true);
                 return;
             }
-            // The box stays open along its row, so nothing shifts under the highlight; it folds when the highlight leaves.
-            if (now != null && isInside(was, splitPickerSearchRow) && !isInside(now, splitPickerSearchRow)) setSearchExpanded(true, false);
-            if (isInside(now, splitPickerOverlay)) showSplitPickerKeys(now);
+            foldSearchLeft(true, was, now);
+            if (isInside(now, splitPickerOverlay)) {
+                if (pickerListOld && now != splitPickerList) refreshSplitPickerList();
+                showSplitPickerKeys(now);
+            }
             if (globeFromStats) showExploredKeys(now);
             if (isInside(now, guidePage)) showGuideKeys(now);
             if (isInside(now, settingsOverlay)) showSettingsKeys(now);
@@ -726,23 +730,29 @@ public class MainActivity extends Activity {
                 focusInlineSearch(false);
                 return;
             }
-            if (now != null && isInside(was, browseBar) && !isInside(now, browseBar)) setSearchExpanded(false, false);
+            foldSearchLeft(false, was, now);
             if (isInside(now, midPane)) {
+                if (now != channelList) refreshPrimeLists();
                 setLeftCollapsed(true);
             } else if (isInside(now, leftPane)) {
                 refreshPlayedOrder();
+                refreshPrimeLists();
                 setLeftCollapsed(false);
             } else if (isInside(now, statsOverlay)) {
                 setLeftCollapsed(true);
                 if (!isInside(was, statsOverlay)) showStatsKeys(now);
                 return;
             } else if (isInside(now, settingsOverlay) || isInside(now, guidePage)) {
+                if (isInside(now, guideFilters)) refreshPrimeLists();
                 setLeftCollapsed(true); // its keys are shown above
                 return;
             } else if (isInside(now, globeOverlay)) {
                 setLeftCollapsed(true);
                 // The filters' keys whichever way a chip gets the highlight (Hold ▲, back from a drop-down, ◀ ▶).
-                if (isInside(now, globeFilterRow)) showGlobeKeys(true);
+                if (isInside(now, globeFilterRow)) {
+                    refreshPrimeLists();
+                    showGlobeKeys(true);
+                }
                 else if (now == globe && !globeFromStats) showGlobeKeys(false); // BACK goes to the menu, or leaves
                 return;
             } else {
@@ -1090,17 +1100,14 @@ public class MainActivity extends Activity {
             return;
         }
         if (guideShowing()) {
+            if (backToFilter(guideFilters)) return;
             if (guideChannels.isEmpty()) focusGuideFilters(); // an empty list can't have the highlight
             else guideList.requestFocus(); // on the row it was on
             return;
         }
         if (globeShowing()) {
-            int at = globeFilterAt;
-            globeFilterAt = -1;
-            // Back where the menu was opened from: the filter (owner, 2026-12-18), else the globe.
             if (globeFromStats) globe.requestFocus();
-            else if (at >= 0 && at < globeFilterRow.getChildCount()) globeFilterRow.getChildAt(at).requestFocus();
-            else focusGlobe();
+            else if (!backToFilter(globeFilterRow)) focusGlobe();
             return;
         }
         int pos = leftList.getSelectedItemPosition();
@@ -1124,7 +1131,8 @@ public class MainActivity extends Activity {
     private void backToMenu() {
         if (pageShowing()) {
             if (statsShowing()) statsFocus = getCurrentFocus();
-            globeFilterAt = globeShowing() ? indexInside(globeFilterRow, getCurrentFocus()) : -1; // ◀ from a filter
+            pageFilterAt = guideShowing() ? indexInside(guideFilters, getCurrentFocus())
+                    : globeShowing() ? indexInside(globeFilterRow, getCurrentFocus()) : -1; // ◀ from a filter
             guideToList = false; // the Guide's rows, filled again meanwhile, leave the highlight in the menu
             openMenu();
             leftList.setSelection(menuRowShown());
@@ -1135,6 +1143,26 @@ public class MainActivity extends Activity {
         if (pos < 0) pos = groups.indexOf(currentGroup);
         focusLeft();
         if (pos >= 0) leftList.setSelection(pos);
+    }
+
+    /** Back to the filter of the Guide or the globe the menu was opened from (owner, 2026-12-18). @return false if it wasn't from one */
+    private boolean backToFilter(ViewGroup filters) {
+        View chip = pageFilterAt < 0 ? null : filters.getChildAt(pageFilterAt);
+        pageFilterAt = -1;
+        return chip != null && chip.requestFocus();
+    }
+
+    /**
+     * ◀ ▶ along the filters of the Guide or the globe; ◀ on the first opens the left menu, as from a list's filters
+     * (owner, 2026-12-18 and 19), unless the key is held. @return false if there is nothing that way
+     */
+    private boolean alongFilters(KeyEvent e, boolean menu) {
+        boolean right = e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT;
+        View next = besideAlongRow(getCurrentFocus(), right);
+        if (next != null) return next.requestFocus();
+        if (right || !menu || e.getRepeatCount() > 0) return false;
+        backToMenu();
+        return true;
     }
 
     /** Which child of row holds v, or -1. */
@@ -1452,7 +1480,6 @@ public class MainActivity extends Activity {
                     if (!radioMode) reopenCurrentGroup();
                     if (guideShowing()) fillGuide();
                 });
-
         choice("hideFailed", "Hide streams that failed", "Channels and stations that didn't play the last time",
                 ON_OFF, new String[]{"On", "Off"}, "off", () -> {
                     syncHiddenStreams();
@@ -1469,6 +1496,21 @@ public class MainActivity extends Activity {
                     toast(I18n.t("Failed streams restored"));
                     showListsAnew(); // also when restored from the website
                 });
+
+        subheader("Prime time");
+        choice("primeTime", "Show prime time", "Marks countries, channels and stations where it's prime time now, and adds a filter for them",
+                ON_OFF, new String[]{"On", "Off"}, "off", () -> primeTimeChanged(true));
+        String[] minutes = new String[2 * 24], times = new String[minutes.length];
+        java.text.SimpleDateFormat clock = clockFormat();
+        clock.setTimeZone(java.util.TimeZone.getTimeZone("UTC")); // these are times of day, not moments here
+        for (int i = 0; i < minutes.length; i++) {
+            minutes[i] = String.valueOf(i * 30);
+            times[i] = clock.format(new java.util.Date(i * 30 * 60_000L));
+        }
+        choice("primeFrom", "Prime time starts", "By the local time of each country", minutes, times,
+                String.valueOf(PrimeTime.DEFAULT_FROM), () -> primeTimeChanged(false));
+        choice("primeTo", "Prime time ends", "By the local time of each country", minutes, times,
+                String.valueOf(PrimeTime.DEFAULT_TO), () -> primeTimeChanged(false));
 
         header("Playback");
         subheader("Watching");
@@ -1655,9 +1697,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showSettingsAsTheyAre() {
+        for (Runnable r : settingsRefreshers) r.run();
+    }
+
     private void refreshSettingsRows() {
         site.revisions.settingsChanged();
-        for (Runnable r : settingsRefreshers) r.run();
+        showSettingsAsTheyAre();
     }
 
     private void checkForUpdateAtStart() {
@@ -2201,7 +2247,7 @@ public class MainActivity extends Activity {
             {"Closed captions", "💬"}, {"Switch stream", "📡"}, {"Groups", "📁"}, {"Watch this one full screen", "🎦"},
             {"Remove this stream", "➖"}, {"Layout", "🔲"}, {"Put in main view", "⭐"}, {"Previous channel", "🔙"},
             {"Previous station", "🔙"}, {"Audio track", "🔊"}, {"Sleep timer", "🌙"}, {"Stream health", "📊"},
-            {"Stream health position", "📍"}};
+            {"Stream health position", "📍"}, {"Prime time", "🌇"}};
 
     /** What icon() gives for a label that isn't in its table. */
     private static final String NO_ICON = "•";
@@ -2600,6 +2646,10 @@ public class MainActivity extends Activity {
     private String listPickerNote;
     /** Start on the current row without marking it ✓ (set just before showing the list): the stream question. */
     private boolean listPickerUnmarked;
+    /** The list open is a country filter's. */
+    private boolean listPickerCountries;
+    /** The list open is the Groups page's list of groups: the left menu is beside it, and ◀ opens it (owner, 2026-12-19). */
+    private boolean listPickerMenu;
     /** Runs when the list closes, by choice or BACK (set just after showing it). */
     private Runnable listPickerOnHide;
     /** Goes up each time a list opens, so slow work can tell whether its list is still the one showing. */
@@ -2651,9 +2701,9 @@ public class MainActivity extends Activity {
                     check = views[1];
                 }
                 String[] item = listPickerItems.get(pos);
-                label.setText(item[1]);
+                UiWrites.setIfChanged(label, listPickerCountries ? markPrime(item[1], item[0]) : item[1]);
                 boolean active = item[0].equals(listPickerCurrent);
-                check.setText(active ? "✓" : "");
+                UiWrites.setIfChanged(check, active ? "✓" : "");
                 return row;
             }
         };
@@ -2686,7 +2736,7 @@ public class MainActivity extends Activity {
     private void showListPickerKeys(boolean letters, String note) {
         String hold = listPickerLongPick == null ? null : listPickerHoldKey != null ? listPickerHoldKey : I18n.t("Hold OK  ·  remove");
         UiWrites.setIfChanged(listPickerHint, note == null ? KeyHints.row(letters ? I18n.t("◀ ▶ / hold ▲ ▼  jump by letter") : null,
-                I18n.t("OK  select  ·  BACK  cancel"), hold)
+                listPickerMenu ? I18n.t("◀  ·  show the menu") : null, I18n.t("OK  select  ·  BACK  cancel"), hold)
                 : hold == null ? note : android.text.TextUtils.concat(note, "\n", KeyHints.row(hold))); // the note, then what Hold OK does
     }
 
@@ -2695,6 +2745,12 @@ public class MainActivity extends Activity {
                                   java.util.function.Consumer<String> pick, View returnTo) {
         listPickerUnmarked = true;
         showListPicker(title, items, fixed, current, pick, returnTo);
+    }
+
+    /** The country filter's list, alike everywhere: All countries, then each country, marked while it is prime time there. */
+    private void showCountryPicker(List<String[]> items, String current, java.util.function.Consumer<String> pick, View returnTo) {
+        showFilterPicker("🌍  " + I18n.t("Country"), items, 1, current == null ? "*" : current, pick, returnTo);
+        listPickerCountries = true;
     }
 
     private boolean listPickerShowing() {
@@ -2710,11 +2766,19 @@ public class MainActivity extends Activity {
      */
     private void showListPicker(String title, List<String[]> items, int fixed, String current,
                                 java.util.function.Consumer<String> pick, View returnTo) {
+        showListPicker(title, items, fixed, current, pick, returnTo, false);
+    }
+
+    /** @param menu see {@link #listPickerMenu} */
+    private void showListPicker(String title, List<String[]> items, int fixed, String current,
+                                java.util.function.Consumer<String> pick, View returnTo, boolean menu) {
         listPickerTitle.setText(title);
+        listPickerMenu = menu;
         listPickerFixed = lettersFrom(items, fixed);
         showListPickerKeys(listPickerFixed >= 0, listPickerNote);
         listPickerNote = null;
         guidePicker = null;
+        listPickerCountries = false;
         listPickerSerial++;
         listPickerItems.clear();
         listPickerItems.addAll(items);
@@ -2725,6 +2789,8 @@ public class MainActivity extends Activity {
         // A few choices show as a pop-up over the screen; a long list gets the whole page.
         boolean popup = items.size() <= 8 && !(guideShowing() && checkingGuides);
         listPickerOverlay.setBackground(popup ? listPickerScrim : listPickerPage);
+        FrameLayout.LayoutParams place = menu && !popup ? besideTheRail() : new FrameLayout.LayoutParams(MATCH, MATCH);
+        if (((FrameLayout.LayoutParams) listPickerOverlay.getLayoutParams()).leftMargin != place.leftMargin) listPickerOverlay.setLayoutParams(place);
         listPickerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, popup ? POPUP_TITLE_SP : TITLE_SP);
         if (popup) {
             listPickerPanel.setBackground(listPickerCard);
@@ -2823,11 +2889,14 @@ public class MainActivity extends Activity {
         return list != channelList || !popularList() && !recentList() && (!onGroupPage() || groupFromAToZ[0]);
     }
 
-    /** Where the names to jump through start in a list of choices, or -1: a short list, or one that isn't from A to Z. */
-    private static int lettersFrom(List<String[]> items, int fixed) {
+    /**
+     * Where the names to jump through start in a list of choices, or -1: a short list, one that isn't from A to Z,
+     * or one with a single letter (the times of a 24-hour clock), where a jump would go straight to its end.
+     */
+    static int lettersFrom(List<String[]> items, int fixed) {
         if (items.size() - fixed <= 12) return -1;
         for (int i = fixed + 1; i < items.size(); i++) if (I18n.compare(items.get(i - 1)[2], items.get(i)[2]) > 0) return -1;
-        return fixed;
+        return LetterJump.letter(items.get(fixed)[2]) == LetterJump.letter(items.get(items.size() - 1)[2]) ? -1 : fixed;
     }
 
     /**
@@ -3482,8 +3551,8 @@ public class MainActivity extends Activity {
         return heldKeyActs(e.getRepeatCount(), e.getEventTime(), actedAt, paceMs, SystemClock.uptimeMillis());
     }
     private final PressOrHold globeUp = new PressOrHold(); // holding ▲ on the globe goes up to the filters
-    /** The globe filter the menu was opened from, by its place in the row, or -1: the globe. */
-    private int globeFilterAt = -1;
+    /** The filter of the Guide or the globe the menu was opened from, by its place in the row, or -1: none of them. */
+    private int pageFilterAt = -1;
     /** The countries lit on the globe, by ISO code. */
     private Map<String, Group> globeLit = new HashMap<>();
     /** TV: channels per country with the category and language in use. */
@@ -4331,7 +4400,7 @@ public class MainActivity extends Activity {
     private void showSettings() {
         if (fullscreen) return;
         if (!settingsShowing()) closePage(); // one page beside the menu at a time
-        for (Runnable r : settingsRefreshers) r.run();
+        showSettingsAsTheyAre();
         runBg(this::lookUpThisTvAgain); // its address may have changed since
         listFromMenu = true; // however it was opened: BACK goes to the menu, never straight out of WorldTV
         settingsOverlay.setVisibility(View.VISIBLE);
@@ -4339,6 +4408,9 @@ public class MainActivity extends Activity {
         settingsScroll.scrollTo(0, 0);
         selectSettingsSection(settingsSectionIndex);
         focusSettingsNav();
+        // After a change of language the screen isn't up yet, and older TVs don't tell the focus listener then.
+        setLeftCollapsed(true);
+        showSettingsKeys(getCurrentFocus());
     }
 
     private void hideSettings() {
@@ -4430,8 +4502,9 @@ public class MainActivity extends Activity {
             Group g = c.group;
             UiWrites.setIfChanged(globeName, g != null ? g.label : c.name);
             int n = g == null ? 0 : globeCount(g);
-            String count = n > 0 ? I18n.count(n, radioMode) : g != null && !radioMode && !globeFromStats
-                    && globeFiltered() ? I18n.t("No channels match these filters") : "";
+            String count = n > 0 ? I18n.count(n, radioMode) : g == null || globeFromStats ? ""
+                    : radioMode ? primeLeavesOut(g) ? I18n.t("No stations found.") : ""
+                    : globeFiltered() ? I18n.t("No channels match these filters") : "";
             int rank = globe.rank(c.code);
             String time = rank > 0 ? "#" + rank + Channel.KINDS + duration(globe.timeAt(rank)) : "";
             UiWrites.setIfChanged(globeMeta, time.isEmpty() ? count : count.isEmpty() ? time : time + Channel.KINDS + count);
@@ -4553,9 +4626,10 @@ public class MainActivity extends Activity {
             });
         }
         // If nothing matches the filters, the globe still lights every country (the count says so).
-        boolean filtered = d != null && !globeCounts.isEmpty();
+        boolean filtered = d != null && !globeCounts.isEmpty(), prime = false;
+        if (radioMode && primeOnly()) for (Group g : radioCountries) prime |= g.type == Group.COUNTRY && !primeLeavesOut(g);
         for (Group g : radioMode ? radioCountries : d != null ? d.countries : Collections.<Group>emptyList()) {
-            if (g.type != Group.COUNTRY || filtered && !globeCounts.containsKey(g.id)) continue;
+            if (g.type != Group.COUNTRY || filtered && !globeCounts.containsKey(g.id) || prime && primeLeavesOut(g)) continue;
             byCode.put(globeCode(g.id), g);
         }
         return byCode;
@@ -4567,7 +4641,7 @@ public class MainActivity extends Activity {
         String best = code;
         int most = 0;
         for (Map.Entry<String, Group> e : globeLit.entrySet()) {
-            int n = globeCounts.getOrDefault(e.getValue().id, 0);
+            int n = radioMode ? countOf(e.getValue(), true) : globeCounts.getOrDefault(e.getValue().id, 0);
             if (n > most && globe.selectable(e.getKey())) {
                 most = n;
                 best = e.getKey();
@@ -4592,7 +4666,7 @@ public class MainActivity extends Activity {
      * genre kept for it or a search typed (fewer would show) there is no number.
      */
     private int radioCountryCount(Group g, String query) {
-        return radioCountShown(radioBrowse.genreOf(g.id), query, countOf(g, true));
+        return primeLeavesOut(g) ? 0 : radioCountShown(radioBrowse.genreOf(g.id), query, countOf(g, true));
     }
 
     static int radioCountShown(String genre, String query, int total) {
@@ -4617,13 +4691,13 @@ public class MainActivity extends Activity {
     }
 
     private boolean globeFiltered() {
-        return globeCategory() != null || !broadcastLang().equals("any");
+        return globeCategory() != null || !broadcastLang().equals("any") || primeOnly();
     }
 
     private void showGlobeKeys(boolean filters) {
         int n = globeFilterRow.getChildCount();
         boolean first = filters && n > 0 && globeFilterRow.getChildAt(0).hasFocus(); // the country
-        boolean last = filters && n > 1 && globeFilterRow.getChildAt(n - 1).hasFocus(); // ✕, or the language
+        boolean last = filters && n > 1 && globeFilterRow.getChildAt(n - 1).hasFocus(); // ✕, or the last filter
         UiWrites.setIfChanged(globeKeys, first
                 ? KeyHints.stacked(I18n.t("OK  ·  choose"), I18n.t("▶  ·  filters"), I18n.t("◀  ·  show the menu"), I18n.t("▲ ▼  back to the globe"))
                 : last ? KeyHints.stacked(I18n.t("OK  ·  choose"), I18n.t("◀  ·  other filters"), I18n.t("▲ ▼ ▶  back to the globe"))
@@ -4653,14 +4727,14 @@ public class MainActivity extends Activity {
         filterChips(globeFilterRow, country != null ? country.label : null, country != null, this::showGlobeCountries,
                 category == null ? null : categoryLabel(category), this::showGlobeCategories,
                 lang, chip -> showBroadcastLanguages(chip, false, false),
-                country != null || category != null || !lang.equals("any") ? this::clearGlobeFilters : null, null, null);
+                country != null || category != null || !lang.equals("any") || primeOnly() ? this::clearGlobeFilters : null, null, null);
     }
 
     /**
      * The filters over a list (Search & browse, the pop-up, the globe, the Guide), alike everywhere: country,
-     * category and broadcast language, then Clear when {@code clear} is given, then recent searches, then Random
-     * when {@code random} is given. Each shows only its icon (the country's flag once chosen) until highlighted;
-     * the ones in use are lit.
+     * category, broadcast language and (while Settings shows it) prime time, then Clear when {@code clear} is given,
+     * then recent searches, then Random when {@code random} is given. Each shows only its icon (the country's flag
+     * once chosen) until highlighted; the ones in use are lit.
      *
      * @param country  the country chip's text, or null for All countries
      * @param category the category chosen, or null for All categories
@@ -4675,7 +4749,7 @@ public class MainActivity extends Activity {
         String langLabel = "🗣  " + (lang.equals("any") ? I18n.t("All languages") : broadcastLangName(lang)) + "  ▾";
         boolean recent = recentOf != null && !recentSearches(recentOf).isEmpty();
         FilterChips now = new FilterChips(filterChipsShow(countryLabel, countrySet, categoryLabel, category != null,
-                langLabel, !lang.equals("any"), clear != null, recent, random != null), countries, categories, languages, clear, random);
+                langLabel, !lang.equals("any"), showsPrime(), primeOnly(), clear != null, recent, random != null), countries, categories, languages, clear, random);
         FilterChips before = row.getTag() instanceof FilterChips ? (FilterChips) row.getTag() : null;
         if (before != null && before.shows.equals(now.shows) && row.getChildCount() > 0) {
             row.setTag(now); // the same chips: only what they open may have changed (the results a category counts)
@@ -4694,6 +4768,9 @@ public class MainActivity extends Activity {
             chips[0] = iconChip(row, "country", countryLabel, countrySet, () -> chipsOf(row).countries.accept(chips[0]));
             chips[1] = iconChip(row, "category", categoryLabel, category != null, () -> chipsOf(row).categories.accept(chips[1]));
             chips[2] = iconChip(row, "lang", langLabel, !lang.equals("any"), () -> chipsOf(row).languages.accept(chips[2]));
+            if (showsPrime()) {
+                iconChip(row, "prime", "🌇  " + I18n.t("Prime time"), primeOnly(), () -> togglePrimeOnly(row == splitPickerFilterRow));
+            }
             if (clear != null) iconChip(row, "clear", "✕  " + I18n.t("Clear"), false, () -> chipsOf(row).clear.run());
             if (recent) addRecentSearchesChip(row, recentOf);
             if (random != null) randomChip(row, () -> chipsOf(row).random.run());
@@ -4730,12 +4807,13 @@ public class MainActivity extends Activity {
         return (FilterChips) row.getTag();
     }
 
-    /** Everything filter chips show: their labels, which are lit, and whether Clear, Recent searches and Random are there. */
+    /** Everything filter chips show: their labels, which are lit, and whether Prime time, Clear, Recent searches and Random are there. */
     static String filterChipsShow(String country, boolean countrySet, String category, boolean categorySet,
-                                  String lang, boolean langSet, boolean clear, boolean recent, boolean random) {
+                                  String lang, boolean langSet, boolean prime, boolean primeSet,
+                                  boolean clear, boolean recent, boolean random) {
         char gap = '\0'; // in no label
         return country + gap + countrySet + gap + category + gap + categorySet + gap + lang + gap + langSet
-                + gap + clear + gap + recent + gap + random;
+                + gap + prime + gap + primeSet + gap + clear + gap + recent + gap + random;
     }
 
     /** filterChipsShow() without the country's label. */
@@ -4773,7 +4851,7 @@ public class MainActivity extends Activity {
         int total = globeTotal();
         items.add(0, new String[]{"*", allCountries() + (total > 0 ? Channel.KINDS + total : ""), ""});
         GlobeView.Country now = globe.selected();
-        showFilterPicker("🌍  " + I18n.t("Country"), items, 1, now != null ? now.code : "*", this::chooseGlobeCountry, chip);
+        showCountryPicker(items, now != null ? now.code : null, this::chooseGlobeCountry, chip);
     }
 
     /** How many All countries shows, as Search & browse would: TV's with the filters in use; radio has no number there (0). */
@@ -4887,13 +4965,17 @@ public class MainActivity extends Activity {
 
     /** Whether something covers the whole browse screen: full screen, the Guide, or a page that hides it all. */
     private boolean browseCovered() {
-        return menuCovered() || up(statsOverlay) || up(settingsOverlay) || guideShowing() || up(globeOverlay);
+        return menuCovered() || longListShowing() || up(statsOverlay) || up(settingsOverlay) || guideShowing() || up(globeOverlay);
     }
 
-    /** The same for the left menu, which stays beside the pages: Stats, Settings, the Guide and the globe. */
+    /** The same for the left menu, which stays beside the pages: Stats, Settings, the Guide, the globe and the list of groups. */
     private boolean menuCovered() {
-        return fullscreen || up(backupOverlay)
-                || up(listPickerOverlay) && listPickerOverlay.getBackground() == listPickerPage;
+        return fullscreen || up(backupOverlay) || longListShowing() && !listPickerMenu;
+    }
+
+    /** A list of choices is open as a page, not as a pop-up over one. */
+    private boolean longListShowing() {
+        return up(listPickerOverlay) && listPickerOverlay.getBackground() == listPickerPage;
     }
 
     private boolean up(View page) {
@@ -4919,7 +5001,15 @@ public class MainActivity extends Activity {
         // A page has its own background, and one stream in full screen covers the screen with its box: the screen's
         // would be painted for nothing. Multi-view keeps it, for the gaps its grid leaves.
         root.setBackground(page || fullscreen && !multiView() ? null : rootBackground);
+        // Captions under a page would draw the screen again with each one, for nobody to see. (The Guide shows the preview.)
+        boolean hidden = longListShowing() || up(backupOverlay) || !fullscreen && (up(statsOverlay) || up(settingsOverlay) || up(globeOverlay));
+        if (hidden == captionsCovered) return;
+        captionsCovered = hidden;
+        for (Pane p : panes) if (p != null) p.coverCaptions();
     }
+
+    /** A page covers what is playing: its captions wait until it is in sight again. */
+    private boolean captionsCovered;
 
     /** The screen's background, under the browse screen and the Guide. */
     private Drawable rootBackground;
@@ -4937,7 +5027,7 @@ public class MainActivity extends Activity {
     }
 
     private void closeGlobe(boolean backToStats) {
-        globeFilterAt = -1;
+        pageFilterAt = -1;
         globeOverlay.setVisibility(View.GONE);
         globeCard.setTranslationX(0);
         if (globeFromStats) leaveExploredGlobe(backToStats);
@@ -5623,6 +5713,11 @@ public class MainActivity extends Activity {
         applySearchRowVisibility(pop);
     }
 
+    /** The box is open only while it has the highlight: going on to a pill beside it, or out of the row, folds it. */
+    private void foldSearchLeft(boolean pop, View was, View now) {
+        if (now != null && now != filterBox(pop) && isInside(was, pop ? splitPickerSearchRow : browseBar)) setSearchExpanded(pop, false);
+    }
+
     /** Expands the inline search field on the icon row and puts focus in it. */
     private void focusInlineSearch(boolean pop) {
         setSearchExpanded(pop, true);
@@ -5692,7 +5787,7 @@ public class MainActivity extends Activity {
                 break;
             case Group.POPULAR:
                 // The directory's most listened-to stations, in its order, whatever the filters in Search & browse.
-                loadPaged(token, g.label, new ArrayList<>(), new RadioBrowse.Query(null, null, "", "any"),
+                loadPaged(token, g.label, new ArrayList<>(), new RadioBrowse.Query(null, null, "", "any", false),
                         I18n.t("No stations found."));
                 break;
             default:
@@ -5802,6 +5897,36 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Lists the Prime time filter left short that streams play from, besides the one Search & browse shows now. */
+    private final java.util.Set<List<Channel>> primeLists = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    /** Notes a list about to be played from, if it was made by the filters ({@code filtered}) with that one on; returns it. */
+    private List<Channel> notePrimeList(List<Channel> list, boolean filtered) {
+        primeLists.removeIf(l -> !playingFrom(l));
+        if (filtered && primeOnly()) primeLists.add(list);
+        return list;
+    }
+
+    /** With the Prime time filter off, what plays from a list it had left short changes channel through Search & browse's. */
+    private void leavePrimeLists() {
+        if (primeOnly() || primeLists.isEmpty()) return;
+        boolean listed = onSearchPage() && !shown.isEmpty() && !pickerFiltersChanged; // what it shows is up to date
+        List<Channel> channels = listed && !radioMode ? shown : null;
+        for (List<Channel> from : new ArrayList<>(primeLists)) {
+            if (from.isEmpty() || !playingFrom(from) || guideShowing() && from == guideChannels) continue; // listGuide sees to its own
+            if (from.get(0).radio) {
+                if (listed && radioMode) follow(from, shown); // or once its stations have come
+                continue;
+            }
+            if (channels == null && tv.data() != null) {
+                channels = browseResult(tv.data(), radioMode ? "" : filterQuery(false), false).channels;
+                I18n.sortByName(channels);
+            }
+            if (channels != null && !channels.isEmpty()) follow(from, channels);
+        }
+        primeLists.removeIf(l -> !playingFrom(l));
+    }
+
     /** Marks the row of what plays in the active pane, if the open list has it; returns that row, or -1. */
     private int checkPlayingRow() {
         int row = playingIndex(shown);
@@ -5823,20 +5948,152 @@ public class MainActivity extends Activity {
         int first = list.getFirstVisiblePosition(), nc = countries.size();
         for (int i = 0, n = list.getChildCount(); i < n; i++) {
             int idx = first + i - nc;
-            if (idx < 0 || idx >= channels.size()) continue;
             Object tag = list.getChildAt(i).getTag();
-            if (!(tag instanceof ChannelHolder)) continue;
+            if (idx < 0 && idx >= -nc && (fields & ROW_META) != 0 && onlyKey == null && tag instanceof TextView[]) {
+                UiWrites.setIfChanged(((TextView[]) tag)[1], countryLine(countries.get(idx + nc), list == splitPickerList));
+            }
+            if (idx < 0 || idx >= channels.size() || !(tag instanceof ChannelHolder)) continue;
             Channel c = channels.get(idx);
             if (onlyKey != null && !onlyKey.equals(c.key())) continue;
             ChannelHolder h = (ChannelHolder) tag;
             if ((fields & ROW_PLAYING) != 0) UiWrites.setIfChanged(h.name, rowName(c, list == channelList && idx == movingRow));
             if ((fields & ROW_GROUP) != 0) UiWrites.setIfChanged(h.star, channelGroups.contains(c.key()) ? "📁" : "");
-            if ((fields & ROW_META) != 0) UiWrites.setIfChanged(h.meta, c.meta());
+            if ((fields & ROW_META) != 0) UiWrites.setIfChanged(h.meta, rowMeta(c));
         }
     }
 
-    /** Moves the ▶ prefix on visible Guide rows without notifying the adapter. */
-    private void refreshVisibleGuidePlaying() {
+    /** Under the name of a country or category found by a search, or of Add a channel. */
+    private String countryLine(Group g, boolean pop) {
+        if (g.type == Group.ADD_CUSTOM) return addCustomHint();
+        boolean radioList = isRadioList(pop), category = g.type == Group.CATEGORY;
+        // A radio country opens with the genre kept for it: no number then, as in the list of countries.
+        int n = radioList && !category ? radioCountryCount(g, "") : countOf(g, radioList);
+        String line = I18n.t(category ? "Category" : "Country") + Channel.KINDS
+                + (n > 0 ? I18n.count(n, radioList) + Channel.KINDS : "") + I18n.t("OK to open");
+        return category ? line : markPrime(line, g.id);
+    }
+
+    // ------------------------------------------------------------------ prime time (owner, 2026-12-19)
+
+    /** Settings, Show prime time: the marks and the filter. */
+    private boolean showsPrime() {
+        return on("primeTime", false);
+    }
+
+    /** The Prime time filter, one for every list, TV and radio; it is there only while prime time is shown. */
+    private boolean primeOnly() {
+        return showsPrime() && statePrefs.contains("primeOnly");
+    }
+
+    private void setPrimeOnly(boolean only) {
+        PrefWrites.putIfChanged(statePrefs, "primeOnly", only ? "on" : null);
+        if (!only && !primeLists.isEmpty()) ui.post(this::leavePrimeLists); // once the open page has listed itself again
+    }
+
+    /** A line about a country, or something from there, with prime time's icon at its end while it is that there (owner, 2026-12-19). */
+    private String markPrime(String line, String country) {
+        return primeNow(country) ? line + Channel.KINDS + "🌇" : line;
+    }
+
+    private boolean primeNow(String country) {
+        return showsPrime() && PrimeTime.now(country);
+    }
+
+    /** A channel's or station's line in a list. */
+    private String rowMeta(Channel c) {
+        return c.countryName.isEmpty() ? c.meta() : markPrime(c.meta(), c.country);
+    }
+
+    /** The Prime time pill: OK turns it on or off, in the pop-up or on the page showing. */
+    private void togglePrimeOnly(boolean pop) {
+        setPrimeOnly(!primeOnly());
+        if (pop) {
+            pickerFiltersChanged = true;
+            refreshSplitPickerList();
+        } else {
+            filtersChanged();
+        }
+    }
+
+    /** Settings changed whether prime time is shown, or from when to when. */
+    private void primeTimeChanged(boolean shownOrHidden) {
+        if (shownOrHidden) setPrimeOnly(false); // it always starts without the filter
+        else if (!showsPrime()) return; // its hours do something only once it is shown
+        followPrimeTime();
+        primeShown = showsPrime() ? PrimeTime.countries() : Collections.emptySet();
+        primeListOld = false;
+        if (shownOrHidden || primeOnly()) { // the pill comes or goes, or the filter lets others through
+            filtersChanged();
+            if (splitPickerShowing()) refreshSplitPickerList();
+        }
+        markPrimeRows();
+    }
+
+    /** The countries in prime time that the lists show. */
+    private java.util.Set<String> primeShown = Collections.emptySet();
+    /** What the Prime time filter lists has changed: listed again once the highlight isn't in it. */
+    private boolean primeListOld;
+    /** The same for the Change channel / Add stream pop-up's list. */
+    private boolean pickerListOld;
+
+    private final Runnable primeTick = () -> {
+        primeTimeMoved();
+        followPrimeTime();
+    };
+
+    /** Looks again whenever a country may enter or leave prime time, only while that is shown and WorldTV is on screen. */
+    private void followPrimeTime() {
+        ui.removeCallbacks(primeTick);
+        if (!showsPrime()) return;
+        PrimeTime.range(minuteOfDay("primeFrom", PrimeTime.DEFAULT_FROM), minuteOfDay("primeTo", PrimeTime.DEFAULT_TO));
+        String zone = java.util.TimeZone.getDefault().getID();
+        try {
+            PrimeTime.home(android.icu.util.TimeZone.getRegion(zone), zone);
+        } catch (IllegalArgumentException ignored) { // a zone of no country, such as GMT+3: as for the other countries
+        }
+        if (!stopped) ui.postDelayed(primeTick, PrimeTime.untilNextStep());
+    }
+
+    private int minuteOfDay(String key, int def) {
+        return Math.floorMod(settingInt(key, def), PrimeTime.DAY);
+    }
+
+    /** Marks the rows on screen again if other countries are in prime time now, and lists them again for the filter. */
+    private void primeTimeMoved() {
+        if (!showsPrime()) return;
+        java.util.Set<String> now = PrimeTime.countries();
+        if (now.equals(primeShown)) return;
+        primeShown = now;
+        markPrimeRows();
+        primeListOld = primeOnly();
+        pickerListOld = primeListOld && splitPickerShowing() && splitPickerTab == TAB_BROWSE;
+        if (pickerListOld && !splitPickerList.hasFocus() && !listPickerShowing()) refreshSplitPickerList();
+        // Nothing moves under the highlight, or under a pop-up about one of the rows: the focus listener does it later.
+        if (!fullscreen && !overlayOverPage() && !channelList.hasFocus() && !guideList.hasFocus() && !globe.hasFocus()) refreshPrimeLists();
+    }
+
+    private void markPrimeRows() {
+        if (!fullscreen) refreshVisibleChannelRows(channelList, shownCountries, shown, ROW_META, null);
+        if (splitPickerShowing()) refreshVisibleChannelRows(splitPickerList, splitPickerCountries, splitPickerChannels, ROW_META, null);
+        if (guideShowing()) refreshVisibleGuideRows();
+        if (listPickerShowing() && listPickerCountries) listPickerAdapter.notifyDataSetChanged();
+    }
+
+    /** Lists again what the Prime time filter lets through, if that has changed: the highlight has left the list. */
+    private void refreshPrimeLists() {
+        if (!primeListOld) return;
+        primeListOld = false;
+        if (onSearchPage()) {
+            ListCursor at = new ListCursor(shownCountries, shown, channelList.getSelectedItemPosition());
+            reopenCurrentGroup();
+            selectInPlace(channelList, Math.max(0, at.resolve(shownCountries, shown)));
+        }
+        refreshGlobe();
+        if (guideShowing()) listGuide();
+    }
+
+    /** The ▶ and the prime time marks on visible Guide rows, without notifying the adapter. */
+    private void refreshVisibleGuideRows() {
         if (guideList == null) return;
         Channel now = current();
         int first = guideList.getFirstVisiblePosition();
@@ -5847,8 +6104,18 @@ public class MainActivity extends Activity {
             if (!(tag instanceof GuideHolder)) continue;
             Channel c = guideChannels.get(idx);
             GuideHolder h = (GuideHolder) tag;
-            UiWrites.setIfChanged(h.name, now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
+            bindGuideChannel(h, c, now);
         }
+    }
+
+    /**
+     * A Guide row's channel. Each guide that arrives binds the rows again: the same text set again would start it
+     * scrolling over. Its column is narrow: prime time's icon has a place of its own, or it would be cut off with the line.
+     */
+    private void bindGuideChannel(GuideHolder h, Channel c, Channel now) {
+        UiWrites.setIfChanged(h.name, now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
+        UiWrites.setIfChanged(h.meta, c.meta());
+        h.prime.setVisibility(!c.countryName.isEmpty() && primeNow(c.country) ? View.VISIBLE : View.GONE);
     }
 
     /**
@@ -5902,7 +6169,7 @@ public class MainActivity extends Activity {
             return;
         }
         setChipRowVisible(browseCountryRow, false);
-        RadioBrowse.Query stations = radioBrowse.query(q, broadcastLang());
+        RadioBrowse.Query stations = radioBrowse.query(q, broadcastLang(), primeOnly());
         loadPaged(token, radioResultsTitle(q), matchCountries(q), stations, q.isEmpty() ? I18n.t("No stations found.")
                 : I18n.f("No stations match “%s”.", q));
     }
@@ -5912,7 +6179,8 @@ public class MainActivity extends Activity {
         Group country = radioCountry();
         String genre = radioBrowse.genre(), lang = broadcastLang();
         String filters = (genre != null ? Channel.KINDS + categoryLabel(genre) : "")
-                + (lang.equals("any") ? "" : Channel.KINDS + broadcastLangName(lang));
+                + (lang.equals("any") ? "" : Channel.KINDS + broadcastLangName(lang))
+                + (primeOnly() ? Channel.KINDS + I18n.t("Prime time") : "");
         return !q.isEmpty() ? "🔍  “" + q + "”" + (country != null ? Channel.KINDS + country.label : "") + filters
                 : (country != null ? country.label : allCountries()) + filters; // as TV's
     }
@@ -5933,7 +6201,8 @@ public class MainActivity extends Activity {
         if (browseCategory != null) where += Channel.KINDS + categoryLabel(browseCategory);
         String lang = broadcastLang();
         if (!lang.equals("any")) where += Channel.KINDS + broadcastLangName(lang);
-        String title = q.isEmpty() ? where : "🔍  “" + q + "”" + (browseCountry != null || browseCategory != null || !lang.equals("any")
+        if (primeOnly()) where += Channel.KINDS + I18n.t("Prime time");
+        String title = q.isEmpty() ? where : "🔍  “" + q + "”" + (browseCountry != null || browseCategory != null || !lang.equals("any") || primeOnly()
                 ? Channel.KINDS + where.replace("🌍  ", "") : "");
         setResults(title, found.rows, found.channels, q.isEmpty() ? I18n.t("No channels here.")
                 : I18n.f("No channels or countries match “%s”.", q));
@@ -6029,8 +6298,8 @@ public class MainActivity extends Activity {
     /**
      * The TV channels that filters let through, for every list, count and filter choice alike, given to
      * {@code action} without a list in between: hidden ones left out, then the country (null: any), category
-     * (null: any; "": none), search and broadcast language ("any"). The add-a-stream pop-up leaves out what can't
-     * be added ({@code playing}). The channel playing always stays.
+     * (null: any; "": none), search, broadcast language ("any") and prime time. The add-a-stream pop-up leaves out what can't
+     * be added ({@code playing}). The channel playing stays, if it is from where the filters say.
      */
     private void forEachTvFiltered(TvRepository.Data d, String country, String category,
                                    String q, String lang, java.util.Set<String> playing,
@@ -6038,11 +6307,11 @@ public class MainActivity extends Activity {
         String nq = norm(q);
         boolean hideGeo = on("hideGeo", false);
         boolean hideFailed = on("hideFailed", false);
-        boolean language = !"any".equals(lang);
+        boolean language = !"any".equals(lang), prime = primeOnly();
         Channel keep = current();
         List<Channel> source = d.pickerSource(country, category == null || category.isEmpty() ? null : category);
         for (Channel c : source) {
-            if (!passesFilters(c, hideGeo, hideFailed, language, lang, keep)) continue;
+            if (!passesFilters(c, hideGeo, hideFailed, language, lang, prime, keep)) continue;
             if (country != null && !country.equals(c.country)) continue;
             if (!inCategory(c, category)) continue;
             if (!nq.isEmpty() && !c.searchName().contains(nq)) continue;
@@ -6281,12 +6550,12 @@ public class MainActivity extends Activity {
 
     /**
      * The filters: one row of drop-downs (country, category, language, recent searches), each opening a
-     * list to choose from.
+     * list to choose from, and Prime time, on or off, while it is shown.
      */
     private void fillBrowseChips(TvRepository.Data d, BrowseResult found, boolean pop) {
         LinearLayout row = filterRow(pop);
         String country = filterCountry(pop), category = filterCategory(pop), lang = filterLang(pop);
-        boolean set = country != null || category != null || !lang.equals("any") || !filterQuery(pop).isEmpty();
+        boolean set = country != null || category != null || !lang.equals("any") || primeOnly() || !filterQuery(pop).isEmpty();
         filterChips(row, country != null ? browseCountryLabel(d, country) : null, country != null, chip -> showBrowseCountries(chip, pop),
                 category == null ? null : categoryLabel(category, false), chip -> showBrowseCategories(chip, found, pop),
                 lang, chip -> showBroadcastLanguages(chip, true, pop), set ? () -> clearSearch(pop, row) : null, pop,
@@ -6311,6 +6580,7 @@ public class MainActivity extends Activity {
             saveBrowse();
         }
         PrefWrites.putIfChanged(prefs, "set_broadcastLang", "any");
+        setPrimeOnly(false);
     }
 
     private void clearSearch(boolean pop, LinearLayout row) {
@@ -6327,6 +6597,7 @@ public class MainActivity extends Activity {
         } else if (pop) {
             pickCountry = pickCategory = null;
             pickLang = "any";
+            setPrimeOnly(false);
             savePickerFilters();
             refreshSplitPickerList();
         } else {
@@ -6352,7 +6623,7 @@ public class MainActivity extends Activity {
         String now = filterCountry(pop);
         List<String[]> items = countedCountries(each -> forEachTvFiltered(d, null, filterCategory(pop), filterQuery(pop),
                 filterLang(pop), playingToExclude(pop), each), now);
-        showFilterPicker("🌍  " + I18n.t("Country"), items, 1, now == null ? "*" : now, val -> {
+        showCountryPicker(items, now, val -> {
             String code = val.equals("*") ? null : val;
             if (pop) choosePickerCountry(code, false);
             else chooseBrowseCountry(code, false);
@@ -6574,6 +6845,11 @@ public class MainActivity extends Activity {
         radioFilterChips(recentSearchRow, false);
     }
 
+    /** The Prime time filter leaves nothing of a radio country; TV's are left out by their count. */
+    private boolean primeLeavesOut(Group g) {
+        return primeOnly() && !PrimeTime.now(g.id);
+    }
+
     private Group radioCountry() {
         for (Group g : radioCountries) if (g.id.equals(radioBrowse.country())) return g;
         return null;
@@ -6589,7 +6865,7 @@ public class MainActivity extends Activity {
     private void radioFilterChips(LinearLayout row, boolean pop) {
         String lang = filterLang(pop), genre = radioBrowse.genre();
         Group country = radioCountry();
-        boolean set = country != null || genre != null || !lang.equals("any") || !filterQuery(pop).isEmpty();
+        boolean set = country != null || genre != null || !lang.equals("any") || primeOnly() || !filterQuery(pop).isEmpty();
         filterChips(row, country == null ? null : country.label, country != null, chip -> showRadioCountries(chip, pop),
                 genre == null ? null : categoryLabel(genre, true), chip -> showRadioGenres(chip, pop),
                 lang, chip -> showBroadcastLanguages(chip, false, pop), set ? () -> clearSearch(pop, row) : null, pop,
@@ -6600,12 +6876,13 @@ public class MainActivity extends Activity {
         List<String[]> items = new ArrayList<>();
         items.add(new String[]{"*", allCountries(), ""});
         String query = filterQuery(pop);
+        String now = radioBrowse.country();
         for (Group g : radioCountries) {
+            if (primeLeavesOut(g) && !g.id.equals(now)) continue;
             int count = radioCountryCount(g, query);
             items.add(new String[]{g.id, g.label + (count > 0 ? Channel.KINDS + count : ""), g.name()});
         }
-        String now = radioBrowse.country();
-        showFilterPicker("🌍  " + I18n.t("Country"), items, 1, now == null ? "*" : now, value -> {
+        showCountryPicker(items, now, value -> {
             radioBrowse.country(value.equals("*") ? null : value);
             changeRadioFilter(pop);
         }, chip);
@@ -6613,7 +6890,7 @@ public class MainActivity extends Activity {
 
     private void showRadioGenres(View chip, boolean pop) {
         String now = radioBrowse.genre();
-        List<String[]> items = radioGenreItems(radioBrowse.query(filterQuery(pop), broadcastLang()),
+        List<String[]> items = radioGenreItems(radioBrowse.query(filterQuery(pop), broadcastLang(), primeOnly()),
                 pop ? pickerRadioBase : browseRadioBase);
         showFilterPicker("🏷  " + I18n.t("Category"), items, 1, now == null ? "*" : now, value -> {
             radioBrowse.genre(value.equals("*") ? null : value);
@@ -6667,11 +6944,11 @@ public class MainActivity extends Activity {
         if (counted) {
             RadioBrowse.Query withoutGenre = query.withGenre(null);
             boolean hideFailed = on("hideFailed", false);
-            boolean language = !"any".equals(query.language);
+            boolean language = !"any".equals(query.language), prime = primeOnly();
             Channel keep = current();
             for (Channel c : base.stations.values()) {
                 if (!withoutGenre.matches(c)) continue;
-                if (!passesFilters(c, false, hideFailed, language, query.language, keep)) continue;
+                if (!passesFilters(c, false, hideFailed, language, query.language, prime, keep)) continue;
                 RadioGenres.countInto(counts, c);
                 total++;
             }
@@ -6747,7 +7024,7 @@ public class MainActivity extends Activity {
         if (nq.isEmpty() || radioBrowse.country() != null) return out; // a search keeps to the country chosen
         for (Group g : radioCountries) {
             // The shown (possibly translated) name, the English name, or the code all match.
-            if (I18n.countryMatches(g.id, g.name(), nq)) {
+            if (!primeLeavesOut(g) && I18n.countryMatches(g.id, g.name(), nq)) {
                 out.add(g);
             }
         }
@@ -6767,24 +7044,26 @@ public class MainActivity extends Activity {
     private List<Channel> filterDisplayChannels(List<Channel> list) {
         if (list == null) return null;
         if (userList()) return list;
-        return filterChannels(list, radioMode, popularList() ? "any" : broadcastLang(), current()); // worldwide: every language
+        boolean all = popularList(); // worldwide: no filters
+        return filterChannels(list, radioMode, all ? "any" : broadcastLang(), !all && primeOnly(), current());
     }
 
     /** Single predicate for visibility filters, shared by list filtering and zero-allocation counting. */
-    private boolean passesFilters(Channel c, boolean hideGeo, boolean hideFailed, boolean language, String bLang, Channel keep) {
+    private boolean passesFilters(Channel c, boolean hideGeo, boolean hideFailed, boolean language, String bLang, boolean prime, Channel keep) {
         if (hideGeo && c.allGeoBlocked()) return false;
+        if (prime && !PrimeTime.now(c.country)) return false; // keep too, as with a country chosen: it is about countries
         return c == keep || (!language || c.hasLanguage(bLang)) && (!hideFailed || !stats.recentlyFailed(c));
     }
 
-    /** Leaves out what Settings hides and other languages; keep is shown whatever the settings say. */
-    private List<Channel> filterChannels(List<Channel> list, boolean radioList, String bLang, Channel keep) {
+    /** Leaves out what Settings hides, other languages and, for {@code prime}, countries not in prime time; keep is shown whatever the settings and the language say. */
+    private List<Channel> filterChannels(List<Channel> list, boolean radioList, String bLang, boolean prime, Channel keep) {
         boolean hideGeo = !radioList && on("hideGeo", false);
         boolean hideFailed = on("hideFailed", false);
         boolean language = !"any".equals(bLang);
-        if (!hideGeo && !hideFailed && !language) return list;
+        if (!hideGeo && !hideFailed && !language && !prime) return list;
         List<Channel> matching = new ArrayList<>();
         for (Channel c : list) {
-            if (passesFilters(c, hideGeo, hideFailed, language, bLang, keep)) matching.add(c);
+            if (passesFilters(c, hideGeo, hideFailed, language, bLang, prime, keep)) matching.add(c);
         }
         return matching;
     }
@@ -6805,9 +7084,11 @@ public class MainActivity extends Activity {
         // results, once there are some; a list still loading, or another list, leaves it where it was.
         List<Channel> next = list != null ? list : new ArrayList<>();
         boolean again = currentGroup != null && currentGroup == shownGroup && currentGroup.type == Group.SEARCH;
+        boolean left = !again && shownGroup != null && shownGroup.type == Group.SEARCH && playingFrom(shown);
         shownGroup = currentGroup;
         if (!again) {
             followFrom = null;
+            if (left) notePrimeList(shown, true);
             shown = next;
         } else if (next.isEmpty()) {
             if (followFrom == null && playingFrom(shown)) followFrom = shown; // kept only while something plays from it
@@ -6815,6 +7096,7 @@ public class MainActivity extends Activity {
         } else {
             replaceShown(next);
         }
+        leavePrimeLists();
         resultsTitle = title;
         loadingMore = false;
         int nc = shownCountries.size();
@@ -6834,6 +7116,14 @@ public class MainActivity extends Activity {
             focusChannelsWhenLoaded = false;
             channelList.requestFocus();
         }
+    }
+
+    /** How many a list holds, at the right end of its title: the browse screen, the pop-up and the Guide. */
+    private TextView countText() {
+        TextView t = text(ROW_SP, MUTED, false);
+        t.setSingleLine(true);
+        t.setPadding(dp(12), 0, 0, 0);
+        return t;
     }
 
     /** Kept short so a long count never squeezes the title down to "…". */
@@ -6906,7 +7196,7 @@ public class MainActivity extends Activity {
                 } else {
                     loadingMore = false;
                     updateTitle();
-                    if (fe == null && job.country != null && job.search.isEmpty() && job.genre == null) {
+                    if (fe == null && job.country != null && job.search.isEmpty() && job.genre == null && !primeOnly()) {
                         radioCounts.put(radioCountKey(job.country), shown.size());
                     }
                     if (fe != null) toast(I18n.t("Couldn't load the rest of this list"));
@@ -6994,7 +7284,12 @@ public class MainActivity extends Activity {
 
     private void setBroadcastLanguage(String val) {
         prefs.edit().putString("set_broadcastLang", val).apply();
-        reopenCurrentGroup();
+        filtersChanged();
+    }
+
+    /** A filter that every page shares changed: the one showing lists again what it lets through. */
+    private void filtersChanged() {
+        if (onSearchPage()) reopenCurrentGroup(); // the other lists have no filters
         refreshGlobe();
         if (guideShowing()) listGuide();
     }
@@ -7265,11 +7560,12 @@ public class MainActivity extends Activity {
             return;
         }
         String lang = broadcastLang();
+        boolean prime = primeOnly();
         int token = loadToken;
         runBg(() -> {
             List<Channel> found;
             try {
-                found = lang.equals("any") ? radio.popular() : radio.byLanguage(lang);
+                found = prime ? radio.widely(lang) : lang.equals("any") ? radio.popular() : radio.byLanguage(lang);
             } catch (IOException e) {
                 found = null;
             }
@@ -7277,7 +7573,7 @@ public class MainActivity extends Activity {
             postUi(() -> {
                 if (stopped || !radioMode || token != loadToken) return; // moved on meanwhile
                 if (result == null) toast(I18n.t("Couldn't reach the radio directory"));
-                else playRandom(filterChannels(result, true, lang, null));
+                else playRandom(notePrimeList(filterChannels(result, true, lang, prime, null), true));
             });
         });
     }
@@ -7434,6 +7730,7 @@ public class MainActivity extends Activity {
      * at the top and what's playing in the corner (the panes lie behind this page, which has no background there).
      */
     private LinearLayout guidePage, guideFilters;
+    private TextView guideCount;
     private View guideSlot;
     private TextView guideProgram, guideWhen, guideWatched, guideDescription, guideDay, guideEmpty;
     private GuideTimeline guideTimes;
@@ -7527,7 +7824,7 @@ public class MainActivity extends Activity {
 
     private static final class GuideHolder {
         ImageView logo;
-        TextView name, meta;
+        TextView name, meta, prime;
         GuideTimeline programs;
         Guide.Ref ref;
     }
@@ -7543,9 +7840,7 @@ public class MainActivity extends Activity {
             GuideHolder h = (GuideHolder) row.getTag();
             Channel c = guideChannels.get(position), now = current();
             h.ref = guideRefs.get(c);
-            // Each guide that arrives binds the rows again: the same text set again would start it scrolling over.
-            UiWrites.setIfChanged(h.name, now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
-            UiWrites.setIfChanged(h.meta, c.meta());
+            bindGuideChannel(h, c, now);
             images.load(c.logo, h.logo, ImageLoader.TILE_PX, kindIcon(c.radio));
             bindGuide(h);
             return row;
@@ -7566,13 +7861,17 @@ public class MainActivity extends Activity {
     static final int GUIDE_ROW = 42;
 
     /** Dates and times written as in the menu language. @param parts which ones, such as "EEEdMMM" */
-    private static java.text.DateFormat menuFormat(String parts) {
+    private static java.text.SimpleDateFormat menuFormat(String parts) {
         return new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(I18n.locale(), parts), I18n.locale());
     }
 
+    /** Times of day: 12 or 24 hours as the TV is set, but AM / PM in the menu language. */
+    private java.text.SimpleDateFormat clockFormat() {
+        return menuFormat(android.text.format.DateFormat.is24HourFormat(this) ? "Hm" : "hm");
+    }
+
     private void buildGuide() {
-        // 12 or 24 hours as the TV is set, but AM / PM in the menu language.
-        guideClock = menuFormat(android.text.format.DateFormat.is24HourFormat(this) ? "Hm" : "hm");
+        guideClock = clockFormat();
         guideDate = menuFormat("EEEdMMM");
         guidePage = vbox();
         guidePage.setPadding(dp(40), dp(PREVIEW_TOP), dp(PREVIEW_RIGHT), dp(14));
@@ -7591,6 +7890,8 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, WRAP, 1);
         hlp.leftMargin = dp(20);
         head.addView(chips, hlp);
+        guideCount = countText(); // left of the preview, as in Search & browse (owner, 2026-12-19)
+        head.addView(guideCount);
         info.addView(head);
         guideCountry = statePrefs.getString("guideCountry", null);
         guideCategory = statePrefs.getString("guideCategory", null);
@@ -7711,7 +8012,13 @@ public class MainActivity extends Activity {
         h.name = marquee(text(14, TEXT, true), false);
         h.meta = marquee(text(SUB_SP, MUTED, false), false);
         names.addView(h.name);
-        names.addView(h.meta);
+        LinearLayout line = new LinearLayout(this);
+        line.addView(h.meta, new LinearLayout.LayoutParams(0, WRAP, 1));
+        h.prime = text(SUB_SP, MUTED, false);
+        h.prime.setText("🌇");
+        h.prime.setPadding(dp(6), 0, 0, 0);
+        line.addView(h.prime);
+        names.addView(line);
         channel.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(GUIDE_NAMES), MATCH);
         clp.rightMargin = dp(6);
@@ -7779,6 +8086,8 @@ public class MainActivity extends Activity {
         guideBuiltScheduleReset = -1;
         guideNextFileCursor[0] = 0;
         guideChannels = new ArrayList<>(); // not emptied: a pane may be playing from it
+        pageFilterAt = -1;
+        guideCount.setText(""); // none until it is listed anew
         guideAdapter.notifyDataSetChanged();
         placeBusyNote();
         coverBrowse();
@@ -7860,8 +8169,8 @@ public class MainActivity extends Activity {
     }
 
     private boolean matchesGuide(Channel c, boolean hideGeo, boolean hideFailed, boolean language, String lang,
-                                 String country, String category) {
-        if (!passesFilters(c, hideGeo, hideFailed, language, lang, null)) return false;
+                                 boolean prime, String country, String category) {
+        if (!passesFilters(c, hideGeo, hideFailed, language, lang, prime, null)) return false;
         return (country == null || country.equals(c.country)) && inCategory(c, category);
     }
 
@@ -7933,7 +8242,7 @@ public class MainActivity extends Activity {
         Channel playing = current();
         boolean hideGeo = on("hideGeo", false);
         String lang = broadcastLang();
-        boolean language = !"any".equals(lang);
+        boolean language = !"any".equals(lang), prime = primeOnly();
         java.util.LinkedHashSet<Channel> affected = new java.util.LinkedHashSet<>();
         for (String file : arrived) affected.addAll(guide.channelsInFile(d.all, file));
         boolean rowsChanged = false, visibleFilterAffected = false;
@@ -7945,7 +8254,7 @@ public class MainActivity extends Activity {
                     guideAll.remove(c.key());
                     guideRefs.remove(existing);
                     rowsChanged = true;
-                    if (matchesGuide(existing, hideGeo, hideFailed, language, lang, guideCountry, guideCategory)) {
+                    if (matchesGuide(existing, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)) {
                         visibleFilterAffected = true;
                     }
                 }
@@ -7955,7 +8264,7 @@ public class MainActivity extends Activity {
                 if (guideRefs.get(existing) != pick.ref) {
                     guideRefs.put(existing, pick.ref);
                     rowsChanged = true;
-                    if (matchesGuide(existing, hideGeo, hideFailed, language, lang, guideCountry, guideCategory)) {
+                    if (matchesGuide(existing, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)) {
                         visibleFilterAffected = true;
                     }
                 }
@@ -7966,8 +8275,8 @@ public class MainActivity extends Activity {
             guideAll.put(c.key(), row);
             guideRefs.put(row, pick.ref);
             rowsChanged = true;
-            if (matchesGuide(row, hideGeo, hideFailed, language, lang, guideCountry, guideCategory)
-                    || existing != null && matchesGuide(existing, hideGeo, hideFailed, language, lang, guideCountry, guideCategory)) {
+            if (matchesGuide(row, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)
+                    || existing != null && matchesGuide(existing, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)) {
                 visibleFilterAffected = true;
             }
         }
@@ -8002,16 +8311,16 @@ public class MainActivity extends Activity {
     }
 
     private boolean guideFiltered() {
-        return guideCountry != null || guideCategory != null || !broadcastLang().equals("any");
+        return guideCountry != null || guideCategory != null || !broadcastLang().equals("any") || primeOnly();
     }
 
     /** Streams Guide channels matching country/category/language without allocating temporary filtered lists. */
     private void forEachGuideMatching(String country, String category, String lang, java.util.function.Consumer<Channel> action) {
         boolean hideGeo = on("hideGeo", false);
         boolean hideFailed = on("hideFailed", false);
-        boolean language = !"any".equals(lang);
+        boolean language = !"any".equals(lang), prime = primeOnly();
         for (Channel c : guideAll.values()) {
-            if (matchesGuide(c, hideGeo, hideFailed, language, lang, country, category)) action.accept(c);
+            if (matchesGuide(c, hideGeo, hideFailed, language, lang, prime, country, category)) action.accept(c);
         }
     }
 
@@ -8057,6 +8366,9 @@ public class MainActivity extends Activity {
         if (at <= 0) top = 0;
         else if (before.isEmpty() || top < guideRowStep()) top = guideRowStep(); // with the one before in view
         guideChannels = list;
+        if (!list.isEmpty()) follow(before, list);
+        if (playingFrom(list)) notePrimeList(list, true);
+        UiWrites.setIfChanged(guideCount, listCount(Collections.emptyList(), list));
         UiWrites.setIfChanged(guideEmpty, guideEmptyMessage());
         guideAdapter.notifyDataSetChanged();
         guideList.setSelectionFromTop(Math.max(0, at), top);
@@ -8089,6 +8401,7 @@ public class MainActivity extends Activity {
                 this::showGuideCountries, category, this::showGuideCategories,
                 lang, this::showGuideLanguages, !guideFiltered() ? null : () -> {
                     setGuideFilters(null, null);
+                    setPrimeOnly(false);
                     setBroadcastLanguage("any"); // lists the Guide again
                 }, null, null);
     }
@@ -8156,7 +8469,7 @@ public class MainActivity extends Activity {
 
     private void showGuideCountries(View chip) {
         if (tv.data() == null) return;
-        showFilterPicker("🌍  " + I18n.t("Country"), guideCountries(), 1, guideCountry == null ? "*" : guideCountry, val -> {
+        showCountryPicker(guideCountries(), guideCountry, val -> {
             setGuideFilters(val.equals("*") ? null : val, guideCategory);
             listGuide();
         }, chip);
@@ -8218,8 +8531,13 @@ public class MainActivity extends Activity {
         }
         boolean filter = f != null && isInside(f, guideFilters);
         if (filter) {
-            showKeysBeside(guideKeys, TextUtils.concat(KeyHints.row(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"),
-                    guideChannels.isEmpty() ? null : I18n.t("▼  ·  results")), "\n", guideNote()), false);
+            h.add(I18n.t("OK  ·  choose"));
+            boolean first = f == guideFilters.getChildAt(0);
+            h.add(I18n.t(first ? "▶  ·  filters" : "◀ ▶  ·  other filters"));
+            if (!guideChannels.isEmpty()) h.add(I18n.t("▼  ·  results"));
+            if (first && guideChannels.isEmpty()) menuHints(h); // BACK has no rows to go to
+            else if (first) h.add(I18n.t("◀  ·  show the menu"));
+            showKeysBeside(guideKeys, TextUtils.concat(KeyHints.row(h.toArray(new String[0])), "\n", guideNote()), false);
             return;
         }
         // One row, wrapped where it has to: three lines at most in every language, which leaves room for five channels.
@@ -8341,7 +8659,7 @@ public class MainActivity extends Activity {
     private void playFromGuide(int at) {
         if (at < 0 || at >= guideChannels.size()) return;
         if (endPause(guideChannels.get(at))) return;
-        if (!resumePreview(guideChannels, at)) {
+        if (!resumePreview(notePrimeList(guideChannels, true), at)) {
             play(guideChannels, at, false);
             return;
         }
@@ -8423,7 +8741,7 @@ public class MainActivity extends Activity {
         showListPicker("📁  " + I18n.t("Groups"), items, 0, String.valueOf(names.indexOf(now)), val -> {
             if (val.equals("new")) askGroupName(I18n.t("New group"), "", chip, n -> newGroup(n, pop));
             else chooseGroup(names.get(Integer.parseInt(val)), pop);
-        }, chip);
+        }, chip, !pop);
     }
 
     static final String SORT_ICON = "🔃", MOVE_ICON = "🔀";
@@ -8848,7 +9166,7 @@ public class MainActivity extends Activity {
         }
         if (guideShowing()) { // the ▶ moves, and what failed leaves the list
             if (guideNeedsFill()) fillGuide();
-            else refreshVisibleGuidePlaying();
+            else refreshVisibleGuideRows();
         }
         if (info) showInfo();
     }
@@ -9699,8 +10017,8 @@ public class MainActivity extends Activity {
         updateRadioStage();
         for (int i = 0; i < splitCount; i++) panes[i].screenChanged();
         coverBrowse();
-        if (pickerFiltersChanged) {
-            pickerFiltersChanged = false;
+        if (pickerFiltersChanged || primeListOld) {
+            pickerFiltersChanged = primeListOld = false;
             if (onSearchPage()) reopenCurrentGroup();
         }
         layoutPlayer();
@@ -10874,7 +11192,8 @@ public class MainActivity extends Activity {
         void playRandom(List<Channel> from) {
             zapDirection = zapSkips = 0;
             random.begin();
-            randomPool = new ArrayList<>(from); // let go of in play() and release(): it can be the whole list
+            boolean filtered = primeLists.contains(from) || from == shown && onSearchPage();
+            randomPool = notePrimeList(new ArrayList<>(from), filtered); // let go of in play() and release(): it can be the whole list
             if (channel != null && from.size() > 1) random.tried.add(channel.key()); // something else than now
             playRandomPick();
         }
@@ -11466,6 +11785,13 @@ public class MainActivity extends Activity {
             player.setTrackSelectionParameters(b.build());
         }
 
+        /** The page over the picture opened or closed (captionsCovered): its captions go, or the one being said shows. */
+        void coverCaptions() {
+            if (player == null || !captionsOn) return;
+            if (captionsCovered) clearCues();
+            else onCues(player.getCurrentCues());
+        }
+
         private void clearCues() {
             captions.setText("");
             captions.setVisibility(View.GONE);
@@ -11476,7 +11802,7 @@ public class MainActivity extends Activity {
             if (!cuesSeen) {
                 for (Cue cue : cues.cues) if (cue.text != null && cue.text.length() > 0) cuesSeen = true;
             }
-            if (!captionsOn) return;
+            if (!captionsOn || captionsCovered) return;
             UiWrites.setIfChanged(captions, joinCues(cues.cues));
             captions.setVisibility(captions.length() == 0 ? View.GONE : View.VISIBLE);
         }
@@ -11708,11 +12034,11 @@ public class MainActivity extends Activity {
             return;
         }
         if (splitPickerAdding) {
-            addPane(p -> p.playRandom(pool));
+            addPane(p -> p.playRandom(notePrimeList(pool, true)));
             return;
         }
         hideSplitPicker();
-        playRandom(pool);
+        playRandom(notePrimeList(pool, true));
     }
 
     // The channel pop-up's tabs (Random sits after Recent searches in the filter chip row, matching Search & browse).
@@ -11847,9 +12173,7 @@ public class MainActivity extends Activity {
         LinearLayout panel = sidePanel(splitPickerOverlay, 530);
 
         splitPickerTitle = marquee(titleText(true), true);
-        splitPickerCount = text(ROW_SP, MUTED, false); // as the list's count on the browse screen
-        splitPickerCount.setSingleLine(true);
-        splitPickerCount.setPadding(dp(12), 0, 0, 0);
+        splitPickerCount = countText();
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(splitPickerTitle, new LinearLayout.LayoutParams(0, WRAP, 1));
@@ -11918,8 +12242,10 @@ public class MainActivity extends Activity {
             int at = position - splitPickerCountries.size();
             if (at >= splitPickerChannels.size()) return;
             List<Channel> copy = new ArrayList<>(splitPickerChannels);
+            boolean filtered = splitPickerTab == TAB_BROWSE;
             chooseStream(copy.get(at), splitPickerList, () -> {
                 tieToGroup(copy, at, true);
+                notePrimeList(copy, filtered);
                 if (splitPickerAdding) {
                     addMultiViewStream(copy, at);
                 } else {
@@ -12131,6 +12457,7 @@ public class MainActivity extends Activity {
         if (pendingSplitSearch != null) ui.removeCallbacks(pendingSplitSearch);
         pendingSplitSearch = null;
         pickerLoading = false;
+        pickerListOld = false;
         splitPickerChannels.clear();
         splitPickerCountries.clear();
         // Searching and filtering belong to the first tab; the others are plain lists.
@@ -12183,7 +12510,7 @@ public class MainActivity extends Activity {
         updatePickerTitle();
         String lang = broadcastLang();
         if (splitPickerTab == TAB_BROWSE) {
-            RadioBrowse.Query query = radioBrowse.query(q, lang);
+            RadioBrowse.Query query = radioBrowse.query(q, lang, primeOnly());
             String from = query.source();
             pickerRadioBase.start(from);
             pickerLoading = true;
@@ -12195,7 +12522,7 @@ public class MainActivity extends Activity {
                     if (load != splitPickerLoad) return false;
                     postUi(() -> {
                         if (load != splitPickerLoad || !splitPickerShowing()) return;
-                        List<Channel> matches = filterChannels(added, true, lang, current());
+                        List<Channel> matches = filterChannels(added, true, lang, primeOnly(), current());
                         if (matches.isEmpty()) return;
                         boolean first = splitPickerChannels.isEmpty();
                         ListCursor cursor = new ListCursor(splitPickerCountries, splitPickerChannels,
@@ -12414,10 +12741,7 @@ public class MainActivity extends Activity {
             if (isInside(getCurrentFocus(), guideFilters)) {
                 if (!isArrow(k)) return super.dispatchKeyEvent(e); // OK chooses
                 if (down && k == KeyEvent.KEYCODE_DPAD_DOWN && !guideChannels.isEmpty()) guideList.requestFocus();
-                if (down && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                    View next = besideAlongRow(getCurrentFocus(), k == KeyEvent.KEYCODE_DPAD_RIGHT);
-                    if (next != null) next.requestFocus();
-                }
+                if (down && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) alongFilters(e, true);
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_UP && down && e.getRepeatCount() == 0 && guideList.getSelectedItemPosition() <= 0) {
@@ -12458,13 +12782,9 @@ public class MainActivity extends Activity {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    if (down) {
-                        View next = besideAlongRow(getCurrentFocus(), k == KeyEvent.KEYCODE_DPAD_RIGHT);
-                        if (next != null) next.requestFocus();
-                        else if (k == KeyEvent.KEYCODE_DPAD_LEFT && !globeFromStats && e.getRepeatCount() == 0) backToMenu();
-                        // ▶ past the last (✕): back to the globe, as ▼ (owner, 2026-12-18); a held ▶ stops at the end.
-                        else if (k == KeyEvent.KEYCODE_DPAD_RIGHT && !globeFromStats && e.getRepeatCount() == 0) focusGlobe();
-                    }
+                    // ▶ past the last (✕): back to the globe, as ▼ (owner, 2026-12-18); a held ▶ stops at the end.
+                    if (down && !alongFilters(e, !globeFromStats) && k == KeyEvent.KEYCODE_DPAD_RIGHT
+                            && !globeFromStats && e.getRepeatCount() == 0) focusGlobe();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_UP:
                     // Nothing is above the filters: ▲ goes back to the globe (owner, 2026-12-18). Only a new press: the
@@ -12569,6 +12889,13 @@ public class MainActivity extends Activity {
         if (listPickerShowing()) {
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
                 if (up) hideListPicker();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT && listPickerMenu) {
+                if (down && e.getRepeatCount() == 0) {
+                    hideListPicker(); // the highlight back on what opened it, where closing the menu returns to
+                    backToMenu();
+                }
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -13189,7 +13516,7 @@ public class MainActivity extends Activity {
             Channel c = channels().get(position);
             UiWrites.setIfChanged(h.number, String.valueOf(position + 1));
             UiWrites.setIfChanged(h.name, rowName(c, !pop && position == movingRow));
-            UiWrites.setIfChanged(h.meta, c.meta());
+            UiWrites.setIfChanged(h.meta, rowMeta(c));
             UiWrites.setIfChanged(h.star, channelGroups.contains(c.key()) ? "📁" : "");
             images.load(c.logo, h.logo, ImageLoader.TILE_PX, kindIcon(c.radio));
             return row;
@@ -13211,15 +13538,7 @@ public class MainActivity extends Activity {
                 h = (TextView[]) row.getTag();
             }
             UiWrites.setIfChanged(h[0], g.label);
-            if (g.type == Group.ADD_CUSTOM) {
-                UiWrites.setIfChanged(h[1], addCustomHint());
-            } else {
-                boolean radioList = isRadioList(pop);
-                // A radio country opens with the genre kept for it: no number then, as in the list of countries.
-                int n = radioList && g.type != Group.CATEGORY ? radioCountryCount(g, "") : countOf(g, radioList);
-                UiWrites.setIfChanged(h[1], I18n.t(g.type == Group.CATEGORY ? "Category" : "Country") + Channel.KINDS
-                        + (n > 0 ? I18n.count(n, radioList) + Channel.KINDS : "") + I18n.t("OK to open"));
-            }
+            UiWrites.setIfChanged(h[1], countryLine(g, pop));
             return row;
         }
     }

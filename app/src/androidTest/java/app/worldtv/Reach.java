@@ -149,10 +149,14 @@ final class Reach {
 
     /** Runs work on handler's thread and returns what it gave; fails if it throws or takes over 5 s. */
     static <T> T on(Handler handler, Callable<T> work) {
+        return on(handler, work, 5);
+    }
+
+    private static <T> T on(Handler handler, Callable<T> work, int seconds) {
         FutureTask<T> task = new FutureTask<>(work);
         handler.post(task);
         try {
-            return task.get(5, TimeUnit.SECONDS);
+            return task.get(seconds, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
             if (e.getCause() instanceof RuntimeException) throw (RuntimeException) e.getCause();
             if (e.getCause() instanceof Error) throw (Error) e.getCause();
@@ -165,6 +169,11 @@ final class Reach {
     /** Runs work on the UI thread and returns what it gave. */
     static <T> T onMain(Callable<T> work) {
         return on(new Handler(Looper.getMainLooper()), work);
+    }
+
+    /** The same for work that takes a slow TV longer, such as every hop on the globe (over 5 s on the TiVo). */
+    static <T> T onMain(Callable<T> work, int seconds) {
+        return on(new Handler(Looper.getMainLooper()), work, seconds);
     }
 
     // ------------------------------------------------------------------ keys

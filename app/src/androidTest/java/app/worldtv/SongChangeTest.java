@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.view.View;
@@ -153,7 +154,8 @@ public class SongChangeTest {
         String first = null;
         for (String song : SONGS) {
             String line = song == null ? "hidden" : "♪  " + song;
-            for (int go = 0; go < 5; go++) { // again if the station named a song of its own in between
+            String at = null;
+            for (int go = 0; go < 5 && at == null; go++) { // again if the station named a song of its own in between
                 scenario.onActivity(a -> {
                     if (Arrays.asList(views).contains("infoName")) Reach.call(a, "showInfo"); // it goes by itself after a while
                     Object pane = Reach.call(a, "active");
@@ -161,30 +163,34 @@ public class SongChangeTest {
                     Reach.call(pane, "onMediaMetadataChanged", new MediaMetadata.Builder().setTitle(song).build());
                 });
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-                if (line.equals(Reach.read(scenario, a -> shown(a, songLine)))) break;
+                // The song and the places in one look, or the station's own song could come between the two.
+                at = Reach.read(scenario, a -> line.equals(shown(a, songLine)) ? places(a, views) : null);
             }
-            String at = Reach.read(scenario, a -> {
-                assertEquals(where + ", the song", line, shown(a, songLine));
-                StringBuilder b = new StringBuilder();
-                for (String name : views) {
-                    View v = (View) Reach.field(a, name);
-                    int[] xy = new int[2];
-                    v.getLocationInWindow(xy);
-                    // The radio page shifts as a whole each minute, against burn-in: where things are within it counts.
-                    View card = (View) Reach.field(a, "radioStageCard");
-                    if (v.getParent() == card || v.getParent().getParent() == card) {
-                        xy[0] -= Math.round(card.getTranslationX());
-                        xy[1] -= Math.round(card.getTranslationY());
-                    }
-                    assertTrue(name + " should be laid out", v.getHeight() > 0);
-                    b.append(name).append(' ').append(xy[0]).append(',').append(xy[1]).append(' ').append(v.getWidth()).append('x')
-                            .append(v.getHeight()).append("; ");
-                }
-                return b.toString();
-            });
+            if (at == null) assertEquals(where + ", the song", line, Reach.read(scenario, a -> shown(a, songLine)));
+            assertNotNull(where + ", the song came only after the last look: " + line, at);
             if (first == null) first = at;
             assertEquals(where + ", with the song " + song, first, at);
         }
+    }
+
+    /** Where these views are, and their sizes. */
+    private static String places(MainActivity a, String... views) {
+        StringBuilder b = new StringBuilder();
+        for (String name : views) {
+            View v = (View) Reach.field(a, name);
+            int[] xy = new int[2];
+            v.getLocationInWindow(xy);
+            // The radio page shifts as a whole each minute, against burn-in: where things are within it counts.
+            View card = (View) Reach.field(a, "radioStageCard");
+            if (v.getParent() == card || v.getParent().getParent() == card) {
+                xy[0] -= Math.round(card.getTranslationX());
+                xy[1] -= Math.round(card.getTranslationY());
+            }
+            assertTrue(name + " should be laid out", v.getHeight() > 0);
+            b.append(name).append(' ').append(xy[0]).append(',').append(xy[1]).append(' ').append(v.getWidth()).append('x')
+                    .append(v.getHeight()).append("; ");
+        }
+        return b.toString();
     }
 
     private static String shown(MainActivity a, String songLine) {

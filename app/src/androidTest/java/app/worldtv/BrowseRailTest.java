@@ -143,18 +143,27 @@ public class BrowseRailTest {
             });
             assertEquals("expanding 🔍 must not shift the channel list vertically", listTop[0], listTop[1]);
 
-            // ▶ moves from the open searchBox to the Country filter chip: the box stays open along its row, so the
-            // chip taking the highlight doesn't jump sideways (owner, 2026-12-17).
-            int[] chipX = new int[2];
-            scenario.onActivity(a -> chipX[0] = layoutX(filters(a, "browseCountryRow").getChildAt(0)));
+            // ▶ moves from the open searchBox to the Country filter chip: the box folds to its 🔍 (owner, 2026-12-19).
             press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ didn't reach the Country filter", Reach.waitFor(scenario, a ->
                     filters(a, "browseCountryRow").getChildAt(0).hasFocus() && !((View) Reach.field(a, "browseBar")).isLayoutRequested()));
             scenario.onActivity(a -> {
-                assertEquals("the box folded along its own row", View.VISIBLE, ((View) Reach.field(a, "searchBox")).getVisibility());
-                chipX[1] = layoutX(filters(a, "browseCountryRow").getChildAt(0));
+                assertEquals("the box stayed open with a pill highlighted", View.GONE, ((View) Reach.field(a, "searchBox")).getVisibility());
+                assertEquals("🔍 didn't come back", View.VISIBLE, ((View) Reach.field(a, "searchChip")).getVisibility());
             });
-            assertEquals("the Country filter jumped as it took the highlight", chipX[0], chipX[1]);
+            // ◀ opens it again, and ▶ folds it again.
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ didn't open the box again", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "searchBox")).hasFocus()));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ left the box open the second time", Reach.waitFor(scenario, a ->
+                    filters(a, "browseCountryRow").getChildAt(0).hasFocus()
+                            && ((View) Reach.field(a, "searchBox")).getVisibility() == View.GONE));
+            // So does leaving the row from the box itself.
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ didn't open the box a third time", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "searchBox")).hasFocus()));
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("▼ from the box left it open", Reach.waitFor(scenario, a -> Reach.channelList(a).hasFocus()
+                    && ((View) Reach.field(a, "searchBox")).getVisibility() == View.GONE));
 
             // Random sits right after Recent searches and shows only its icon until highlighted.
             List<String> tags = Reach.read(scenario, a -> {
@@ -405,13 +414,6 @@ public class BrowseRailTest {
             plays.run();
             country.run();
         }
-    }
-
-    /** Where layout put a view across the window: its lift and zoom while highlighted left out. */
-    private static int layoutX(View v) {
-        int x = 0;
-        for (View p = v; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null) x += p.getLeft();
-        return x;
     }
 
     /** The left menu's Recent entry, once the menu has loaded. */

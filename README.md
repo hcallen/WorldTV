@@ -81,6 +81,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **🔥 Popular worldwide:** the most listened-to radio stations.
 - **📁 Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: custom, A–Z, or by what you watch most often or longest.
 - **🕘 Recent:** the channels and stations you played last.
+- **🌇 Prime time:** see which countries are in prime time right now, and browse only those. You choose the hours.
 - **🎲 Random:** a surprise from the filters you've chosen.
 - **➕ My channels / My stations:** add stream links, or whole `.m3u` and `.pls` playlists.
 

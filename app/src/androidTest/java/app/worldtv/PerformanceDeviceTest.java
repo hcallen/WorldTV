@@ -350,7 +350,7 @@ public class PerformanceDeviceTest {
             putBack.add(Reach.keep(prefs, "last"));
             putBack.add(Reach.keep(prefs, "stats"));
             putBack.add(Reach.keep(state, "recentSearchesTv"));
-            int[] collapsedVis = new int[3], expandedVis = new int[2], listTop = new int[2], alongRowVis = {-1, -1};
+            int[] collapsedVis = new int[3], expandedVis = new int[2], listTop = new int[2], onPillVis = {-1, -1};
             List<String> tags = new ArrayList<>();
             AtomicReference<String> randomUnfocused = new AtomicReference<>(), randomFocused = new AtomicReference<>(),
                     browseTabText = new AtomicReference<>();
@@ -395,12 +395,10 @@ public class PerformanceDeviceTest {
                     android.view.ViewGroup row = (android.view.ViewGroup) Reach.field(a, "splitPickerFilterRow");
                     int rIdx = tags.indexOf("random");
                     if (rIdx >= 0) randomFocused.set(((TextView) row.getChildAt(rIdx)).getText().toString());
-                    // Along its row the box stays open; leaving the row folds it (owner, 2026-12-17).
-                    alongRowVis[0] = ((android.view.View) Reach.field(a, "splitPickerSearch")).getVisibility();
-                    ((android.view.View) Reach.field(a, "splitPickerList")).requestFocus();
+                    // A pill beside it taking the highlight folds the box (owner, 2026-12-19).
+                    onPillVis[0] = ((android.view.View) Reach.field(a, "splitPickerSearch")).getVisibility();
+                    onPillVis[1] = ((android.view.View) Reach.field(a, "splitPickerSearchChip")).getVisibility();
                 });
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-                scenario.onActivity(a -> alongRowVis[1] = ((android.view.View) Reach.field(a, "splitPickerSearch")).getVisibility());
             } finally {
                 scenario.onActivity(a -> {
                     Reach.call(a, "hideSplitPicker");
@@ -415,8 +413,8 @@ public class PerformanceDeviceTest {
             assertEquals("pop-up search box expands when 🔍 highlighted", android.view.View.VISIBLE, expandedVis[0]);
             assertEquals("pop-up 🔍 chip hides while search box expanded", android.view.View.GONE, expandedVis[1]);
             assertEquals("expanding 🔍 must not shift the pop-up list vertically", listTop[0], listTop[1]);
-            assertEquals("the pop-up's box folded while the highlight moved along its row", android.view.View.VISIBLE, alongRowVis[0]);
-            assertEquals("the pop-up's box stayed open after the highlight left its row", android.view.View.GONE, alongRowVis[1]);
+            assertEquals("the pop-up's box stayed open with a pill highlighted", android.view.View.GONE, onPillVis[0]);
+            assertEquals("the pop-up's 🔍 didn't come back", android.view.View.VISIBLE, onPillVis[1]);
             int recentIdx = tags.indexOf("recent"), randomIdx = tags.indexOf("random");
             assertTrue("pop-up should include recent searches: " + tags, recentIdx >= 0);
             assertEquals("pop-up Random sits after Recent searches: " + tags, recentIdx + 1, randomIdx);

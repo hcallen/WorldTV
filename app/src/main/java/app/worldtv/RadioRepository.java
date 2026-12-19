@@ -294,12 +294,20 @@ final class RadioRepository {
     /** Popular stations worldwide in a broadcast language (ISO 639-1 code). Cached by language code. */
     List<Channel> byLanguage(String iso2) throws IOException {
         String key = iso2.toLowerCase(java.util.Locale.ROOT);
-        return stationList(byLanguage, "language-", key, true, null, () -> {
-            String english = new java.util.Locale(key).getDisplayLanguage(java.util.Locale.ENGLISH)
-                    .toLowerCase(java.util.Locale.ROOT);
-            return stations("/json/stations/search?language=" + URLEncoder.encode(english, "UTF-8")
-                    + "&" + FILTER + "&limit=200");
-        });
+        return stationList(byLanguage, "language-", key, true, null, () -> stations(popularIn(key, 200)));
+    }
+
+    /** Many more of the popular stations worldwide ("any") or in a language: enough that few countries have none. */
+    List<Channel> widely(String iso2) throws IOException {
+        String key = iso2.toLowerCase(java.util.Locale.ROOT);
+        return stationList(byLanguage, "language-", key + "-widely", true, null, () -> stations(popularIn(key, PAGE)));
+    }
+
+    private static String popularIn(String language, int limit) throws IOException {
+        String english = language.equals("any") ? "" : new java.util.Locale(language).getDisplayLanguage(java.util.Locale.ENGLISH)
+                .toLowerCase(java.util.Locale.ROOT);
+        return "/json/stations/search?" + (english.isEmpty() ? "" : "language=" + URLEncoder.encode(english, "UTF-8") + "&")
+                + FILTER + "&limit=" + limit;
     }
 
     /** Every station whose name matches, fetched in pages. Kept for a while once complete, in memory only. */

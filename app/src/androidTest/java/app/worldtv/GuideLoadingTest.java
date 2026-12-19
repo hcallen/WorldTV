@@ -357,16 +357,17 @@ public class GuideLoadingTest {
                     for (String lang : I18n.CODES) {
                         if (lang.equals("auto")) continue;
                         I18n.set(lang);
-                        // The three ways they show: opened from the menu, with the menu closed again (BACK then leaves,
-                        // and says so), and the menu's own keys while it is open over the Guide, starting beside it.
-                        for (int state = 0; state < 3; state++) {
+                        // The ways they show: opened from the menu, with the menu closed again (BACK then leaves, and
+                        // says so), the menu's own keys while it is open over the Guide, starting beside it, and the
+                        // first filter's.
+                        for (int state = 0; state < 4; state++) {
                             Reach.set(a, "listFromMenu", state != 1);
-                            Reach.call(a, "showGuideKeys", state == 2 ? menu : null);
+                            Reach.call(a, "showGuideKeys", state == 2 ? menu : state == 3 ? filters(a).getChildAt(0) : null);
                             keys.setMinHeight(0);
                             keys.measure(View.MeasureSpec.makeMeasureSpec(keys.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
                             int lines = keys.getLineCount();
                             if (lines > most) {
-                                tall.append(lang).append(" (").append(state == 0 ? "from the menu" : state == 1 ? "menu closed" : "menu open")
+                                tall.append(lang).append(" (").append(state == 0 ? "from the menu" : state == 1 ? "menu closed" : state == 2 ? "menu open" : "first filter")
                                         .append(") ").append(lines).append(": ");
                                 for (int i = 0; i < lines; i++) tall.append((int) keys.getLayout().getLineWidth(i)).append(' ');
                                 tall.append("of ").append(keys.getWidth()).append("; ");
@@ -379,6 +380,43 @@ public class GuideLoadingTest {
                     Reach.call(a, "showGuideKeys", (Object) null);
                 }
                 assertEquals("languages whose keys take more than " + most + " lines", "", tall.toString());
+            });
+        }
+    }
+
+    /** Owner (2026-12-19): how many channels the Guide lists is left of the preview, as in Search & browse, for any filters. */
+    @Test
+    public void theNumberOfChannelsListedIsLeftOfThePreview() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            scenario.onActivity(a -> {
+                Object country = Reach.field(a, "guideCountry");
+                TextView count = (TextView) Reach.field(a, "guideCount");
+                assertEquals("all it lists", String.valueOf(((ListView) Reach.field(a, "guideList")).getCount()), count.getText().toString());
+                @SuppressWarnings("unchecked")
+                Collection<Channel> all = new ArrayList<>(((Map<String, Channel>) Reach.field(a, "guideAll")).values());
+                String one = all.iterator().next().country;
+                int from = 0;
+                for (Channel c : all) if (c.country.equals(one)) from++;
+                assertTrue("other countries too, to tell them apart", from < all.size());
+                try {
+                    Reach.set(a, "guideCountry", one);
+                    Reach.call(a, "listGuide");
+                    assertEquals("those from " + one, String.valueOf(from), count.getText().toString());
+                    Reach.set(a, "guideCountry", "none");
+                    Reach.call(a, "listGuide");
+                    assertEquals("none listed", "", count.getText().toString());
+                } finally {
+                    Reach.set(a, "guideCountry", country);
+                    Reach.call(a, "listGuide");
+                }
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                android.graphics.Rect count = Reach.place((View) Reach.field(a, "guideCount")), preview = Reach.place((View) Reach.field(a, "guideSlot")),
+                        chips = Reach.place((View) filters(a).getParent());
+                assertTrue("left of the preview: " + count + " " + preview, count.width() > 0 && count.right < preview.left);
+                assertTrue("right of the filters, not over them: " + chips + " " + count, count.left >= chips.right);
+                assertTrue("in line with them: " + chips + " " + count, count.centerY() > chips.top && count.centerY() < chips.bottom);
             });
         }
     }

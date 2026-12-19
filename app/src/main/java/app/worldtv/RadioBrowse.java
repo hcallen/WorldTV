@@ -41,19 +41,22 @@ final class RadioBrowse {
     }
 
     /** Snapshot the controls on the UI thread before starting a directory request. */
-    Query query(String search, String language) {
-        return new Query(country, genre(), search, language);
+    Query query(String search, String language, boolean prime) {
+        return new Query(country, genre(), search, language, prime);
     }
 
     static final class Query {
         final String country, genre, search, language;
+        /** Only countries in prime time will be shown: more stations worldwide, so that each has some. */
+        private final boolean prime;
         private final String normalized;
 
-        Query(String country, String genre, String search, String language) {
+        Query(String country, String genre, String search, String language, boolean prime) {
             this.country = country;
             this.genre = genre;
             this.search = search;
             this.language = language;
+            this.prime = prime;
             normalized = Channel.norm(search);
         }
 
@@ -72,12 +75,12 @@ final class RadioBrowse {
 
         /** The same search, country and language with another genre (null: all). */
         Query withGenre(String other) {
-            return new Query(country, other, search, language);
+            return new Query(country, other, search, language, prime);
         }
 
         /** What the directory is asked for: the genre and a search within a country are applied here. */
         String source() {
-            return country != null ? "c:" + country : !search.isEmpty() ? "s:" + search : "l:" + language;
+            return country != null ? "c:" + country : !search.isEmpty() ? "s:" + search : (prime ? "p:" : "l:") + language;
         }
 
         void load(RadioRepository radio, RadioRepository.PageListener listener) throws IOException {
@@ -93,6 +96,7 @@ final class RadioBrowse {
             };
             if (country != null) radio.byCountry(country, page);
             else if (!search.isEmpty()) radio.search(search, page);
+            else if (prime) page.onPage(radio.widely(language));
             else page.onPage(language.equals("any") ? radio.popular() : radio.byLanguage(language));
         }
     }

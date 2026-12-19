@@ -1,5 +1,6 @@
 package app.worldtv;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.SharedPreferences;
@@ -148,6 +149,46 @@ public class CaptionPlacementTest {
                 restore.run();
             }
         }
+    }
+
+    /** Under a page that covers the preview, each caption would draw the screen again for nobody; the Guide shows the preview. */
+    @Test
+    public void captionsWaitWhileAPageCoversThePreview() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Runnable restore = Reach.keep(Reach.prefs("worldtv"), "set_captions");
+            Reach.prefs("worldtv").edit().putString("set_captions", "on").commit();
+            try {
+                Reach.playFullScreen(scenario, 1);
+                Reach.exitFullScreen(scenario);
+                scenario.onActivity(a -> Reach.call(a, "applyCaptions"));
+                assertEquals("in the preview", "shown", afterACue(scenario));
+                scenario.onActivity(a -> Reach.call(a, "showSettings"));
+                assertTrue("Settings never covered it", Reach.waitFor(scenario, a -> !((View) Reach.field(a, "browse")).isShown()));
+                assertEquals("the one said before went", View.GONE, (int) Reach.read(scenario, a -> captions(a).getVisibility()));
+                assertEquals("under Settings", "not shown", afterACue(scenario));
+                scenario.onActivity(a -> Reach.call(a, "closePage"));
+                assertTrue("Settings never closed", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "browse")).isShown()));
+                assertEquals("in the preview again", "shown", afterACue(scenario));
+                Reach.openGuide(scenario);
+                assertEquals("in the Guide's preview", "shown", afterACue(scenario));
+            } finally {
+                restore.run();
+            }
+        }
+    }
+
+    private static TextView captions(MainActivity a) {
+        return (TextView) Reach.field(panes(a)[0], "captions");
+    }
+
+    /** What comes of a caption arriving now. */
+    private static String afterACue(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> {
+            Reach.call(panes(a)[0], "onCues", new CueGroup(ImmutableList.of(new Cue.Builder().setText("A caption").build()), 0));
+            TextView captions = captions(a);
+            return captions.getVisibility() == View.VISIBLE && captions.getText().toString().equals("A caption") ? "shown" : "not shown";
+        });
     }
 
     /**

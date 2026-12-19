@@ -1423,17 +1423,19 @@ public class WorldTVAuditTest {
         music.genreMask = RadioGenres.classify("jazz");
         Channel news = new Channel(true, "n", "Cafe News");
         news.genreMask = RadioGenres.classify("news");
-        assertEquals(Collections.singletonList(music), restored.query("cafe", "any").filter(java.util.Arrays.asList(music, news)));
-        assertTrue(restored.query("news", "any").filter(Collections.singletonList(music)).isEmpty());
+        assertEquals(Collections.singletonList(music), restored.query("cafe", "any", false).filter(java.util.Arrays.asList(music, news)));
+        assertTrue(restored.query("news", "any", false).filter(Collections.singletonList(music)).isEmpty());
         // Genre counts: the same stations, country and search, with each genre in turn.
-        RadioBrowse.Query inCanada = restored.query("cafe", "any");
+        RadioBrowse.Query inCanada = restored.query("cafe", "any", false);
         assertEquals("c:CA", inCanada.source()); // the genre and the search are applied on the device
         assertEquals(inCanada.source(), inCanada.withGenre("news").source());
         assertEquals(Collections.singletonList(news), inCanada.withGenre("news").filter(java.util.Arrays.asList(music, news)));
         assertEquals(2, inCanada.withGenre(null).filter(java.util.Arrays.asList(music, news)).size());
         restored.clear();
-        assertEquals("s:cafe", restored.query("cafe", "any").source());
-        assertEquals("l:fr", restored.query("", "fr").source());
+        assertEquals("s:cafe", restored.query("cafe", "any", false).source());
+        assertEquals("l:fr", restored.query("", "fr", false).source());
+        assertEquals("other stations are loaded for the Prime time filter", "p:fr", restored.query("", "fr", true).source());
+        assertEquals("but a search finds every station anyway", "s:cafe", restored.query("cafe", "any", true).source());
         assertNull(new RadioBrowse(prefs).country());
         restored.country("CA");
         assertNull(restored.genre());
@@ -4042,7 +4044,7 @@ public class WorldTVAuditTest {
         Channel excluded = new Channel(true, "3", "Rock");
         excluded.genreMask = RadioGenres.classify("rock");
         List<Channel> stations = java.util.Arrays.asList(mix, other, excluded);
-        RadioBrowse.Query q = new RadioBrowse.Query("CA", "jazz", "cafe", "any");
+        RadioBrowse.Query q = new RadioBrowse.Query("CA", "jazz", "cafe", "any", false);
         List<Channel> all = q.withGenre(null).filter(stations);
         assertEquals(2, all.size());
         int[] counts = RadioGenres.count(all);
@@ -4203,8 +4205,8 @@ public class WorldTVAuditTest {
     @Test
     public void filterChipsShowEverythingThatChangesTheirLook() {
         // Each of filterChipsShow's arguments as the chips start, and changed: one changed at a time below.
-        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false, false};
-        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true, true};
+        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false, false, false, false};
+        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true, true, true, true};
         String base = chipsShow(start);
         assertEquals(base, chipsShow(start.clone()));
         String[] changed = new String[start.length];
@@ -4217,13 +4219,13 @@ public class WorldTVAuditTest {
         all.add(base);
         assertEquals("each change makes a different signature", changed.length + 1, all.size());
         // A label can't pass for the one beside it.
-        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false, false),
-                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false, false));
+        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false, false, false, false),
+                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false, false, false, false));
     }
 
-    /** filterChipsShow with its nine arguments in an array. */
+    /** filterChipsShow with its eleven arguments in an array. */
     private static String chipsShow(Object[] a) {
         return MainActivity.filterChipsShow((String) a[0], (boolean) a[1], (String) a[2], (boolean) a[3], (String) a[4],
-                (boolean) a[5], (boolean) a[6], (boolean) a[7], (boolean) a[8]);
+                (boolean) a[5], (boolean) a[6], (boolean) a[7], (boolean) a[8], (boolean) a[9], (boolean) a[10]);
     }
 }

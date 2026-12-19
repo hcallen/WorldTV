@@ -1,12 +1,17 @@
 package app.worldtv;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ListView;
 import android.widget.TextView;
 
 import androidx.lifecycle.Lifecycle;
@@ -127,7 +132,7 @@ public class OnScreenKeysTest {
                 assertFalse("the keys: " + hints(scenario), hints(scenario).contains("Hold OK"));
                 press(KeyEvent.KEYCODE_DPAD_DOWN);
                 assertTrue("the keys: " + hints(scenario), Reach.waitFor(scenario, a -> text(a, "hintsView").startsWith("OK play in the preview\n")
-                        && text(a, "hintsView").contains("Hold OK remove from this list")));
+                        && text(a, "hintsView").contains("Hold OK change its groups, or remove it")));
             } finally {
                 scenario.onActivity(a -> Reach.call(Reach.field(a, "customs"), "remove", made));
             }
@@ -325,6 +330,21 @@ public class OnScreenKeysTest {
                 android.util.Log.i("OnScreenKeysTest", page + ": " + way);
                 assertFalse(page + ": ▼ never reached the end", Reach.read(scenario, a -> ((View) Reach.field(a, "statsScroll")).canScrollVertically(1)));
                 assertTrue(page + ": highlighted on the way: " + way, way.toString().contains("Countries explored"));
+
+                // The last row highlighted with the page at its end: ▼ has nothing more to show, so the row keeps the highlight.
+                // (Stats ends with that row; the recap goes on below it, which ▼ scrolls to.)
+                if (recap) continue;
+                scenario.onActivity(a -> {
+                    List<?> rows = (List<?>) Reach.field(a, "statsActions");
+                    View last = (View) rows.get(rows.size() - 1);
+                    Reach.set(a, "lastStatsRow", last);
+                    last.requestFocus();
+                });
+                Reach.waitForQuiet(() -> Reach.read(scenario, a -> ((View) Reach.field(a, "statsScroll")).getScrollY()), 150, 5_000);
+                assertFalse(page + ": the page should still be at its end", Reach.read(scenario, a -> ((View) Reach.field(a, "statsScroll")).canScrollVertically(1)));
+                press(KeyEvent.KEYCODE_DPAD_DOWN);
+                assertEquals(page + ": ▼ at the end should leave the highlight on the last row",
+                        "Countries explored", Reach.read(scenario, a -> a.getCurrentFocus() instanceof ViewGroup ? name((ViewGroup) a.getCurrentFocus()) : ""));
             }
         } finally {
             dropOwnStats(played);
@@ -636,6 +656,732 @@ public class OnScreenKeysTest {
         }
     }
 
+    /**
+     * Owner (2026-12-18): the Guide has the left menu beside it, as the lists do: folded to its icons with the Guide's
+     * lit, opened over it by BACK, or by ◀ on the program on now (◀ goes to earlier programs before that). The preview
+     * stays where it is on the browse screen, and the Guide's rows, filled again, never take the highlight from the menu.
+     */
+    @Test
+    public void theGuideHasTheMenuBesideIt() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            android.graphics.Rect preview = Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "previewSlot")));
+            choose(scenario, Group.GUIDE);
+            assertTrue("the Guide never had its rows", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() > 2
+                    && ((View) Reach.field(a, "guideList")).hasFocus(), 30_000));
+            assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "guidePage")));
+            assertEquals("the icon lit", Group.GUIDE, lit(scenario));
+            assertEquals("the preview moved", preview, Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "guideSlot"))));
+            assertTrue("the keys: " + keys(scenario, "guideKeys"), keys(scenario, "guideKeys").contains("◀ or BACK show the menu"));
+
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+            assertTrue("over the Guide", showing(scenario, "guidePage"));
+            assertEquals("the highlight in it", Group.GUIDE, (int) Reach.read(scenario, a -> ((Group) Reach.leftMenu(a).getSelectedItem()).type));
+            assertEquals("the menu's keys", "OK open Hold ▲ jump to the TV / Radio switch ▶ or BACK close the menu", keys(scenario, "guideKeys"));
+            assertTrue("the keys aren't under the menu", Reach.waitFor(scenario, a -> clearOfTheMenu(a, "guideKeys"), 3_000));
+            scenario.onActivity(a -> Reach.call(a, "fillGuide")); // the programs or the clock move on meanwhile
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertTrue("the Guide took the highlight from the menu", on(scenario, "leftList"));
+            // BACK before the rows first arrive: when they do, they don't take the highlight from the menu either.
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should close the menu", on(scenario, "guideList"));
+            scenario.onActivity(a -> Reach.set(a, "guideToList", true)); // as just opened, its rows still on the way
+            press(KeyEvent.KEYCODE_DPAD_LEFT); // BACK would leave WorldTV now, the menu having been closed with it
+            assertTrue("◀ should open the menu", on(scenario, "leftList"));
+            scenario.onActivity(a -> Reach.call(a, "fillGuide"));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertTrue("the Guide's first rows took the highlight from the menu", on(scenario, "leftList"));
+
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should close the menu", on(scenario, "guideList"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should close the menu", on(scenario, "guideList"));
+            assertTrue("the keys: " + keys(scenario, "guideKeys"), keys(scenario, "guideKeys").contains("◀ show the menu BACK exit"));
+            assertEquals("the keys still start where the open menu ended", 0, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "guideKeys")).getPaddingLeft()));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ from a later program should go back to the one on now, not to the menu", on(scenario, "guideList"));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ on the program on now should open the menu", on(scenario, "leftList"));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should go back into the Guide", on(scenario, "guideList"));
+
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should close the menu", on(scenario, "guideList"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should leave WorldTV now", Reach.waitUntil(() -> scenario.getState() != Lifecycle.State.RESUMED, 5000));
+        }
+    }
+
+    /**
+     * Owner (2026-12-18): the globe has the left menu beside it too, but its arrows stay the globe's: only BACK opens the
+     * menu. The card with the keys moves beside the open menu, which would cover it, and back when the menu folds.
+     */
+    @Test
+    public void theGlobeHasTheMenuBesideItAndOnlyBackOpensIt() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "globeOverlay")));
+            assertEquals("the icon lit", Group.GLOBE, lit(scenario));
+            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").replace('\n', ' ').endsWith("OK open BACK show the menu"));
+            Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 3_000);
+            for (int key : new int[]{KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT}) {
+                press(key);
+                assertTrue("an arrow left the globe", Reach.read(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus()));
+            }
+            Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 3_000);
+            android.graphics.Rect aimed = aim(scenario);
+
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+            assertTrue("over the globe", showing(scenario, "globeOverlay"));
+            assertEquals("the menu's keys", "OK open Hold ▲ jump to the TV / Radio switch ▶ or BACK close the menu", keys(scenario, "globeKeys").replace('\n', ' '));
+            assertTrue("the card is under the open menu", Reach.waitFor(scenario, a -> {
+                View card = (View) Reach.field(a, "globeCard"), menu = (View) Reach.field(a, "leftPane");
+                int[] at = new int[2], pane = new int[2];
+                card.getLocationOnScreen(at);
+                menu.getLocationOnScreen(pane);
+                return menu.getWidth() > 200 * a.getResources().getDisplayMetrics().density && !menu.isLayoutRequested() && at[0] >= pane[0] + menu.getWidth();
+            }, 3_000));
+            // The globe stays still meanwhile (owner, 2026-12-18: turning and zooming it away and back each time was clunky).
+            assertEquals("the globe should stay where it was aimed", aimed, aim(scenario));
+            assertFalse("nor start turning", Reach.read(scenario, a -> (boolean) Reach.call(Reach.field(a, "globe"), "turning")));
+
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should close the menu", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 5_000));
+            assertEquals("the card is back in its place", 0f, Reach.read(scenario, a -> ((View) Reach.field(a, "globeCard")).getTranslationX()), 0f);
+            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").replace('\n', ' ').endsWith("OK open BACK exit"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should leave WorldTV now", Reach.waitUntil(() -> scenario.getState() != Lifecycle.State.RESUMED, 5000));
+        }
+    }
+
+    /**
+     * Owner (2026-12-18): a pill on the globe's filters clears them all, as ✕ in Search & browse does: there whenever a
+     * filter is chosen (a country too), it goes back to All countries, any category and any language.
+     */
+    @Test
+    public void theGlobesClearPillClearsEveryFilter() {
+        Runnable state = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory");
+        Runnable lang = Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            assertNotNull("a country to start on", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected()));
+            assertNotNull("✕ should be there with a country chosen",
+                    Reach.read(scenario, a -> ((View) Reach.field(a, "globeFilterRow")).findViewWithTag("clear")));
+            scenario.onActivity(a -> Reach.call(a, "setBroadcastLanguage", "en"));
+            scenario.onActivity(a -> ((View) Reach.field(a, "globeFilterRow")).findViewWithTag("clear").requestFocus());
+            int[] told = {0}; // how often the card and its chips are drawn again
+            scenario.onActivity(a -> {
+                GlobeView globe = (GlobeView) Reach.field(a, "globe");
+                GlobeView.Listener card = (GlobeView.Listener) Reach.field(globe, "listener");
+                globe.setListener(c -> {
+                    told[0]++;
+                    card.onSelectionChanged(c);
+                });
+            });
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("✕ should go back to All countries", Reach.waitFor(scenario, a ->
+                    ((GlobeView) Reach.field(a, "globe")).selected() == null, 3_000));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals("✕ draws the card and its chips once (it turned back to the old country first: twice)", 1, told[0]);
+            scenario.onActivity(a -> {
+                assertNull("Search & browse's country", Reach.field(a, "browseCountry"));
+                assertNull("the category", Reach.field(a, "browseCategory"));
+                assertEquals("the language", "any", Reach.prefs("worldtv").getString("set_broadcastLang", "any"));
+                ViewGroup row = (ViewGroup) Reach.field(a, "globeFilterRow");
+                assertNull("nothing left to clear", row.findViewWithTag("clear"));
+                assertTrue("the highlight goes to the first filter", row.getChildAt(0).hasFocus());
+            });
+            assertTrue("the card: " + keys(scenario, "globeName"), keys(scenario, "globeName").contains("All countries"));
+        } finally {
+            state.run();
+            lang.run();
+        }
+    }
+
+    /** ✕ in Search & browse clears every filter, TV and Radio alike: all countries, any category or genre, any language. */
+    @Test
+    public void searchAndBrowsesClearPillClearsEveryFilter() {
+        // ✕ in Radio clears the genres kept for France and for every country too: the owner's are put back after.
+        Runnable state = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory", "radioCountry", "genre.FR", "genre.*");
+        Runnable lang = Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            for (boolean radio : new boolean[]{false, true}) {
+                scenario.onActivity(a -> {
+                    Reach.call(a, "closePage"); // WorldTV starts where the last one left it: maybe a page over Search & browse
+                    Reach.call(a, "switchMode", radio);
+                    Reach.prefs("worldtv").edit().putString("set_broadcastLang", "fr").commit();
+                    if (radio) {
+                        Reach.call(Reach.field(a, "radioBrowse"), "country", "FR");
+                        Reach.call(a, "openBrowse", false);
+                    } else {
+                        Reach.call(a, "chooseBrowseCountry", "FR", false);
+                    }
+                });
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                // TV's chips are in their own row, Radio's in the icon row beside 🔍: ✕ is looked for on the whole screen.
+                boolean shown = Reach.waitFor(scenario, a -> ((View) Reach.field(a, "browse")).findViewWithTag("clear") != null, 30_000);
+                assertTrue((radio ? "Radio" : "TV") + ": ✕ never showed: " + Reach.read(scenario, a -> {
+                    ViewGroup row = (ViewGroup) Reach.call(a, "filterRow", false);
+                    StringBuilder tags = new StringBuilder(row.isShown() + " " + Reach.field(a, "browseCountry") + ":");
+                    for (int i = 0; i < row.getChildCount(); i++) tags.append(' ').append(row.getChildAt(i).getTag());
+                    return tags.toString();
+                }), shown);
+                scenario.onActivity(a -> ((View) Reach.field(a, "browse")).findViewWithTag("clear").performClick());
+                scenario.onActivity(a -> {
+                    Object country = radio ? Reach.call(Reach.field(a, "radioBrowse"), "country") : Reach.field(a, "browseCountry");
+                    assertNull((radio ? "radio" : "TV") + ": the country", country);
+                    assertEquals("the language", "any", Reach.prefs("worldtv").getString("set_broadcastLang", "any"));
+                });
+            }
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        } finally {
+            state.run();
+            lang.run();
+        }
+    }
+
+    /**
+     * Owner (2026-12-18, seen on the Google TV): after a country is chosen in the globe's country filter, ◀ ▶ move along
+     * the filters; they never hop the globe to another country.
+     */
+    @Test
+    public void afterChoosingACountryTheArrowsStayOnTheFilters() {
+        Runnable state = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory", "radioCountry");
+        try {
+            for (boolean radio : new boolean[]{false, true}) arrowsStayOnTheFilters(radio);
+        } finally {
+            state.run();
+        }
+    }
+
+    private void arrowsStayOnTheFilters(boolean radio) {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                Reach.call(a, "switchMode", radio);
+                Reach.call(a, "openBrowse", false); // Search & browse under the globe: it is searched again
+            });
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            Reach.hold(KeyEvent.KEYCODE_DPAD_UP); // Hold ▲: the filters
+            assertTrue("Hold ▲ should reach the filters", Reach.waitFor(scenario, a ->
+                    ((ViewGroup) Reach.field(a, "globeFilterRow")).hasFocus(), 3_000));
+            // From All countries first (every chip is drawn again when a country is chosen then), then from a country.
+            scenario.onActivity(a -> Reach.call(a, "chooseGlobeCountry", "*"));
+            scenario.onActivity(a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).requestFocus());
+            String mode = radio ? "Radio: " : "TV: ";
+            for (int round = 0; round < 2; round++) {
+                press(KeyEvent.KEYCODE_DPAD_CENTER);
+                assertTrue(mode + "the countries never opened", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "listPickerShowing")
+                        && ((ListView) Reach.field(a, "listPickerList")).getChildCount() > 0));
+                for (int i = 0; i < 3 + round; i++) press(KeyEvent.KEYCODE_DPAD_DOWN);
+                press(KeyEvent.KEYCODE_DPAD_CENTER);
+                assertTrue(mode + "the countries never closed", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "listPickerShowing"), 3_000));
+                SystemClock.sleep(3_000); // whatever the choice started behind the globe (Search & browse searched again) is done
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                String chosen = Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code);
+                assertTrue(mode + "after the choice the highlight should be on the country filter, not " + Reach.read(scenario, a ->
+                        String.valueOf(a.getCurrentFocus())), Reach.read(scenario, a ->
+                        ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).hasFocus()));
+                press(KeyEvent.KEYCODE_DPAD_RIGHT);
+                assertEquals(mode + "▶ shouldn't change the country", chosen, Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code));
+                assertTrue(mode + "▶ should go to the next filter", Reach.read(scenario, a ->
+                        ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(1).hasFocus()));
+                press(KeyEvent.KEYCODE_DPAD_LEFT);
+                assertEquals(mode + "◀ shouldn't change the country", chosen, Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code));
+                assertTrue(mode + "◀ should come back to the country filter", Reach.read(scenario, a ->
+                        ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).hasFocus()));
+            }
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue(mode + "▼ should go back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        }
+    }
+
+    /** Owner (2026-12-18): ▶ on the globe's last filter (✕) and ▲ on any go back to the globe, as ▼ does; a held ▶ stops there. */
+    @Test
+    public void rightFromTheGlobesLastFilterGoesBackToTheGlobe() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            String country = Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code);
+            scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters"));
+            scenario.onActivity(a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).requestFocus());
+            Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("a held ▶ should stop on the last filter", Reach.read(scenario, a -> {
+                ViewGroup row = (ViewGroup) Reach.field(a, "globeFilterRow");
+                return row.getChildAt(row.getChildCount() - 1).hasFocus();
+            }));
+            assertEquals("OK choose ◀ other filters ▲ ▼ ▶ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ on the last filter should go back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
+            assertEquals("the country stays", country, Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code));
+            // ▲ on a filter goes back to the globe too; holding ▲ on the globe to come up to the filters stays there.
+            Reach.hold(KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("Hold ▲ should reach the filters and stay", Reach.waitFor(scenario, a ->
+                    ((ViewGroup) Reach.field(a, "globeFilterRow")).hasFocus(), 3_000));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT); // a filter in the middle
+            press(KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("▲ on a filter should go back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
+            assertEquals("▲ shouldn't change the country", country, Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code));
+        }
+    }
+
+    /**
+     * Owner (2026-12-18): with a country and a language set, ✕ is seen at the end of the globe's filters even while the
+     * country chip shows a long name: the name is cut short, not ✕ pushed past the card's edge.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void theGlobesClearPillIsSeenWithALongCountryName() {
+        Runnable state = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory");
+        Runnable lang = Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            scenario.onActivity(a -> Reach.call(a, "setBroadcastLanguage", "en"));
+            String longest = Reach.read(scenario, a -> {
+                String best = null;
+                for (java.util.Map.Entry<String, Group> e : ((java.util.Map<String, Group>) Reach.field(a, "globeLit")).entrySet()) {
+                    if (best == null || e.getValue().label.length() > ((java.util.Map<String, Group>) Reach.field(a, "globeLit")).get(best).label.length()) best = e.getKey();
+                }
+                return best;
+            });
+            scenario.onActivity(a -> {
+                Reach.call(a, "chooseGlobeCountry", longest);
+                ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).requestFocus(); // shows its name
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                ViewGroup row = (ViewGroup) Reach.field(a, "globeFilterRow");
+                TextView name = (TextView) row.getChildAt(0);
+                View clear = row.findViewWithTag("clear");
+                assertNotNull("✕ with a country and a language set", clear);
+                assertTrue("the country chip should show its name: " + name.getText(), name.getText().length() > 4);
+                int room = row.getWidth() - row.getPaddingRight();
+                assertTrue("✕ should end inside the card: " + clear.getRight() + " > " + room, clear.getRight() <= room);
+                clear.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+                int whole = clear.getMeasuredWidth();
+                row.requestLayout();
+                assertTrue("✕ should be whole: " + clear.getWidth() + " of " + whole, clear.getWidth() >= whole);
+                row.getChildAt(1).requestFocus(); // the category: "All categories", as wide
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                ViewGroup row = (ViewGroup) Reach.field(a, "globeFilterRow");
+                View clear = row.findViewWithTag("clear");
+                assertTrue("the category chip should show its name", ((TextView) row.getChildAt(1)).getText().toString().contains("All categories"));
+                int room = row.getWidth() - row.getPaddingRight();
+                assertTrue("with All categories named, ✕ should end inside the card: " + clear.getRight() + " > " + room, clear.getRight() <= room);
+            });
+        } finally {
+            state.run();
+            lang.run();
+        }
+    }
+
+    /** Owner (2026-12-18): ◀ on the globe's country filter, the first, opens the left menu; on the others it moves along. */
+    @Test
+    public void leftFromTheGlobesCountryFilterOpensTheMenu() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters"));
+            scenario.onActivity(a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(1).requestFocus()); // the category
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ on the category should go to the country", Reach.read(scenario, a ->
+                    ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).hasFocus()));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ on the country should open the menu", on(scenario, "leftList"));
+            assertTrue("the globe stays", Reach.read(scenario, a -> (boolean) Reach.call(a, "globeShowing")));
+            assertEquals("the globe's icon is lit", Group.GLOBE, lit(scenario));
+            // Closed again, BACK or ▶, the menu goes back to the filter it was opened from, not to the globe.
+            for (int key : new int[]{KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_RIGHT}) {
+                press(key);
+                assertTrue("closing the menu should go back to the country filter, not the globe", Reach.waitFor(scenario, a ->
+                        ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).hasFocus(), 3_000));
+                if (key == KeyEvent.KEYCODE_BACK) {
+                    press(KeyEvent.KEYCODE_DPAD_LEFT);
+                    assertTrue("◀ should open the menu again", on(scenario, "leftList"));
+                }
+            }
+        }
+    }
+
+    /**
+     * The list OK opens on the globe is a page of its own: BACK goes to the menu there, even after the menu was
+     * opened and closed over the globe (found in a run through the remote's keys, 2026-12-18: BACK left WorldTV).
+     */
+    @Test
+    public void backInAListOpenedFromTheGlobeOpensTheMenu() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK on the globe should open the menu", on(scenario, "leftList"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should close the menu, back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 5_000));
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("OK on the globe never opened the list", on(scenario, "channelList"));
+            assertTrue("the keys: " + hints(scenario), hints(scenario).contains("◀ or BACK show the menu"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertEquals("BACK must not leave WorldTV", Lifecycle.State.RESUMED, scenario.getState());
+            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+        }
+    }
+
+    /**
+     * Owner (2026-12-18): the globe's country filter starts with All countries, as everywhere else. Chosen, the globe
+     * zooms out to the whole earth with no country picked, Search & browse's country is All countries too, an arrow
+     * picks a country again, and OK opens Search & browse with every country.
+     */
+    @Test
+    public void theGlobesCountryFilterHasAllCountries() {
+        android.content.SharedPreferences state = Reach.prefs("worldtv_state");
+        Runnable putBack = Reach.keep(state, "browseCountry", "browseCategory");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            for (int round = 0; round < 2; round++) {
+                scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters"));
+                scenario.onActivity(a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).requestFocus()); // the country
+                press(KeyEvent.KEYCODE_DPAD_CENTER);
+                assertTrue("the countries never opened", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "listPickerShowing")
+                        && ((ListView) Reach.field(a, "listPickerList")).getChildCount() > 0));
+                scenario.onActivity(a -> ((ListView) Reach.field(a, "listPickerList")).setSelection(0));
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                String first = Reach.read(scenario, a -> {
+                    View row = ((ListView) Reach.field(a, "listPickerList")).getChildAt(0);
+                    return row instanceof TextView ? ((TextView) row).getText().toString() : texts((ViewGroup) row);
+                });
+                assertTrue("the first choice: " + first, first.contains("All countries"));
+                press(KeyEvent.KEYCODE_DPAD_CENTER);
+                assertTrue("no country should be picked", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "listPickerShowing")
+                        && ((GlobeView) Reach.field(a, "globe")).selected() == null, 3_000));
+                assertTrue("the card: " + keys(scenario, "globeName"), keys(scenario, "globeName").contains("All countries"));
+                assertTrue("the country chip: " + Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "globeFilterRow"))),
+                        Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "globeFilterRow"))).contains("All countries"));
+                assertNull("Search & browse's country", Reach.read(scenario, a -> Reach.field(a, "browseCountry")));
+                assertTrue("the globe should zoom out to the whole earth", Reach.waitFor(scenario, a -> {
+                    GlobeView g = (GlobeView) Reach.field(a, "globe");
+                    return !(boolean) Reach.call(g, "turning") && (double) Reach.field(g, "zoom") <= 1.0;
+                }, 3_000));
+                if (round == 1) break;
+                press(KeyEvent.KEYCODE_DPAD_DOWN); // back to the globe
+                press(KeyEvent.KEYCODE_DPAD_RIGHT);
+                assertNotNull("an arrow should pick a country again", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected()));
+            }
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("back on the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
+            String total = keys(scenario, "globeMeta").replaceAll("[^0-9]", "");
+            assertFalse("the card's count: " + keys(scenario, "globeMeta"), total.isEmpty());
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("OK should open Search & browse with every country", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "globeShowing")
+                    && ((View) Reach.field(a, "browse")).isShown() && Reach.field(a, "browseCountry") == null, 5_000));
+            assertTrue("All countries' count should be Search & browse's: " + total + " vs " + keys(scenario, "middleCount"),
+                    Reach.waitFor(scenario, a -> total.equals(((TextView) Reach.field(a, "middleCount")).getText().toString().replaceAll("[^0-9]", "")), 5_000));
+            // Search & browse shows every country: the globe opens again on All countries, not on a country.
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened again", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            assertNull("the globe should open on All countries", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected()));
+            assertTrue("the card: " + keys(scenario, "globeName"), keys(scenario, "globeName").contains("All countries"));
+        } finally {
+            putBack.run();
+        }
+    }
+
+    /**
+     * Owner (2026-12-18): Refresh channel list chosen in the menu over the Guide, the globe or Stats updates the list
+     * where it is: the page stays showing (not Search & browse in its place) with its own icon lit, before and after
+     * the new list has come.
+     */
+    @Test
+    public void refreshFromTheMenuLeavesThePageShowing() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            for (int page : new int[]{Group.GUIDE, Group.GLOBE, Group.STATS}) {
+                choose(scenario, page);
+                assertTrue("never opened: " + page, Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "pageShowing")
+                        && !(boolean) Reach.call(a, "menuHasFocus"), 30_000));
+                scenario.onActivity(a -> Reach.call(a, "backToMenu"));
+                choose(scenario, Group.REFRESH);
+                assertEquals("the page's icon stays lit: " + page, page, lit(scenario));
+                assertTrue("the page should stay showing while the list updates: " + page,
+                        Reach.read(scenario, a -> (boolean) Reach.call(a, "pageShowing")));
+                assertTrue("the list never finished updating", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "tvLoading"), 60_000));
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertTrue("the page should stay showing once the list has come: " + page, Reach.read(scenario, a -> (boolean) Reach.call(a,
+                        page == Group.GUIDE ? "guideShowing" : page == Group.GLOBE ? "globeShowing" : "statsShowing")));
+                assertFalse("Search & browse shouldn't be shown in its place", showing(scenario, "browse"));
+                assertEquals("its icon still lit: " + page, page, lit(scenario));
+            }
+        }
+    }
+
+    /**
+     * Owner (2026-12-18): the globe turns from one country to the next even on a TV whose animations are off in the
+     * system settings (the TiVo's are), instead of jumping there: the turn is drawn over several frames.
+     */
+    @Test
+    public void theGlobeTurnsWithTheTvsAnimationsOff() {
+        android.app.UiAutomation ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        String was = shell(ui, "settings get global animator_duration_scale").trim();
+        shell(ui, "settings put global animator_duration_scale 0");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 3_000);
+            // Where the globe is turned each time a frame is drawn.
+            java.util.Set<Double> seen = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
+            scenario.onActivity(a -> {
+                View globe = (View) Reach.field(a, "globe");
+                globe.getViewTreeObserver().addOnDrawListener(() -> seen.add((double) Reach.field(globe, "viewLon")));
+            });
+            seen.clear();
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("the globe should get there", Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 3_000));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertTrue("the globe should pass through several places on its way, not jump: " + seen, seen.size() >= 4);
+        } finally {
+            shell(ui, "settings put global animator_duration_scale " + (was.isEmpty() || was.equals("null") ? "1" : was));
+        }
+    }
+
+    private static String shell(android.app.UiAutomation ui, String command) {
+        try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command))) {
+            return new String(Util.readAll(in, 64 * 1024), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /**
+     * The map loads (a moment on a slow TV) once the Globe is highlighted in the menu, before OK is pressed on it,
+     * so the globe opens straight away then. Loaded ahead like this it says nothing, and nothing else opens.
+     */
+    @Test
+    public void theMapLoadsWhileTheGlobeIsHighlighted() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            assertFalse("the map is loaded only when asked for", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded()));
+            scenario.onActivity(a -> Reach.leftMenu(a).setSelection(entry(a, Group.GLOBE) - 1));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertFalse("not for the entry above it", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded()));
+            // Passing over it on the way down: nothing.
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            SystemClock.sleep(MainActivity.GLOBE_PRELOAD_REST_MS + 1_500);
+            assertFalse("not while passing over the Globe", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded()
+                    || (boolean) Reach.field(a, "globeLoading")));
+            press(KeyEvent.KEYCODE_DPAD_UP); // back to the Globe, where it rests
+            assertTrue("the map should load while the Globe is highlighted", Reach.waitFor(scenario,
+                    a -> ((GlobeView) Reach.field(a, "globe")).isLoaded() && !(boolean) Reach.field(a, "globeLoading"), 15_000));
+            assertTrue("the highlight stays in the menu", Reach.read(scenario, a -> (boolean) Reach.call(a, "menuHasFocus")));
+            assertFalse("the globe opens only on OK", Reach.read(scenario, a -> (boolean) Reach.call(a, "globeShowing")));
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("OK opens it at once", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 1_000));
+        }
+    }
+
+    /**
+     * On the globe's filters the keys are the filters' however a chip got the highlight: Hold ▲, ◀ ▶ along them, and back
+     * from a drop-down after choosing (the chips are drawn again then). ▼ goes back to the globe and its keys.
+     */
+    @Test
+    public void theGlobesFiltersShowTheirKeysAfterAChoice() {
+        android.content.SharedPreferences state = Reach.prefs("worldtv_state");
+        Runnable putBack = Reach.keep(state, "browseCountry", "browseCategory");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 3_000);
+            android.graphics.Rect aimed = aim(scenario);
+            scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters")); // Hold ▲
+            String filters = "OK choose ◀ ▶ other filters ▲ ▼ back to the globe";
+            // On the country, the first, ◀ opens the menu (owner, 2026-12-18).
+            assertEquals("OK choose ▶ filters ◀ show the menu ▲ ▼ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT); // the category
+            assertEquals("after ▶", filters, keys(scenario, "globeKeys").replace('\n', ' '));
+            // The card grew with the filter's name and other keys: the globe stays where it was, not turned again for it.
+            assertEquals("the globe should stay where it was aimed", aimed, aim(scenario));
+            // Nor for keys longer than any language's (Greek's are a fifth longer than English): the card wraps them.
+            scenario.onActivity(a -> ((android.widget.TextView) Reach.field(a, "globeKeys")).setText(
+                    "Κράτα ▲ · μετάβαση στον διακόπτη TV / Ραδιόφωνο, πολύ πολύ μεγαλύτερο κείμενο από κάθε γλώσσα"));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals("long keys shouldn't move the globe", aimed, aim(scenario));
+            assertTrue("the card stays within its room", Reach.read(scenario, a -> ((View) Reach.field(a, "globeCard")).getWidth()
+                    <= Math.round(MainActivity.GLOBE_CARD_RESERVE_DP * a.getResources().getDisplayMetrics().density)));
+            scenario.onActivity(a -> Reach.call(a, "showGlobeKeys", true));
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("the categories never opened", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "listPickerShowing")));
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("a chip should have the highlight after the choice", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "listPickerShowing")
+                    && (boolean) Reach.call(a, "isInside", a.getCurrentFocus(), Reach.field(a, "globeFilterRow")), 5_000));
+            assertEquals("after a choice", filters, keys(scenario, "globeKeys").replace('\n', ' '));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertEquals("after ◀, on the country", "OK choose ▶ filters ◀ show the menu ▲ ▼ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("▼ should go back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
+            assertTrue("the globe's keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").startsWith("◀ ▲ ▼ ▶ next country"));
+        } finally {
+            putBack.run();
+        }
+    }
+
+    /**
+     * The Guide opened from the menu before there is anything to list (the channel list still loading): the menu folds
+     * and the filters have the highlight meanwhile, not the menu left open over "Loading the guide…"; when the rows come,
+     * the highlight goes to them.
+     */
+    @Test
+    public void theGuideOpenedWhileItLoadsFoldsTheMenu() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            Object[] data = new Object[1];
+            scenario.onActivity(a -> {
+                Object tv = Reach.field(a, "tv");
+                data[0] = Reach.field(tv, "data");
+                Reach.set(tv, "data", null); // as before the channel list has arrived
+            });
+            try {
+                choose(scenario, Group.GUIDE);
+                assertTrue("the Guide never opened", showing(scenario, "guidePage"));
+                assertTrue("the filters should have the highlight while it loads, not the menu", Reach.waitFor(scenario,
+                        a -> (boolean) Reach.call(a, "isInside", a.getCurrentFocus(), Reach.field(a, "guideFilters")), 3_000));
+                assertTrue("the menu should fold", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "leftPane")).getWidth()
+                        < 120 * a.getResources().getDisplayMetrics().density, 3_000));
+            } finally {
+                scenario.onActivity(a -> Reach.set(Reach.field(a, "tv"), "data", data[0]));
+            }
+            scenario.onActivity(a -> Reach.call(a, "fillGuide")); // the list has come
+            assertTrue("the rows should have the highlight once they're there", Reach.waitFor(scenario,
+                    a -> ((View) Reach.field(a, "guideList")).hasFocus(), 30_000));
+            // Back from full screen (OK again on a row) after the menu was closed with BACK: BACK still leaves, as it did.
+            scenario.onActivity(a -> {
+                Reach.set(a, "listFromMenu", false);
+                Reach.set(a, "guideReturn", true);
+                Reach.call(a, "showGuide");
+            });
+            assertFalse("back from full screen, BACK should still leave WorldTV",
+                    Reach.read(scenario, a -> (boolean) Reach.field(a, "listFromMenu")));
+        }
+    }
+
+    /** A Guide with no rows (filters that match nothing): BACK opens the menu, closes it, then leaves WorldTV, as from a list. */
+    @Test
+    public void backInAGuideWithNoRowsLeadsToTheMenuThenOut() {
+        android.content.SharedPreferences state = Reach.prefs("worldtv_state");
+        Runnable putBack = Reach.keep(state, "guideCountry", "guideCategory");
+        state.edit().putString("guideCountry", "AQ").commit(); // Antarctica: no channel has a guide there
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GUIDE);
+            assertTrue("the filters should have the highlight in an empty Guide", Reach.waitFor(scenario,
+                    a -> Reach.guideChannels(a).isEmpty() && (boolean) Reach.call(a, "isInside", a.getCurrentFocus(), Reach.field(a, "guideFilters")), 30_000));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should close the menu", Reach.waitFor(scenario,
+                    a -> (boolean) Reach.call(a, "isInside", a.getCurrentFocus(), Reach.field(a, "guideFilters")), 3_000));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should leave WorldTV now", Reach.waitUntil(() -> scenario.getState() != Lifecycle.State.RESUMED, 5000));
+        } finally {
+            putBack.run();
+        }
+    }
+
+    /** From the menu open over one page, another takes its place; its own entry goes back into it; Stats' globe lights Stats. */
+    @Test
+    public void thePagesBesideTheMenuTakeEachOthersPlace() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            choose(scenario, Group.GUIDE);
+            assertTrue("the Guide never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "guidePage")).hasFocus(), 30_000));
+            assertTrue("the Guide never had its rows", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() > 2, 30_000));
+            press(KeyEvent.KEYCODE_DPAD_RIGHT); // a later program: opened anew, the Guide would start from now
+            assertTrue("▶ never moved to a later program", Reach.read(scenario, a -> (long) Reach.field(a, "guideCursor") > System.currentTimeMillis()));
+            press(KeyEvent.KEYCODE_BACK);
+            choose(scenario, Group.GUIDE);
+            assertTrue("OK on the Guide should go back into it", on(scenario, "guideList"));
+            assertTrue("the Guide was made again", Reach.read(scenario, a -> (long) Reach.field(a, "guideCursor") > System.currentTimeMillis()));
+
+            press(KeyEvent.KEYCODE_BACK);
+            choose(scenario, Group.GLOBE);
+            assertTrue("the globe should take the Guide's place", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            assertFalse("the Guide under it", Reach.read(scenario, a -> (boolean) Reach.call(a, "guideShowing")));
+            assertEquals("the icon lit", Group.GLOBE, lit(scenario));
+            press(KeyEvent.KEYCODE_BACK);
+            choose(scenario, Group.STATS);
+            assertTrue("Stats should take the globe's place", inStats(scenario));
+            assertFalse("the globe under it", Reach.read(scenario, a -> (boolean) Reach.call(a, "globeShowing")));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            choose(scenario, Group.GUIDE);
+            assertTrue("the Guide should take Stats' place", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "guidePage")).hasFocus(), 30_000));
+            assertFalse("Stats under it", showing(scenario, "statsOverlay"));
+            press(KeyEvent.KEYCODE_BACK);
+            choose(scenario, Group.SETTINGS);
+            assertTrue("Settings should take the Guide's place", in(scenario, "settingsOverlay"));
+            assertFalse("the Guide under it", Reach.read(scenario, a -> (boolean) Reach.call(a, "guideShowing")));
+            press(KeyEvent.KEYCODE_BACK);
+            choose(scenario, Group.SEARCH);
+            assertTrue("the list should take its place", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "midPane")).hasFocus()
+                    && ((View) Reach.field(a, "browse")).isShown()));
+
+            // The remote's Search key leads to the search box from the Guide and the globe, as from Stats and Settings.
+            for (int page : new int[]{Group.GUIDE, Group.GLOBE}) {
+                scenario.onActivity(a -> Reach.call(a, "backToMenu"));
+                choose(scenario, page);
+                assertTrue("never opened: " + page, Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "pageShowing")
+                        && !(boolean) Reach.call(a, "menuHasFocus"), 30_000));
+                press(KeyEvent.KEYCODE_SEARCH);
+                assertTrue("the Search key should lead to the search box from " + page, Reach.waitFor(scenario,
+                        a -> !(boolean) Reach.call(a, "pageShowing") && ((View) Reach.field(a, "midPane")).hasFocus(), 3_000));
+            }
+
+            // Stats' own globe, of the countries explored, is Stats': its icon stays lit, and BACK goes back to Stats.
+            scenario.onActivity(a -> {
+                Stats stats = new Stats(ownStats());
+                for (Channel c : Reach.channels(a, c -> "JP".equals(c.country), 2)) stats.add(c, null, null, 3_600_000L);
+                Reach.set(a, "stats", stats);
+            });
+            scenario.onActivity(a -> Reach.call(a, "backToMenu"));
+            choose(scenario, Group.STATS);
+            assertTrue("Stats never opened", inStats(scenario));
+            scenario.onActivity(a -> Reach.call(a, "showExploredGlobe"));
+            assertTrue("Stats' globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus()
+                    && (boolean) Reach.field(a, "globeFromStats"), 30_000));
+            assertEquals("Stats' icon lit", Group.STATS, lit(scenario));
+            assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "globeOverlay")));
+            press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should go back to Stats", inStats(scenario));
+        } finally {
+            dropOwnStats(ownStats());
+        }
+    }
+
     /** From the menu open over Settings: Stats, Settings itself again, a list, the Search key and the other mode. */
     @Test
     public void theMenuOverSettingsLeadsElsewhere() {
@@ -859,6 +1605,58 @@ public class OnScreenKeysTest {
         }
     }
 
+    /**
+     * Coming back to a list leaves its rows where they were, from full screen and from the menu (found in a run
+     * through the remote's keys, 2026-12-18: the highlighted row went to the top and the rows above it out of sight).
+     */
+    @Test
+    public void aListComingBackKeepsItsRowsWhereTheyWere() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ never went into the list", on(scenario, "channelList"));
+            // A channel with one stream a few rows down, so OK plays it without asking which stream.
+            int row = Reach.read(scenario, a -> {
+                List<Channel> shown = Reach.shown(a);
+                int countries = ((List<?>) Reach.field(a, "shownCountries")).size();
+                for (int i = 3; i < 6 && i < shown.size(); i++) if (shown.get(i).sources.size() == 1) return i + countries;
+                return -1;
+            });
+            assertTrue("no channel with one stream in rows 4 to 6", row >= 3);
+            for (int i = 0; i < row; i++) press(KeyEvent.KEYCODE_DPAD_DOWN);
+            int[] was = rows(scenario);
+            assertEquals("on the row pressed to", row, was[0]);
+            assertEquals("the list hasn't moved yet", 0, was[1]);
+            Channel ch = Reach.read(scenario, a -> (Channel) Reach.channelList(a).getSelectedItem());
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("OK never played it in the preview", Reach.waitFor(scenario, a -> ch.equals(Reach.call(a, "current"))));
+            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("OK again never opened full screen", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
+            press(KeyEvent.KEYCODE_BACK); // the first hides the channel's info when it is up
+            if (Reach.read(scenario, a -> (boolean) Reach.field(a, "fullscreen"))) press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK never came back to the list", on(scenario, "channelList"));
+            assertArrayEquals("back from full screen, the rows are where they were", was, rows(scenario));
+
+            Object page = Reach.read(scenario, a -> Reach.field(a, "currentGroup"));
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ never opened the menu", on(scenario, "leftList"));
+            press(KeyEvent.KEYCODE_DPAD_CENTER); // on the list's own entry, lit
+            assertTrue("OK never went back into the list", on(scenario, "channelList"));
+            assertEquals("the same list", page, Reach.read(scenario, a -> Reach.field(a, "currentGroup")));
+            assertArrayEquals("back from the menu, the rows are where they were", was, rows(scenario));
+        }
+    }
+
+    /** The highlighted row, the first row on screen and the highlighted row's place. */
+    private static int[] rows(ActivityScenario<MainActivity> scenario) {
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        return Reach.read(scenario, a -> {
+            ListView list = Reach.channelList(a);
+            View sel = list.getSelectedView();
+            return new int[] {list.getSelectedItemPosition(), list.getFirstVisiblePosition(), sel == null ? -1 : sel.getTop()};
+        });
+    }
+
     /** The menu open over the search page's list of TV channels. */
     private static void openMenu(ActivityScenario<MainActivity> scenario) {
         Reach.tv(scenario);
@@ -871,6 +1669,11 @@ public class OnScreenKeysTest {
         });
         assertTrue("the menu never opened", on(scenario, "leftList"));
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    /** The part of the screen the globe last turned the chosen country into. */
+    private static android.graphics.Rect aim(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> new android.graphics.Rect((android.graphics.Rect) Reach.field(Reach.field(a, "globe"), "aimedAt")));
     }
 
     private static boolean on(ActivityScenario<MainActivity> scenario, String view) {

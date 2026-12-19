@@ -736,14 +736,22 @@ public class MainActivity extends Activity {
                 setLeftCollapsed(true);
                 if (!isInside(was, statsOverlay)) showStatsKeys(now);
                 return;
-            } else if (isInside(now, settingsOverlay)) {
+            } else if (isInside(now, settingsOverlay) || isInside(now, guidePage)) {
                 setLeftCollapsed(true); // its keys are shown above
+                return;
+            } else if (isInside(now, globeOverlay)) {
+                setLeftCollapsed(true);
+                // The filters' keys whichever way a chip gets the highlight (Hold ▲, back from a drop-down, ◀ ▶).
+                if (isInside(now, globeFilterRow)) showGlobeKeys(true);
+                else if (now == globe && !globeFromStats) showGlobeKeys(false); // BACK goes to the menu, or leaves
                 return;
             } else {
                 return;
             }
             if (statsShowing()) showStatsKeys(now);
             else if (settingsShowing()) showSettingsKeys(now); // the menu's, open over Settings
+            else if (guideShowing()) showGuideKeys(now);
+            else if (globeShowing()) showGlobeMenuKeys(now);
             else updateHints(now);
         });
 
@@ -811,6 +819,15 @@ public class MainActivity extends Activity {
                 onChannelClicked(position - nc);
             }
         });
+        leftList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                leftList.removeCallbacks(preloadGlobeSoon);
+                if (!globe.isLoaded() && position < groups.size() && groups.get(position).type == Group.GLOBE) {
+                    leftList.postDelayed(preloadGlobeSoon, GLOBE_PRELOAD_REST_MS);
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
         channelList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (channelList.hasFocus() && onFolder() != hintsForFolder) updateHints(channelList);
@@ -862,8 +879,7 @@ public class MainActivity extends Activity {
     private void longPressRow(int position) {
         int i = position - shownCountries.size();
         if (i < 0 || i >= shown.size()) return;
-        if (currentGroup != null && currentGroup.type == Group.CUSTOM) removeCustom(shown.get(i));
-        else showGroupsOf(shown.get(i), shown.get(i).groupStream(), channelList, null);
+        showGroupsOf(shown.get(i), shown.get(i).groupStream(), channelList, null); // in My channels too, with its removal
     }
 
     private static boolean isArrow(int k) {
@@ -903,12 +919,12 @@ public class MainActivity extends Activity {
             listHints(h);
         } else {
             // The channel / station list (also the default before anything has focus).
-            boolean custom = currentGroup != null && currentGroup.type == Group.CUSTOM;
             h.add(I18n.t("OK  ·  play in the preview"));
             if (current() != null) h.add(I18n.t("▶ / OK again  ·  watch full screen"));
             int at = channelList.getSelectedItemPosition() - shownCountries.size();
             boolean movable = at >= 0 && at < shown.size() && canMove(shown.get(at), channelList);
-            h.add(I18n.t(custom ? "Hold OK  ·  remove from this list" : movable ? "Hold OK  ·  move it, or change its groups"
+            boolean own = at >= 0 && at < shown.size() && currentGroup != null && currentGroup.type == Group.CUSTOM && customs.contains(shown.get(at));
+            h.add(I18n.t(own ? "Hold OK  ·  change its groups, or remove it" : movable ? "Hold OK  ·  move it, or change its groups"
                     : "Hold OK  ·  add to or remove from a group"));
             listHints(h);
             // ↑ ↓ to change channel is shown on the full-screen info bar itself.
@@ -1012,6 +1028,9 @@ public class MainActivity extends Activity {
         leftPane.setLayoutParams(leftPane.getLayoutParams());
         leftPane.setElevation(collapsed ? 0 : dp(12)); // open, it casts a shadow on the list it covers
         if (settingsShowing()) showSettingsSide(collapsed);
+        // The globe's card, with the keys, would be under the open menu: it goes beside it meanwhile.
+        float aside = collapsed ? 0 : dp(LEFT_OPEN_DP - RAIL_DP);
+        if (globeShowing() && globeCard.getTranslationX() != aside) globeCard.setTranslationX(aside); // the globe stays still
         menuTitle.setVisibility(collapsed ? View.GONE : View.VISIBLE);
         menuHeader.setGravity(collapsed ? Gravity.CENTER : Gravity.CENTER_VERTICAL); // the logo over the icons
         menuHeader.setPadding(collapsed ? 0 : dp(MENU_LOGO_IN), 0, 0, 0);
@@ -1051,7 +1070,7 @@ public class MainActivity extends Activity {
         if (channelAdapter.getCount() == 0) return false;
         int row = returnCursor.resolve(shownCountries, shown);
         channelList.requestFocus();
-        channelList.setSelection(row);
+        selectInPlace(channelList, row);
         return true;
     }
 
@@ -1068,6 +1087,20 @@ public class MainActivity extends Activity {
         }
         if (settingsShowing()) {
             focusSettingsNav(); // the menu opens from the sections, and goes back to them
+            return;
+        }
+        if (guideShowing()) {
+            if (guideChannels.isEmpty()) focusGuideFilters(); // an empty list can't have the highlight
+            else guideList.requestFocus(); // on the row it was on
+            return;
+        }
+        if (globeShowing()) {
+            int at = globeFilterAt;
+            globeFilterAt = -1;
+            // Back where the menu was opened from: the filter (owner, 2026-12-18), else the globe.
+            if (globeFromStats) globe.requestFocus();
+            else if (at >= 0 && at < globeFilterRow.getChildCount()) globeFilterRow.getChildAt(at).requestFocus();
+            else focusGlobe();
             return;
         }
         int pos = leftList.getSelectedItemPosition();
@@ -1091,6 +1124,8 @@ public class MainActivity extends Activity {
     private void backToMenu() {
         if (pageShowing()) {
             if (statsShowing()) statsFocus = getCurrentFocus();
+            globeFilterAt = globeShowing() ? indexInside(globeFilterRow, getCurrentFocus()) : -1; // ◀ from a filter
+            guideToList = false; // the Guide's rows, filled again meanwhile, leave the highlight in the menu
             openMenu();
             leftList.setSelection(menuRowShown());
             return;
@@ -1102,24 +1137,34 @@ public class MainActivity extends Activity {
         if (pos >= 0) leftList.setSelection(pos);
     }
 
+    /** Which child of row holds v, or -1. */
+    private static int indexInside(ViewGroup row, View v) {
+        for (View c = v; c != null && c.getParent() instanceof View; c = (View) c.getParent()) {
+            if (c.getParent() == row) return row.indexOfChild(c);
+        }
+        return -1;
+    }
+
     private boolean anyOverlayShowing() {
         return pageShowing() || overlayOverPage();
     }
 
-    /** Stats or Settings: a page beside the menu, like a list. One at a time. */
+    /** Stats, Settings, the Guide or the globe: a page beside the menu, like a list. One at a time. */
     private boolean pageShowing() {
-        return statsShowing() || settingsShowing();
+        return statsShowing() || settingsShowing() || guideShowing() || globeShowing();
     }
 
     /** Closes the page beside the menu, if one is open, for another place. */
     private void closePage() {
         if (statsShowing()) closeStats();
         else if (settingsShowing()) closeSettings();
+        else if (guideShowing()) closeGuide();
+        else if (globeShowing()) closeGlobe();
     }
 
     /** Any overlay but the pages beside the menu. */
     private boolean overlayOverPage() {
-        return globeShowing() || guideShowing() || updatePopupShowing()
+        return updatePopupShowing()
                 || addCustomShowing() || backupShowing() || listPickerShowing()
                 || quickMenuShowing() || splitPickerShowing() || syncQuestionShowing();
     }
@@ -1143,10 +1188,11 @@ public class MainActivity extends Activity {
         (radioMode ? modeRadio : modeTv).requestFocus();
     }
 
-    /** The menu's entry for what is on screen: Stats, Settings, or the list. */
+    /** The menu's entry for what is on screen: a page (Stats' own globe is Stats'), or the list. */
     private int menuRowShown() {
         if (!pageShowing()) return groups.indexOf(currentGroup);
-        int page = statsShowing() ? Group.STATS : Group.SETTINGS;
+        int page = statsShowing() || globeShowing() && globeFromStats ? Group.STATS : settingsShowing() ? Group.SETTINGS
+                : guideShowing() ? Group.GUIDE : Group.GLOBE;
         for (int i = 0; i < groups.size(); i++) if (groups.get(i).type == page) return i;
         return -1;
     }
@@ -1510,10 +1556,17 @@ public class MainActivity extends Activity {
                         + (updateState == UPDATE_AVAILABLE ? Channel.KINDS + I18n.f("Version %s is available", updateRelease.version) : ""),
                 this::updateLabel, this::checkOrInstallUpdate, () -> { })
                 .onTv(() -> updateState == UPDATE_AVAILABLE || updateState == UPDATE_INSTALL_FAILED);
+        // Off, WorldTV asks GitHub only when Check for updates is chosen (owner, 2026-12-18).
+        choice("autoUpdates", "Check for updates automatically", "Looks for a new version when WorldTV starts",
+                ON_OFF, new String[]{"On", "Off"}, "on", null);
         action("Companion website", () -> I18n.t("Change settings, add channels, back up and more with a phone or computer"),
                 () -> "›", this::showBackup, () -> { }).appOnly();
 
-        notes("TV channels: iptv-org, Free-TV and Famelack  ·  Radio: radio-browser.info", "WorldTV hosts no video or audio; it only plays publicly listed streams.");
+        // Where the lists come from, a name to each line, then what WorldTV doesn't do (owner, 2026-12-18: one long
+        // title that wrapped). Here and on the website alike.
+        subheader("Sources");
+        notes("TV channels", "iptv-org, Free-TV and Famelack", "Radio", "radio-browser.info");
+        notes("WorldTV hosts no video or audio", "It only plays publicly listed streams.");
         subheader("Privacy");
         notes("No accounts, ads or tracking", "WorldTV collects no data about you.",
                 "Kept on this TV", "Your settings, groups, own channels, Recent, stats and diagnostics stay here unless you back up, sync or download them.",
@@ -1528,8 +1581,9 @@ public class MainActivity extends Activity {
         settingsScroll.addView(col);
         LinearLayout split = new LinearLayout(this);
         split.setPadding(0, 0, dp(40), 0);
-        // The same blue column as the browse screen's open menu, as wide, with its entries in the same place.
-        nav.setBackgroundColor(MENU);
+        // As wide as the browse screen's open menu, with its entries in the same place, but a dark panel: the menu
+        // is beside it now, and only the menu is blue, so the two are told apart at a glance (owner, 2026-12-18).
+        nav.setBackgroundColor(POPUP);
         nav.setPadding(dp(MENU_SIDE), dp(MENU_TOP), dp(MENU_SIDE), 0);
         split.addView(nav, new LinearLayout.LayoutParams(dp(LEFT_OPEN_DP), MATCH));
         LinearLayout side = vbox();
@@ -1607,7 +1661,7 @@ public class MainActivity extends Activity {
     }
 
     private void checkForUpdateAtStart() {
-        if (updateState == UPDATE_IDLE) checkUpdate(false);
+        if (updateState == UPDATE_IDLE && on("autoUpdates", true)) checkUpdate(false);
     }
 
     private void checkOrInstallUpdate() {
@@ -1904,11 +1958,12 @@ public class MainActivity extends Activity {
     }
 
     private void removeCustom(Channel c) {
+        if (!customs.contains(c)) return; // only your own: what the catalogs have can't be deleted
         customs.remove(c);
         toast(I18n.f("Removed %s", c.name));
         int sel = channelList.getSelectedItemPosition();
         reopenCurrentGroup();
-        if (sel >= 0) channelList.setSelection(Math.min(sel, channelAdapter.getCount() - 1));
+        if (sel >= 0) selectInPlace(channelList, Math.min(sel, channelAdapter.getCount() - 1));
         channelList.requestFocus();
     }
 
@@ -2539,6 +2594,8 @@ public class MainActivity extends Activity {
     private java.util.function.Consumer<String> listPickerPick;
     /** Hold OK on a row, when the list offers it (set just before showing the list). */
     private java.util.function.Consumer<String> listPickerLongPick;
+    /** What Hold OK does in the list of choices, as its keys say it (null: remove). */
+    private String listPickerHoldKey;
     /** A line above the rows, instead of the key hints (set just before showing the list). */
     private String listPickerNote;
     /** Start on the current row without marking it ✓ (set just before showing the list): the stream question. */
@@ -2627,9 +2684,10 @@ public class MainActivity extends Activity {
 
     /** The list's keys under its title, or the note in their place; written only when they change. */
     private void showListPickerKeys(boolean letters, String note) {
-        UiWrites.setIfChanged(listPickerHint, note != null ? note : KeyHints.row(
-                letters ? I18n.t("◀ ▶ / hold ▲ ▼  jump by letter") : null, I18n.t("OK  select  ·  BACK  cancel"),
-                listPickerLongPick != null ? I18n.t("Hold OK  ·  remove") : null));
+        String hold = listPickerLongPick == null ? null : listPickerHoldKey != null ? listPickerHoldKey : I18n.t("Hold OK  ·  remove");
+        UiWrites.setIfChanged(listPickerHint, note == null ? KeyHints.row(letters ? I18n.t("◀ ▶ / hold ▲ ▼  jump by letter") : null,
+                I18n.t("OK  select  ·  BACK  cancel"), hold)
+                : hold == null ? note : android.text.TextUtils.concat(note, "\n", KeyHints.row(hold))); // the note, then what Hold OK does
     }
 
     /** Focus the active filter without adding a check mark beside it. */
@@ -2708,6 +2766,7 @@ public class MainActivity extends Activity {
         guidePicker = null;
         listPickerPick = null;
         listPickerLongPick = null;
+        listPickerHoldKey = null;
         listPickerReturn = null;
         Runnable onHide = listPickerOnHide;
         listPickerOnHide = null;
@@ -2790,6 +2849,24 @@ public class MainActivity extends Activity {
             jumpToLetter(list, l, l.step(at, dir));
         }
         return true;
+    }
+
+    /**
+     * Moves a list's highlight to a row without the rows jumping (found in a run through the remote's keys,
+     * 2026-12-18: ListView.setSelection puts the row at the top, so coming back from full screen or from the menu
+     * scrolled the rows above the highlight out of sight). A row on screen stays where it is; one that isn't comes
+     * where the highlight was, or to the top; always whole.
+     */
+    static void selectInPlace(ListView list, int row) {
+        if (row < 0) return;
+        int first = list.getFirstVisiblePosition();
+        View at = row >= first && row - first < list.getChildCount() ? list.getChildAt(row - first) : list.getSelectedView();
+        if (at == null) {
+            list.setSelection(row);
+            return;
+        }
+        int room = list.getHeight() - list.getPaddingTop() - list.getPaddingBottom() - at.getHeight();
+        list.setSelectionFromTop(row, Math.max(0, Math.min(at.getTop() - list.getPaddingTop(), room)));
     }
 
     /** Moves a list's highlight to a row a letter jump reached and shows its letter big over the list for a moment. */
@@ -3252,7 +3329,7 @@ public class MainActivity extends Activity {
         boolean inList = channelList.hasFocus();
         ListCursor at = new ListCursor(shownCountries, shown, channelList.getSelectedItemPosition());
         reopenCurrentGroup();
-        if (inList) channelList.setSelection(at.resolve(shownCountries, shown)); // the same channel, also when one came before it
+        if (inList) selectInPlace(channelList, at.resolve(shownCountries, shown)); // the same channel, also when one came before it
     }
 
     /** Closes what is in front and shows a Settings row, for something the website starts on the TV. */
@@ -3370,9 +3447,11 @@ public class MainActivity extends Activity {
     private int exploredIndex, exploredYear;
     private LinearLayout exploredFilterRow; // TV and radio / TV / Radio, at the top of the list
     private TextView globeKeys;
-    /** When a held arrow last hopped to another country on the globe, and how far apart its hops are. */
+    /** When a held arrow last hopped to another country on the globe: hops are GlobeView.HOP_MS apart. */
     private long globeHoppedAt;
-    private static final int GLOBE_HOP_MS = 250;
+    /** The globe's card is never wider (its text wraps): the globe keeps clear of that much, whatever the card says. */
+    static final int GLOBE_CARD_RESERVE_DP = 340;
+
     /**
      * A held ▲, ▼ or CH± in full screen goes on to the next channel this often, not with every repeat of the key
      * (some twenty a second): each channel passed starts a stream, a connection and a line in Stats.
@@ -3380,21 +3459,37 @@ public class MainActivity extends Activity {
     static final int ZAP_HOLD_MS = 300;
     private long zappedAt;
 
-    /** A key that is held acts when it is pressed, then once every paceMs however fast it repeats. */
-    static boolean heldKeyActs(int repeat, long eventTime, long actedAt, long paceMs) {
-        return repeat == 0 || eventTime - actedAt >= paceMs;
+    /** Repeats of a held key that waited longer than this for a busy TV are dropped: they'd go on after it was let go. */
+    static final int STALE_REPEAT_MS = 150;
+
+    /**
+     * A key that is held acts when it is pressed, then once every paceMs however fast it repeats. A repeat that has
+     * waited in the queue (now is when it is handled) is left out, so a slow TV doesn't go on once the key is up.
+     */
+    static boolean heldKeyActs(int repeat, long eventTime, long actedAt, long paceMs, long now) {
+        if (repeat == 0) return true;
+        return now - eventTime <= STALE_REPEAT_MS && eventTime - actedAt >= paceMs;
     }
 
     private boolean zapKeyActs(KeyEvent e) {
-        if (!heldKeyActs(e.getRepeatCount(), e.getEventTime(), zappedAt, ZAP_HOLD_MS)) return false;
+        if (!heldKeyActsAt(e, zappedAt, ZAP_HOLD_MS)) return false;
         zappedAt = e.getEventTime();
         return true;
     }
+
+    /** heldKeyActs for this key, now. */
+    private static boolean heldKeyActsAt(KeyEvent e, long actedAt, long paceMs) {
+        return heldKeyActs(e.getRepeatCount(), e.getEventTime(), actedAt, paceMs, SystemClock.uptimeMillis());
+    }
     private final PressOrHold globeUp = new PressOrHold(); // holding ▲ on the globe goes up to the filters
+    /** The globe filter the menu was opened from, by its place in the row, or -1: the globe. */
+    private int globeFilterAt = -1;
     /** The countries lit on the globe, by ISO code. */
     private Map<String, Group> globeLit = new HashMap<>();
     /** TV: channels per country with the category and language in use. */
     private final Map<String, Integer> globeCounts = new HashMap<>();
+    /** TV: all the channels those filters show, every country together (All countries). */
+    private int globeTvTotal;
     private FrameLayout statsOverlay;
     private ScrollView statsScroll;
     private LinearLayout statsCol;
@@ -3758,15 +3853,20 @@ public class MainActivity extends Activity {
             }
         }
         CharSequence keys = KeyHints.row(h.toArray(new String[0]));
+        showKeysBeside(statsKeys, menu || statsAbout == null ? keys : TextUtils.concat(statsAbout + "\n", keys), menu);
+    }
+
+    /** A page's keys: while the open menu lies over the start of their line, they start beside it. */
+    private void showKeysBeside(TextView view, CharSequence keys, boolean menu) {
         int covered = 0;
-        if (menu) { // the open menu lies over the start of the line: its keys go beside it
+        if (menu) {
             int[] at = new int[2], from = new int[2];
-            statsKeys.getLocationInWindow(at);
+            view.getLocationInWindow(at);
             root.getLocationInWindow(from);
             covered = Math.max(0, dp(LEFT_OPEN_DP + 16) - (at[0] - from[0]));
         }
-        statsKeys.setPadding(covered, statsKeys.getPaddingTop(), 0, statsKeys.getPaddingBottom());
-        showKeys(statsKeys, menu || statsAbout == null ? keys : TextUtils.concat(statsAbout + "\n", keys));
+        if (view.getPaddingLeft() != covered) view.setPadding(covered, view.getPaddingTop(), view.getPaddingRight(), view.getPaddingBottom());
+        showKeys(view, keys);
     }
 
     /** Back into Stats from the menu or the globe, where the highlight was. */
@@ -3783,7 +3883,7 @@ public class MainActivity extends Activity {
 
     private void showStats() {
         if (fullscreen) return;
-        if (settingsShowing()) closeSettings(); // one page beside the menu at a time
+        if (!statsShowing()) closePage(); // one page beside the menu at a time
         recordPlayTime(); // include what's playing right now
         startStats(false, "📊  " + I18n.t("Stats"), I18n.t("Time spent watching and listening on this TV"));
         int y = year();
@@ -3988,6 +4088,7 @@ public class MainActivity extends Activity {
             lastStatsRow = target;
             target.requestFocus(); // the page scrolls to show it
         } else {
+            if (!statsScroll.canScrollVertically(dir)) return; // nothing more to read that way: the row keeps the highlight
             if (onRow) {
                 statsScroll.requestFocus();
                 statsLeaveDir = dir;
@@ -4229,7 +4330,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (fullscreen) return;
-        if (statsShowing()) closeStats(); // one page beside the menu at a time
+        if (!settingsShowing()) closePage(); // one page beside the menu at a time
         for (Runnable r : settingsRefreshers) r.run();
         runBg(this::lookUpThisTvAgain); // its address may have changed since
         listFromMenu = true; // however it was opened: BACK goes to the menu, never straight out of WorldTV
@@ -4257,7 +4358,18 @@ public class MainActivity extends Activity {
         globeOverlay.setVisibility(View.GONE);
         globe = new GlobeView(this);
         globeOverlay.addView(globe, new FrameLayout.LayoutParams(MATCH, MATCH));
-        LinearLayout info = panel(vbox(), PANEL_SEE_THROUGH);
+        // Never wider than the room the globe keeps clear for it, in any language: its text wraps instead of moving the globe.
+        LinearLayout info = panel(new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int most = dp(GLOBE_CARD_RESERVE_DP);
+                if (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED || MeasureSpec.getSize(widthSpec) > most) {
+                    widthSpec = MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        }, PANEL_SEE_THROUGH);
+        info.setOrientation(LinearLayout.VERTICAL);
         TextView heading = overline("Pick a country");
         globeName = marquee(text(19, TEXT, true), true);
         globeName.setPadding(0, dp(3), 0, dp(1));
@@ -4266,7 +4378,33 @@ public class MainActivity extends Activity {
         globeKeys = text(HINT_SP, MUTED, false);
         globeKeys.setPadding(0, dp(9), 0, 0);
         globeKeys.setLineSpacing(dp(2), 1f);
-        globeFilterRow = new LinearLayout(this);
+        globeFilterRow = new LinearLayout(this) {
+            /**
+             * The card is narrow: when the chips don't fit, the one showing its name (a long country's) is cut short,
+             * so the others, ✕ at the end too, are always seen whole (owner, 2026-12-18).
+             */
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                super.onMeasure(widthSpec, heightSpec);
+                if (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) return;
+                int room = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight(), used = 0;
+                int n = getChildCount(), widest = -1;
+                int[] natural = new int[n];
+                for (int i = 0; i < n; i++) {
+                    View c = getChildAt(i);
+                    if (c.getVisibility() == GONE) continue;
+                    c.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+                    natural[i] = c.getMeasuredWidth();
+                    MarginLayoutParams lp = (MarginLayoutParams) c.getLayoutParams();
+                    used += natural[i] + lp.leftMargin + lp.rightMargin;
+                    if (widest < 0 || natural[i] > natural[widest]) widest = i;
+                }
+                if (used <= room || widest < 0) return;
+                int left = Math.max(0, natural[widest] - (used - room));
+                View w = getChildAt(widest); // the widest gets what is left; the others keep their own widths
+                w.measure(MeasureSpec.makeMeasureSpec(left, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(w.getMeasuredHeight(), MeasureSpec.EXACTLY));
+            }
+        };
         globeFilterRow.setPadding(0, 0, 0, dp(12));
         info.addView(globeFilterRow); // at the top, so holding ▲ reaches them
         info.addView(heading);
@@ -4278,8 +4416,17 @@ public class MainActivity extends Activity {
         globeOverlay.addView(info, ilp);
         globeCard = info;
         buildExploredPanel();
-        globe.setCovers(globeCard, exploredPanel); // the chosen country is centred beside whichever shows
+        // The chosen country is centred beside whichever shows, clear of the card at its widest (a filter's name shown).
+        globe.setCovers(dp(GLOBE_CARD_RESERVE_DP), globeCard, exploredPanel);
         globe.setListener(c -> {
+            if (c == null) { // All countries
+                UiWrites.setIfChanged(globeName, allCountries());
+                int total = globeTotal();
+                UiWrites.setIfChanged(globeMeta, total > 0 ? I18n.count(total, radioMode)
+                        : !radioMode && globeFiltered() ? I18n.t("No channels match these filters") : "");
+                fillGlobeFilters();
+                return;
+            }
             Group g = c.group;
             UiWrites.setIfChanged(globeName, g != null ? g.label : c.name);
             int n = g == null ? 0 : globeCount(g);
@@ -4290,12 +4437,26 @@ public class MainActivity extends Activity {
             UiWrites.setIfChanged(globeMeta, time.isEmpty() ? count : count.isEmpty() ? time : time + Channel.KINDS + count);
             fillGlobeFilters(); // the country chip follows the globe
         });
-        root.addView(globeOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+        root.addView(globeOverlay, root.indexOfChild(menuLayer), besideTheRail()); // beside the menu too (owner, 2026-12-18)
     }
 
     private boolean globeShowing() {
         return globeOverlay != null && globeOverlay.getVisibility() == View.VISIBLE;
     }
+
+    /**
+     * The map is loaded ahead once the highlight has rested on the Globe in the menu this long, so OK on it opens the
+     * globe sooner on a slow TV; passing over it on the way elsewhere (or the menu's own highlight) loads nothing.
+     */
+    static final int GLOBE_PRELOAD_REST_MS = 300;
+    private static final Runnable GLOBE_PRELOAD = () -> { };
+    private final Runnable preloadGlobeSoon = () -> {
+        int at = leftList.getSelectedItemPosition();
+        if (leftList.hasFocus() && at >= 0 && at < groups.size() && groups.get(at).type == Group.GLOBE
+                && !globe.isLoaded() && !globeLoading) {
+            whenGlobeLoaded(GLOBE_PRELOAD);
+        }
+    };
 
     /** Opens the globe on the current country (or this TV's country), for whichever mode is active. */
     private void showGlobe() {
@@ -4318,6 +4479,7 @@ public class MainActivity extends Activity {
             return;
         }
         globeNext = open;
+        if (open != GLOBE_PRELOAD) busy.start("globe", I18n.t("Loading…")); // asked for: it says so if it takes a while
         if (globeLoading) return;
         globeLoading = true;
         runBg(() -> {
@@ -4330,10 +4492,11 @@ public class MainActivity extends Activity {
             final boolean loadedOk = ok;
             postUi(() -> {
                 globeLoading = false;
+                busy.done("globe");
                 Runnable next = globeNext;
                 globeNext = null;
                 if (loadedOk) next.run();
-                else toast(I18n.t("Couldn't load the map"));
+                else if (next != GLOBE_PRELOAD) toast(I18n.t("Couldn't load the map")); // ahead of time, it says nothing
             });
         });
     }
@@ -4352,11 +4515,17 @@ public class MainActivity extends Activity {
                 : radioMode && radioBrowse.country() != null ? radioBrowse.country()
                 : !radioMode && browseCountry != null ? browseCountry : deviceCountry();
         globeUp.reset();
+        if (!globeFromStats) listFromMenu = true; // BACK goes to the menu, never straight out of WorldTV
         showGlobeKeys(false);
         globeOverlay.setVisibility(View.VISIBLE);
         globe.requestFocus();
         if (globeFromStats) statsOverlay.setVisibility(View.GONE); // only now, so the list under it never shows
-        globe.selectCode(globeStart(globeCode(start)), false);
+        markMenu();
+        // All countries in Search & browse is All countries here too; Stats' globe and a country asked for turn to it.
+        boolean all = startCode == null && !globeFromStats && (radioMode ? radioBrowse.country() == null : browseCountry == null)
+                && globe.hasAnyCountry();
+        if (all) globe.selectNone(false);
+        else globe.selectCode(globeStart(globeCode(start)), false);
     }
 
     private static String globeCode(String id) {
@@ -4366,6 +4535,7 @@ public class MainActivity extends Activity {
     /** The countries to light up, by ISO code: on TV only those with channels for the category and language in use. */
     private Map<String, Group> globeGroups() {
         globeCounts.clear();
+        globeTvTotal = 0;
         Map<String, Group> byCode = new HashMap<>();
         if (globeFromStats) { // the countries you've tuned in to, TV and radio alike; no filters there
             for (Map.Entry<String, Long> e : explored) {
@@ -4378,6 +4548,7 @@ public class MainActivity extends Activity {
             String cat = browseCategory;
             if (cat != null && !cat.isEmpty() && !d.byCategory.containsKey(cat)) cat = null; // gone since the last download
             forEachTvFiltered(d, null, cat, "", broadcastLang(), null, c -> {
+                globeTvTotal++;
                 if (c.country != null) globeCounts.merge(c.country, 1, Integer::sum);
             });
         }
@@ -4406,6 +4577,11 @@ public class MainActivity extends Activity {
     }
 
     /** A country's number on the globe; for radio none with a genre set, which the directory's number knows nothing of. */
+    /** The All countries row and chip, the same in every country filter. */
+    static String allCountries() {
+        return "🌍  " + I18n.t("All countries");
+    }
+
     private int globeCount(Group g) {
         if (!radioMode) return globeCounts.getOrDefault(g.id, 0);
         return radioCountryCount(g, "");
@@ -4428,11 +4604,16 @@ public class MainActivity extends Activity {
         return c != null ? c.group : null;
     }
 
+    /** The highlighted country's id, or null for All countries. */
+    private String globeCountryId() {
+        Group g = globeCountry();
+        return g != null ? g.id : null;
+    }
+
     /** The category on the globe: TV's from Search & browse; radio keeps one per country, so the highlighted one's. */
     private String globeCategory() {
         if (!radioMode) return browseCategory;
-        Group g = globeCountry();
-        return g != null ? radioBrowse.genreOf(g.id) : null;
+        return radioBrowse.genreOf(globeCountryId()); // All countries: the worldwide one
     }
 
     private boolean globeFiltered() {
@@ -4440,10 +4621,23 @@ public class MainActivity extends Activity {
     }
 
     private void showGlobeKeys(boolean filters) {
-        UiWrites.setIfChanged(globeKeys, filters
-                ? KeyHints.stacked(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"), I18n.t("▼  back to the globe"))
-                : KeyHints.stacked(I18n.t("◀ ▲ ▼ ▶  next country"), globeFromStats ? null : I18n.t("Hold ▲  filters"),
-                        I18n.t("OK  open   ·   BACK  close")));
+        int n = globeFilterRow.getChildCount();
+        boolean first = filters && n > 0 && globeFilterRow.getChildAt(0).hasFocus(); // the country
+        boolean last = filters && n > 1 && globeFilterRow.getChildAt(n - 1).hasFocus(); // ✕, or the language
+        UiWrites.setIfChanged(globeKeys, first
+                ? KeyHints.stacked(I18n.t("OK  ·  choose"), I18n.t("▶  ·  filters"), I18n.t("◀  ·  show the menu"), I18n.t("▲ ▼  back to the globe"))
+                : last ? KeyHints.stacked(I18n.t("OK  ·  choose"), I18n.t("◀  ·  other filters"), I18n.t("▲ ▼ ▶  back to the globe"))
+                : filters ? KeyHints.stacked(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"), I18n.t("▲ ▼  back to the globe"))
+                // The arrows are the globe's own: only BACK goes to the menu (owner, 2026-12-18). Stats' globe goes back to Stats.
+                : globeFromStats ? KeyHints.stacked(I18n.t("◀ ▲ ▼ ▶  next country"), I18n.t("OK  open   ·   BACK  close"))
+                : KeyHints.stacked(I18n.t("◀ ▲ ▼ ▶  next country"), I18n.t("Hold ▲  filters"), I18n.t("OK  ·  open"),
+                        I18n.t(listFromMenu ? "BACK  ·  show the menu" : "BACK  ·  exit")));
+    }
+
+    /** The keys of the menu open over the globe, in the globe's card, which moves beside the menu meanwhile. */
+    private void showGlobeMenuKeys(View f) {
+        List<String> h = new ArrayList<>();
+        if (menuKeys(f, h)) UiWrites.setIfChanged(globeKeys, KeyHints.stacked(h.toArray(new String[0])));
     }
 
     /**
@@ -4455,11 +4649,11 @@ public class MainActivity extends Activity {
         if (globeFromStats) return;
         Group country = globeCountry();
         String lang = broadcastLang(), category = globeCategory();
-        // The country is where the globe is turned, not a filter: Clear leaves it.
-        filterChips(globeFilterRow, country != null ? country.label : "🌍  " + I18n.t("Country"), country != null, this::showGlobeCountries,
+        // ✕ is there whenever one is chosen, the country too (All countries is none), as in Search & browse.
+        filterChips(globeFilterRow, country != null ? country.label : null, country != null, this::showGlobeCountries,
                 category == null ? null : categoryLabel(category), this::showGlobeCategories,
                 lang, chip -> showBroadcastLanguages(chip, false, false),
-                category != null || !lang.equals("any") ? this::clearGlobeFilters : null, null, null);
+                country != null || category != null || !lang.equals("any") ? this::clearGlobeFilters : null, null, null);
     }
 
     /**
@@ -4476,7 +4670,7 @@ public class MainActivity extends Activity {
     private void filterChips(LinearLayout row, String country, boolean countrySet, java.util.function.Consumer<View> countries,
             String category, java.util.function.Consumer<View> categories, String lang, java.util.function.Consumer<View> languages,
             Runnable clear, Boolean recentOf, Runnable random) {
-        String countryLabel = (country != null ? country : "🌍  " + I18n.t("All countries")) + "  ▾";
+        String countryLabel = (country != null ? country : allCountries()) + "  ▾";
         String categoryLabel = "🏷  " + (category != null ? category : I18n.t("All categories")) + "  ▾";
         String langLabel = "🗣  " + (lang.equals("any") ? I18n.t("All languages") : broadcastLangName(lang)) + "  ▾";
         boolean recent = recentOf != null && !recentSearches(recentOf).isEmpty();
@@ -4559,16 +4753,14 @@ public class MainActivity extends Activity {
                 break;
             }
         }
-        target.requestFocus();
-        showGlobeKeys(true);
+        target.requestFocus(); // the focus listener shows the filters' keys
     }
 
     private void focusGlobe() {
-        globe.requestFocus();
-        showGlobeKeys(false);
+        globe.requestFocus(); // the focus listener shows its keys
     }
 
-    /** The country drop-down: the lit countries; choosing one turns the globe to it. */
+    /** The country drop-down: All countries (the whole earth), then the lit countries; choosing one turns the globe to it. */
     private void showGlobeCountries(View chip) {
         List<String[]> items = new ArrayList<>();
         for (Map.Entry<String, Group> e : globeLit.entrySet()) {
@@ -4578,25 +4770,35 @@ public class MainActivity extends Activity {
             items.add(new String[]{e.getKey(), g.label + (n > 0 ? Channel.KINDS + n : ""), g.name()});
         }
         items.sort((a, b) -> I18n.compare(a[2], b[2]));
+        int total = globeTotal();
+        items.add(0, new String[]{"*", allCountries() + (total > 0 ? Channel.KINDS + total : ""), ""});
         GlobeView.Country now = globe.selected();
-        showFilterPicker("🌍  " + I18n.t("Country"), items, 0, now != null ? now.code : "", this::chooseGlobeCountry, chip);
+        showFilterPicker("🌍  " + I18n.t("Country"), items, 1, now != null ? now.code : "*", this::chooseGlobeCountry, chip);
     }
 
-    /** The country drop-down on the globe: turns to it, and it becomes Search & browse's country, like its other filters. */
+    /** How many All countries shows, as Search & browse would: TV's with the filters in use; radio has no number there (0). */
+    private int globeTotal() {
+        return radioMode ? 0 : globeTvTotal;
+    }
+
+    /**
+     * The country drop-down on the globe: turns to it, and it becomes Search & browse's country, like its other filters.
+     * All countries zooms out to the whole earth, with none chosen, and Search & browse shows every country.
+     */
     private void chooseGlobeCountry(String code) {
-        globe.selectCode(code, true);
+        if (code.equals("*")) globe.selectNone(true);
+        else globe.selectCode(code, true);
         browseGlobeCountry();
         if (onSearchPage()) reopenCurrentGroup();
     }
 
     /** The category drop-down on the globe: the highlighted country's, which Search & browse then shows with it. */
     private void chooseGlobeCategory(String value) {
-        Group country = globeCountry();
-        if (country == null) return;
+        String country = globeCountryId(); // null: All countries
         String v = value.equals("*") ? null : value;
         browseGlobeCountry(); // the country first, so it can't drop the new category as one it lacks
         if (radioMode) {
-            radioBrowse.genre(country.id, v);
+            radioBrowse.genre(country, v);
         } else {
             browseCategory = v;
             saveBrowse();
@@ -4605,50 +4807,57 @@ public class MainActivity extends Activity {
         refreshGlobe();
     }
 
-    /** A filter chosen on the globe is the highlighted country's: Search & browse gets that country too, TV and radio alike. */
+    /**
+     * A filter chosen on the globe is the highlighted country's: Search & browse gets that country too, TV and radio
+     * alike; All countries (none highlighted) for every one.
+     */
     private void browseGlobeCountry() {
-        Group g = globeCountry();
-        if (g == null) return;
-        if (radioMode) radioBrowse.country(g.id);
-        else setBrowseCountry(g.id);
+        String id = globeCountryId();
+        if (radioMode) radioBrowse.country(id);
+        else setBrowseCountry(id);
     }
 
     /** The category drop-down: what the highlighted country has (TV), or the genres kept for it (radio). */
     private void showGlobeCategories(View chip) {
-        Group country = globeCountry();
+        String country = globeCountryId(); // null: All countries
         if (radioMode) {
-            if (country == null) return;
-            String now = radioBrowse.genreOf(country.id);
+            String now = radioBrowse.genreOf(country);
             showFilterPicker("🏷  " + I18n.t("Category"), radioGenreItems(null, null), 1, now == null ? "*" : now,
                     this::chooseGlobeCategory, chip);
             return;
         }
         TvRepository.Data d = tv.data();
-        if (d == null || country == null) return;
+        if (d == null) return;
         BrowseResult found = new BrowseResult();
-        forEachTvFiltered(d, country.id, null, "", broadcastLang(), null, c -> countCategories(found, c));
+        forEachTvFiltered(d, country, null, "", broadcastLang(), null, c -> countCategories(found, c));
         showFilterPicker("🏷  " + I18n.t("Category"), categoryItems(found, browseCategory), 1,
                 browseCategory == null ? "*" : browseCategory, this::chooseGlobeCategory, chip);
     }
 
+    /** ✕ on the globe: every filter cleared, as ✕ in Search & browse does; the globe zooms out to All countries. */
     private void clearGlobeFilters() {
-        Group country = globeCountry();
-        if (!radioMode) {
-            browseCategory = null;
-            saveBrowse();
-        } else if (country != null) {
-            radioBrowse.genre(country.id, null);
-        }
-        setBroadcastLanguage("any"); // shows the list again and refreshes the globe
+        clearBrowseFilters(radioMode);
+        reopenCurrentGroup();
+        refreshGlobe(true); // the countries lit for no filters, none picked: its listener draws the chips again, without ✕
+        if (globeFilterRow.getChildCount() > 0) globeFilterRow.getChildAt(0).requestFocus(); // as Search & browse's ✕
     }
 
     /** After a filter changed on the globe: light up the countries that have something, keep the one highlighted. */
     private void refreshGlobe() {
+        refreshGlobe(false);
+    }
+
+    /**
+     * @param none zoom out to no country picked (the ✕): once, as turning back to the old country first drew the card
+     *             and its chips twice
+     */
+    private void refreshGlobe(boolean none) {
         if (!globeShowing()) return;
         GlobeView.Country sel = globe.selected();
         globeLit = globeGroups();
         globe.setGroups(globeLit);
-        globe.selectCode(globeStart(sel != null ? sel.code : globeCode(deviceCountry())), false);
+        if ((none || sel == null) && globe.hasAnyCountry()) globe.selectNone(none); // All countries stays so, with the new count
+        else globe.selectCode(globeStart(sel != null ? sel.code : globeCode(deviceCountry())), false);
     }
 
     /**
@@ -4678,12 +4887,12 @@ public class MainActivity extends Activity {
 
     /** Whether something covers the whole browse screen: full screen, the Guide, or a page that hides it all. */
     private boolean browseCovered() {
-        return menuCovered() || up(statsOverlay) || up(settingsOverlay);
+        return menuCovered() || up(statsOverlay) || up(settingsOverlay) || guideShowing() || up(globeOverlay);
     }
 
-    /** The same for the left menu, which stays beside Stats and Settings. */
+    /** The same for the left menu, which stays beside the pages: Stats, Settings, the Guide and the globe. */
     private boolean menuCovered() {
-        return fullscreen || guideShowing() || up(backupOverlay) || up(globeOverlay)
+        return fullscreen || up(backupOverlay)
                 || up(listPickerOverlay) && listPickerOverlay.getBackground() == listPickerPage;
     }
 
@@ -4715,10 +4924,24 @@ public class MainActivity extends Activity {
     /** The screen's background, under the browse screen and the Guide. */
     private Drawable rootBackground;
 
+    /** Back from the globe: to Stats, for its own globe, or to the list. */
     private void hideGlobe() {
+        boolean fromStats = globeFromStats;
+        closeGlobe(true);
+        if (!fromStats) focusLeft();
+    }
+
+    /** Closes the globe for another place: Stats' globe closes Stats with it. */
+    private void closeGlobe() {
+        closeGlobe(false);
+    }
+
+    private void closeGlobe(boolean backToStats) {
+        globeFilterAt = -1;
         globeOverlay.setVisibility(View.GONE);
-        if (globeFromStats) leaveExploredGlobe(true);
-        else focusLeft();
+        globeCard.setTranslationX(0);
+        if (globeFromStats) leaveExploredGlobe(backToStats);
+        else markMenu();
     }
 
     private int dp(float v) {
@@ -5093,10 +5316,15 @@ public class MainActivity extends Activity {
                 focusSettingsNav();
                 return;
             }
+            // The first channel list is still on its way, so Refresh has nothing to add: what is showing stays.
+            if (g.type == Group.REFRESH) {
+                chosenWhileLoading = null;
+                markMenu();
+                return;
+            }
             closePage();
-            // The first channel list is still on its way: the entry is opened once it is there (it is being
-            // loaded already, so Refresh has nothing to add).
-            chosenWhileLoading = g.type == Group.REFRESH ? null : g.id;
+            // The entry is opened once the list is there.
+            chosenWhileLoading = g.id;
             // Lit, so that OK is seen to have done something: the entry that opens when the list is there.
             int lit = leftList.getCheckedItemPosition(), now = chosenWhileLoading == null ? -1 : position;
             if (lit != now && lit >= 0) leftList.setItemChecked(lit, false);
@@ -5109,14 +5337,19 @@ public class MainActivity extends Activity {
             else showStats();
             return;
         }
-        if (g.type == Group.SETTINGS && settingsShowing()) {
-            focusSettingsNav(); // the same
+        if (g.type == Group.SETTINGS && settingsShowing() || g.type == Group.GUIDE && guideShowing()
+                || g.type == Group.GLOBE && globeShowing() && !globeFromStats) {
+            enterList(true); // the same
             return;
         }
         menuCursor = currentGroup;
+        if (g.type == Group.REFRESH) { // the list is updated where it is: the Guide, the globe or a list stays showing
+            markMenu();
+            refresh();
+            return;
+        }
         if (pageShowing()) closePage();
         else markMenu(); // not the entry chosen: a page that covers the menu is gone when the menu is back (openGroup marks a list)
-        if (g.type == Group.REFRESH) { refresh(); return; }
         if (g.type == Group.GUIDE) { showGuide(); return; }
         if (g.type == Group.GLOBE) { showGlobe(); return; }
         if (g.type == Group.SETTINGS) { showSettings(); return; }
@@ -5497,7 +5730,7 @@ public class MainActivity extends Activity {
         ListCursor at = new ListCursor(shownCountries, shown, channelList.getSelectedItemPosition());
         if (recent) showRecent();
         else showGroupPage();
-        channelList.setSelection(at.resolve(shownCountries, shown));
+        selectInPlace(channelList, at.resolve(shownCountries, shown));
         return true;
     }
 
@@ -5681,7 +5914,7 @@ public class MainActivity extends Activity {
         String filters = (genre != null ? Channel.KINDS + categoryLabel(genre) : "")
                 + (lang.equals("any") ? "" : Channel.KINDS + broadcastLangName(lang));
         return !q.isEmpty() ? "🔍  “" + q + "”" + (country != null ? Channel.KINDS + country.label : "") + filters
-                : (country != null ? country.label : "🌍  " + I18n.t("All countries")) + filters; // as TV's
+                : (country != null ? country.label : allCountries()) + filters; // as TV's
     }
 
     // ------------------------------------------------------------------ search & browse (TV)
@@ -5696,7 +5929,7 @@ public class MainActivity extends Activity {
         }
         BrowseResult found = browseResult(d, q, false);
         fillBrowseChips(d, found, false);
-        String where = browseCountry != null ? browseCountryLabel(d, browseCountry) : "🌍  " + I18n.t("All countries");
+        String where = browseCountry != null ? browseCountryLabel(d, browseCountry) : allCountries();
         if (browseCategory != null) where += Channel.KINDS + categoryLabel(browseCategory);
         String lang = broadcastLang();
         if (!lang.equals("any")) where += Channel.KINDS + broadcastLangName(lang);
@@ -5997,6 +6230,7 @@ public class MainActivity extends Activity {
         b.setText(label);
         b.setTag(tag);
         b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END); // only where it must be cut short: the globe's narrow card
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(14), dp(6), dp(14), dp(6));
         b.setFocusable(true);
@@ -6065,6 +6299,20 @@ public class MainActivity extends Activity {
      * Clear: the search term and every filter, in Search & browse or the pop-up, TV or radio alike. Focus
      * goes back to the first filter of {@code row}.
      */
+    /**
+     * Search & browse's filters back to none, as ✕ there and on the globe do: All countries, any category (radio: no
+     * genre, worldwide or kept for the country), any language.
+     */
+    private void clearBrowseFilters(boolean radio) {
+        if (radio) {
+            radioBrowse.clear();
+        } else {
+            browseCountry = browseCategory = null;
+            saveBrowse();
+        }
+        PrefWrites.putIfChanged(prefs, "set_broadcastLang", "any");
+    }
+
     private void clearSearch(boolean pop, LinearLayout row) {
         if (pop) setPickerQuery("");
         else {
@@ -6073,9 +6321,8 @@ public class MainActivity extends Activity {
             pendingSearch = null;
         }
         if (isRadioList(pop)) {
-            radioBrowse.clear();
+            clearBrowseFilters(true);
             if (pop) pickLang = "any";
-            prefs.edit().putString("set_broadcastLang", "any").apply();
             changeRadioFilter(pop);
         } else if (pop) {
             pickCountry = pickCategory = null;
@@ -6083,9 +6330,7 @@ public class MainActivity extends Activity {
             savePickerFilters();
             refreshSplitPickerList();
         } else {
-            browseCountry = browseCategory = null;
-            prefs.edit().putString("set_broadcastLang", "any").apply();
-            saveBrowse();
+            clearBrowseFilters(false);
             runSearch("");
         }
         if (row.getChildCount() > 0) row.getChildAt(0).requestFocus();
@@ -6235,7 +6480,7 @@ public class MainActivity extends Activity {
             hideKeyboard();
             if (channelAdapter.getCount() > 0) {
                 channelList.requestFocus();
-                channelList.setSelection(Math.max(0, playingIndex(shown) + shownCountries.size()));
+                selectInPlace(channelList, Math.max(0, playingIndex(shown) + shownCountries.size()));
             } else {
                 browseFilterTarget().requestFocus();
             }
@@ -6263,8 +6508,8 @@ public class MainActivity extends Activity {
     }
 
     private void saveBrowse() {
-        statePrefs.edit().putString("browseCountry", browseCountry == null ? "" : browseCountry)
-                .putString("browseCategory", browseCategory == null ? "-" : browseCategory).apply();
+        PrefWrites.putIfChanged(statePrefs, "browseCountry", browseCountry == null ? "" : browseCountry);
+        PrefWrites.putIfChanged(statePrefs, "browseCategory", browseCategory == null ? "-" : browseCategory);
     }
 
     private void loadBrowse() {
@@ -6353,7 +6598,7 @@ public class MainActivity extends Activity {
 
     private void showRadioCountries(View chip, boolean pop) {
         List<String[]> items = new ArrayList<>();
-        items.add(new String[]{"*", "🌍  " + I18n.t("All countries"), ""});
+        items.add(new String[]{"*", allCountries(), ""});
         String query = filterQuery(pop);
         for (Group g : radioCountries) {
             int count = radioCountryCount(g, query);
@@ -6638,7 +6883,7 @@ public class MainActivity extends Activity {
                             replaceShown(withPage(shown, filtered));
                             if (sortableGroup()) {
                                 int idx = keep != null ? shown.indexOf(keep) : -1;
-                                if (idx >= 0) channelList.setSelection(idx + shownCountries.size());
+                                if (idx >= 0) selectInPlace(channelList, idx + shownCountries.size());
                             }
                             checkPlayingRow();
                             channelAdapter.notifyDataSetChanged();
@@ -6883,12 +7128,14 @@ public class MainActivity extends Activity {
     }
 
     /** Search results and the globe feed the same country drop-down. */
+    /** Search & browse with this country, or every one for null. */
     private void openCountry(Group g) {
+        String id = g != null ? g.id : null;
         if (!radioMode) {
-            chooseBrowseCountry(g.id, true);
+            chooseBrowseCountry(id, true);
             return;
         }
-        radioBrowse.country(g.id);
+        radioBrowse.country(id);
         focusChannelsWhenLoaded = true;
         openBrowse(true);
     }
@@ -7423,7 +7670,9 @@ public class MainActivity extends Activity {
             guideHintTop = t;
             placeBusyNote();
         });
-        root.addView(guidePage, new FrameLayout.LayoutParams(MATCH, MATCH));
+        // Beside the folded menu and under the open one, as the lists, Stats and Settings are (owner, 2026-12-18). The
+        // preview keeps its place: it is at the right.
+        root.addView(guidePage, root.indexOfChild(menuLayer), besideTheRail());
     }
 
     /**
@@ -7482,15 +7731,19 @@ public class MainActivity extends Activity {
     }
 
     private void showGuide() {
+        if (!guideShowing()) closePage(); // one page beside the menu at a time
         guideOk.reset();
         int row = guideList.getSelectedItemPosition();
         // Back from full screen on the same channel: the same row, program and scroll position.
         boolean same = guideReturn && current() != null && row >= 0 && row < guideChannels.size()
                 && guideChannels.get(row).key().equals(current().key());
         if (!same) guideCursor = guideFrom = 0; // from now
+        // However it was opened, BACK goes to the menu, never straight out of WorldTV; back from full screen, as it was.
+        if (!guideReturn) listFromMenu = true;
         guideReturn = false;
         guideToList = true;
         guidePage.setVisibility(View.VISIBLE);
+        markMenu();
         placeBusyNote();
         coverBrowse(); // this page is see-through, for the picture in its corner: not over the browse screen
         if (guide.hasIndex()) guide.loadIndex(() -> postUi(() -> {
@@ -7498,11 +7751,21 @@ public class MainActivity extends Activity {
         }), e -> { });
         if (!same) guideChannels = new ArrayList<>(); // the highlight starts on what's playing
         fillGuide();
+        if (menuHasFocus()) { // its rows are still loading: the filters have the highlight meanwhile, and the menu folds
+            fillGuideFilters();
+            focusGuideFilters();
+        }
         layoutPlayer();
         scheduleGuideTick();
     }
 
     private void hideGuide() {
+        closeGuide();
+        focusLeft();
+    }
+
+    /** Closes the Guide for another place: the list under it is what the menu is about again. */
+    private void closeGuide() {
         ui.removeCallbacks(guideTick);
         ui.removeCallbacks(guideFill);
         guideFills.cancel();
@@ -7522,7 +7785,7 @@ public class MainActivity extends Activity {
         layoutPlayer();
         checkPlayingRow();
         refreshVisibleChannelRows(channelList, shownCountries, shown, ROW_PLAYING | ROW_GROUP | ROW_META, null);
-        focusLeft();
+        markMenu();
     }
 
     /** Chosen stream/ref for one Guide channel and the first unchecked ref encountered while evaluating it. */
@@ -7605,7 +7868,10 @@ public class MainActivity extends Activity {
     /** Verify one file at a time. Rows and all three filters share the confirmed set. */
     private void fillGuide() {
         TvRepository.Data d = tv.data();
-        if (d == null || !guide.hasIndex()) UiWrites.setIfChanged(guideEmpty, I18n.t("Loading the guide…")); // else listGuide() says
+        if (d == null || !guide.hasIndex()) { // else listGuide() says, and refreshGuide() places the time line
+            UiWrites.setIfChanged(guideEmpty, I18n.t("Loading the guide…"));
+            if (guideShowing()) placeGuideWindow(); // the time line shows now meanwhile, not 1970's
+        }
         if (d == null) return; // filled when the channel list is ready
         if (!guide.hasIndex()) {
             guide.loadIndex(() -> postUi(() -> {
@@ -7795,7 +8061,7 @@ public class MainActivity extends Activity {
         guideAdapter.notifyDataSetChanged();
         guideList.setSelectionFromTop(Math.max(0, at), top);
         fillGuideFilters();
-        if (!anyOverlayOverGuide() && (guideToList || !isInside(getCurrentFocus(), guideFilters))) {
+        if (!anyOverlayOverGuide() && (guideToList || !isInside(getCurrentFocus(), guideFilters) && !menuHasFocus())) {
             if (list.isEmpty()) focusGuideFilters(); // an empty list can't have the highlight
             else guideList.requestFocus();
         }
@@ -7880,7 +8146,7 @@ public class MainActivity extends Activity {
 
     private static List<String[]> countryItems(TvRepository.Data d, Map<String, Integer> counts, int total, String now) {
         List<String[]> items = new ArrayList<>();
-        items.add(new String[]{"*", "🌍  " + I18n.t("All countries") + Channel.KINDS + total, ""});
+        items.add(new String[]{"*", allCountries() + Channel.KINDS + total, ""});
         for (Group g : d.countries) {
             Integer n = counts.get(g.id);
             if (n != null || g.id.equals(now)) items.add(new String[]{g.id, g.label + Channel.KINDS + (n == null ? 0 : n), g.name()});
@@ -7945,17 +8211,28 @@ public class MainActivity extends Activity {
 
     /** The Guide's keys: of its list, or of the filters over it while one has the highlight. */
     private void showGuideKeys(View f) {
+        List<String> h = new ArrayList<>();
+        if (menuKeys(f, h)) { // the menu open over the Guide
+            showKeysBeside(guideKeys, KeyHints.row(h.toArray(new String[0])), true);
+            return;
+        }
         boolean filter = f != null && isInside(f, guideFilters);
         if (filter) {
-            showKeys(guideKeys, TextUtils.concat(KeyHints.row(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"),
-                    guideChannels.isEmpty() ? null : I18n.t("▼  ·  results")), "\n", guideNote()));
+            showKeysBeside(guideKeys, TextUtils.concat(KeyHints.row(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"),
+                    guideChannels.isEmpty() ? null : I18n.t("▼  ·  results")), "\n", guideNote()), false);
             return;
         }
         // One row, wrapped where it has to: three lines at most in every language, which leaves room for five channels.
-        showKeys(guideKeys, KeyHints.row(I18n.t("Hold ▲ ▼  ·  jump by letter"), I18n.t("◀ ▶  ·  earlier or later programs"),
-                I18n.t("OK  ·  play in the preview"), I18n.t("OK again  ·  watch full screen"),
-                I18n.t("Hold OK  ·  add to or remove from a group"), I18n.t("▲ at the top  ·  go to the filters"),
-                I18n.t("BACK  ·  close the Guide"), guideNote()));
+        // ◀ on the program on now, with nothing earlier, shows the menu, as ◀ does at the start of a list.
+        h.add(I18n.t("Hold ▲ ▼  ·  jump by letter"));
+        h.add(I18n.t("◀ ▶  ·  earlier or later programs"));
+        h.add(I18n.t("OK  ·  play in the preview"));
+        h.add(I18n.t("OK again  ·  watch full screen"));
+        h.add(I18n.t("Hold OK  ·  add to or remove from a group"));
+        h.add(I18n.t("▲ at the top  ·  go to the filters"));
+        menuHints(h);
+        h.add(guideNote());
+        showKeysBeside(guideKeys, KeyHints.row(h.toArray(new String[0])), false);
     }
 
     private void focusGuideFilters() {
@@ -7964,15 +8241,20 @@ public class MainActivity extends Activity {
         if (chip != null) chip.requestFocus();
     }
 
-    /** The time has moved on, the highlight has, or programs have arrived: the rows on screen are drawn again. */
-    private void refreshGuide() {
-        if (!guideShowing()) return;
+    /** The hours the Guide shows, from now or the highlighted program: its time line and day, rows or not. */
+    private void placeGuideWindow() {
         long now = System.currentTimeMillis();
         boolean live = guideCursor <= now;
         if (live) guideCursor = now;
         guideFrom = Guide.window(guideFrom, live ? now : guideCursor, now, GuideTimeline.SPAN, java.util.TimeZone.getDefault().getOffset(now));
         guideTimes.times(guideFrom, now, guideCursor);
         UiWrites.setIfChanged(guideDay, guideDate.format(new java.util.Date(guideFrom)));
+    }
+
+    /** The time has moved on, the highlight has, or programs have arrived: the rows on screen are drawn again. */
+    private void refreshGuide() {
+        if (!guideShowing()) return;
+        placeGuideWindow();
         for (int i = 0; i < guideList.getChildCount(); i++) bindGuide((GuideHolder) guideList.getChildAt(i).getTag());
         showGuideDetails();
     }
@@ -8336,6 +8618,10 @@ public class MainActivity extends Activity {
         // A first group without typing.
         if (names.isEmpty()) items.add(new String[]{"first", "＋  " + I18n.t("Favorites"), ""});
         items.add(new String[]{"new", "＋  " + I18n.t("New group"), ""});
+        // In My channels / My stations the groups come with taking it out of that list: only your own, never a
+        // channel or station from the catalogs (owner, 2026-12-18).
+        boolean own = returnTo == channelList && currentGroup != null && currentGroup.type == Group.CUSTOM && customs.contains(c);
+        if (own) items.add(new String[]{"forget", "✕  " + I18n.f("Remove from %s", I18n.t(c.radio ? "My stations" : "My channels")), ""});
         Runnable done = after == null ? () -> { } : after;
         // Inside a group it starts on that one.
         String open = splitPickerShowing() ? splitPickerTab == TAB_GROUPS ? openGroupName(true) : null
@@ -8344,6 +8630,10 @@ public class MainActivity extends Activity {
         showListPicker("📁  " + c.name, items, movable ? 1 : 0, String.valueOf(names.indexOf(open)), val -> {
             if (val.equals("move")) {
                 startMove(shown.indexOf(c));
+                return;
+            }
+            if (val.equals("forget")) {
+                removeCustom(c);
                 return;
             }
             String name = val.equals("first") ? I18n.t("Favorites") : val.equals("new") ? null : names.get(Integer.parseInt(val));
@@ -8412,7 +8702,7 @@ public class MainActivity extends Activity {
                 showGroupPage();
                 // An empty list can't hold the highlight.
                 if (inList && shown.isEmpty()) browseFilterTarget().requestFocus();
-                else if (inList) channelList.setSelection(at.resolve(shownCountries, shown));
+                else if (inList) selectInPlace(channelList, at.resolve(shownCountries, shown));
             }
         } else if (!fullscreen) {
             refreshVisibleChannelRows(channelList, shownCountries, shown, ROW_GROUP, onlyKey);
@@ -8798,15 +9088,16 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * "Watched 12 times  ·  3 h 20 min"; "" for what was never watched. Each has the same threshold, ten seconds: a
-     * time watched is a visit that played that long, and the time is said once it adds up to that. So the time can
-     * stand alone, for what was watched before times were counted, or only in visits shorter than that.
+     * "Watched 3 h 20 min  ·  12 times", "Listened …" for a station (owner, 2026-12-18: the time first, said what it
+     * is); "" for what was never watched. Each has the same threshold, ten seconds: a time watched is a visit that
+     * played that long, and the time is said once it adds up to that. So either can stand alone: the time, for what
+     * was watched before times were counted or only in visits shorter than that; the times, before the time adds up.
      */
     static String watchedLine(boolean radio, int times, long ms) {
-        String often = times < 1 ? "" : times == 1 ? I18n.t(radio ? "Played once" : "Watched once")
-                : I18n.f(radio ? "Played %d times" : "Watched %d times", times);
-        if (ms < Stats.WATCHED) return often;
-        return often.isEmpty() ? duration(ms) : often + Channel.KINDS + duration(ms);
+        String often = times < 1 ? "" : times == 1 ? I18n.t("once") : I18n.f("%d times", times);
+        if (ms < Stats.WATCHED) return often.isEmpty() ? "" : often.substring(0, 1).toUpperCase(I18n.locale()) + often.substring(1);
+        String time = I18n.f(radio ? "Listened %s" : "Watched %s", duration(ms));
+        return often.isEmpty() ? time : time + Channel.KINDS + often;
     }
 
     /**
@@ -9416,7 +9707,7 @@ public class MainActivity extends Activity {
         // The ▶ and marks left alone in full screen. A list put in order again has just made its rows anew.
         if (!refreshPlayedOrder()) refreshVisibleChannelRows(channelList, shownCountries, shown, ROW_PLAYING | ROW_GROUP | ROW_META, null);
         int playingRow = checkPlayingRow();
-        if (playingRow >= 0) channelList.setSelection(playingRow + shownCountries.size());
+        if (playingRow >= 0) selectInPlace(channelList, playingRow + shownCountries.size());
         boolean restored = previewKey != null && current() != null && previewKey.equals(current().key()) && restoreGuideFocus();
         previewKey = null;
         if (!restored) {
@@ -9916,6 +10207,9 @@ public class MainActivity extends Activity {
             play.run();
             return;
         }
+        // Hold OK on a stream: its groups, as Hold OK on a channel with one stream (owner, 2026-12-18).
+        listPickerLongPick = val -> showGroupsOf(ch, Integer.parseInt(val), returnTo, null);
+        listPickerHoldKey = I18n.t("Hold OK  ·  add to or remove from a group");
         pickStream(ch, returnTo, stream -> {
             rememberStream(ch, stream, true);
             play.run();
@@ -12106,10 +12400,15 @@ public class MainActivity extends Activity {
             if (released) return true;
         }
 
-        if (guideShowing() && !listPickerShowing() && !addCustomShowing()) {
+        // The menu open over the Guide has its own keys, further down, as it has over the lists.
+        if (guideShowing() && !listPickerShowing() && !addCustomShowing() && !menuHasFocus() && k != KeyEvent.KEYCODE_SEARCH) {
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
-                if (up && isInside(getCurrentFocus(), guideFilters) && !guideChannels.isEmpty()) guideList.requestFocus();
-                else if (up) hideGuide();
+                if (isInside(getCurrentFocus(), guideFilters) && !guideChannels.isEmpty()) {
+                    if (up) guideList.requestFocus();
+                    return true;
+                }
+                if (!listFromMenu) return super.dispatchKeyEvent(e); // leaves WorldTV, as from a list
+                if (up) backToMenu();
                 return true;
             }
             if (isInside(getCurrentFocus(), guideFilters)) {
@@ -12123,6 +12422,11 @@ public class MainActivity extends Activity {
             }
             if (k == KeyEvent.KEYCODE_DPAD_UP && down && e.getRepeatCount() == 0 && guideList.getSelectedItemPosition() <= 0) {
                 focusGuideFilters();
+                return true;
+            }
+            // ◀ on the program on now, with nothing earlier to go to, shows the menu; held, it stops there.
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT && guideCursor <= System.currentTimeMillis()) {
+                if (down && e.getRepeatCount() == 0) backToMenu();
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -12148,7 +12452,8 @@ public class MainActivity extends Activity {
             return super.dispatchKeyEvent(e);
         }
 
-        // The filters above the globe, or TV / radio above the countries explored: ▼ and BACK go back to the globe.
+        // The filters above the globe, or TV / radio above the countries explored: ▼ and BACK go back to the globe;
+        // ◀ from the first filter opens the left menu, as from a list's filters (owner, 2026-12-18).
         if (globeShowing() && !listPickerShowing() && (globeFromStats ? exploredFilterRow : globeFilterRow).hasFocus()) {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -12156,9 +12461,15 @@ public class MainActivity extends Activity {
                     if (down) {
                         View next = besideAlongRow(getCurrentFocus(), k == KeyEvent.KEYCODE_DPAD_RIGHT);
                         if (next != null) next.requestFocus();
+                        else if (k == KeyEvent.KEYCODE_DPAD_LEFT && !globeFromStats && e.getRepeatCount() == 0) backToMenu();
+                        // ▶ past the last (✕): back to the globe, as ▼ (owner, 2026-12-18); a held ▶ stops at the end.
+                        else if (k == KeyEvent.KEYCODE_DPAD_RIGHT && !globeFromStats && e.getRepeatCount() == 0) focusGlobe();
                     }
                     return true;
                 case KeyEvent.KEYCODE_DPAD_UP:
+                    // Nothing is above the filters: ▲ goes back to the globe (owner, 2026-12-18). Only a new press: the
+                    // ▲ held on the globe to come here goes on repeating, and must not take it straight back.
+                    if (!globeFromStats && down && e.getRepeatCount() == 0) focusGlobe();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                 case KeyEvent.KEYCODE_BACK:
@@ -12199,7 +12510,7 @@ public class MainActivity extends Activity {
                     return super.dispatchKeyEvent(e);
             }
         }
-        if (globeShowing() && !listPickerShowing()) {
+        if (globeShowing() && !listPickerShowing() && !menuHasFocus() && k != KeyEvent.KEYCODE_SEARCH) {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_UP:
                     // A press moves north when it is let go; holding it goes up to the filters.
@@ -12213,7 +12524,7 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                     // Held, it hops on at a pace the eye can follow.
-                    if (down && heldKeyActs(e.getRepeatCount(), e.getEventTime(), globeHoppedAt, GLOBE_HOP_MS)) {
+                    if (down && heldKeyActsAt(e, globeHoppedAt, GlobeView.HOP_MS)) {
                         globeHoppedAt = e.getEventTime();
                         globe.move(k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : k == KeyEvent.KEYCODE_DPAD_DOWN ? 2 : 3);
                     }
@@ -12223,15 +12534,20 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_NUMPAD_ENTER:
                     if (up) {
                         GlobeView.Country c = globe.selected();
-                        if (c != null && c.group != null) {
+                        if (c == null || c.group != null) { // none chosen: All countries, Search & browse with every one
                             hideGlobe();
-                            openCountry(c.group);
+                            // A page of its own: BACK goes to the menu, even after the menu was closed over the
+                            // globe (found in a run through the remote's keys, 2026-12-18: BACK left WorldTV).
+                            listFromMenu = true;
+                            openCountry(c != null ? c.group : null);
                         }
                     }
                     return true;
                 case KeyEvent.KEYCODE_BACK:
                 case KeyEvent.KEYCODE_ESCAPE:
-                    if (up) hideGlobe();
+                    // Only BACK leads to the menu: the arrows are the globe's (owner, 2026-12-18).
+                    if (!listFromMenu) return super.dispatchKeyEvent(e); // leaves WorldTV, as from a list
+                    if (up) backToMenu();
                     return true;
                 default:
                     return super.dispatchKeyEvent(e);
@@ -12608,10 +12924,7 @@ public class MainActivity extends Activity {
         }
 
         if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_BOOKMARK) {
-            if (down && e.getRepeatCount() == 0 && channelList.hasFocus()) {
-                int p = channelList.getSelectedItemPosition() - shownCountries.size();
-                if (p >= 0 && p < shown.size()) showGroupsOf(shown.get(p), shown.get(p).groupStream(), channelList, null);
-            }
+            if (down && e.getRepeatCount() == 0 && channelList.hasFocus()) longPressRow(channelList.getSelectedItemPosition()); // as Hold OK
             return true;
         }
         if (browseBarKey(k, down, e.getRepeatCount())) return true;
@@ -12689,7 +13002,9 @@ public class MainActivity extends Activity {
         // The BACK key is handled screen by screen in dispatchKeyEvent and only gets here with nothing to go back to, to leave
         // WorldTV. Going back any other way (a voice command, accessibility) takes that same path, one screen at a time.
         if (replayingBack) return; // nothing took it: stay
-        boolean insidePage = statsShowing() && statsRecap || settingsShowing() && !settingsNavHasFocus();
+        View f = getCurrentFocus();
+        boolean insidePage = statsShowing() && statsRecap || settingsShowing() && !settingsNavHasFocus()
+                || guideShowing() && isInside(f, guideFilters) && !guideChannels.isEmpty() || globeShowing() && (globeFromStats || !isInside(f, globe));
         if (!overlayOverPage() && !insidePage && !fullscreen && !menuHasFocus() && !listFromMenu) {
             super.onBackPressed();
             return;

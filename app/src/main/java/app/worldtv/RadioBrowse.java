@@ -25,14 +25,13 @@ final class RadioBrowse {
 
     void country(String code) {
         country = code;
-        state.edit().putString("radioCountry", code == null ? "" : code).apply();
+        PrefWrites.putIfChanged(state, "radioCountry", code == null ? "" : code);
     }
 
     void genre(String key) { genre(country, key); }
 
     void genre(String country, String key) {
-        if (key == null) state.edit().remove(genreKey(country)).apply();
-        else state.edit().putString(genreKey(country), key).apply();
+        PrefWrites.putIfChanged(state, genreKey(country), key);
     }
 
     void clear() {

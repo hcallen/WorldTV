@@ -398,13 +398,7 @@ public class GroupSortDeviceTest {
 
     /** OK held down on the remote, as long as it takes to count as held, then let go. */
     private static void holdOk() {
-        android.app.Instrumentation keys = InstrumentationRegistry.getInstrumentation();
-        long down = android.os.SystemClock.uptimeMillis();
-        for (int repeat = 0; repeat <= 4; repeat++) {
-            keys.sendKeySync(new KeyEvent(down, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, repeat));
-        }
-        keys.sendKeySync(new KeyEvent(down, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0));
-        keys.waitForIdleSync();
+        Reach.hold(KeyEvent.KEYCODE_DPAD_CENTER);
     }
 
     /**

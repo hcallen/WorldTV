@@ -484,10 +484,10 @@ final class I18n {
         m("Played most often", "Escuchadas más veces", "Les plus souvent écoutées", "Am häufigsten gehört", "Ouvidas mais vezes", "Ascoltate più spesso");
         m("Watched longest", "Vistos más tiempo", "Les plus longtemps regardées", "Am längsten gesehen", "Vistos por mais tempo", "Visti più a lungo");
         m("Played longest", "Escuchadas más tiempo", "Les plus longtemps écoutées", "Am längsten gehört", "Ouvidas por mais tempo", "Ascoltate più a lungo");
-        m("Watched once", "Visto una vez", "Regardée une fois", "Einmal gesehen", "Visto uma vez", "Visto una volta");
-        m("Watched %d times", "Visto %d veces", "Regardée %d fois", "%d-mal gesehen", "Visto %d vezes", "Visto %d volte");
-        m("Played once", "Escuchada una vez", "Écoutée une fois", "Einmal gehört", "Ouvida uma vez", "Ascoltata una volta");
-        m("Played %d times", "Escuchada %d veces", "Écoutée %d fois", "%d-mal gehört", "Ouvida %d vezes", "Ascoltata %d volte");
+        m("Watched %s", "Visto %s", "Regardée %s", "%s gesehen", "Visto %s", "Visto %s");
+        m("Listened %s", "Escuchada %s", "Écoutée %s", "%s gehört", "Ouvida %s", "Ascoltata %s");
+        m("once", "una vez", "une fois", "einmal", "uma vez", "una volta");
+        m("%d times", "%d veces", "%d fois", "%d-mal", "%d vezes", "%d volte");
         m("Move up or down", "Mover arriba o abajo", "Déplacer vers le haut ou le bas", "Nach oben oder unten verschieben", "Mover para cima ou para baixo", "Sposta su o giù");
         m("▲ ▼  ·  move it", "▲ ▼  ·  moverlo", "▲ ▼  ·  déplacer", "▲ ▼  ·  verschieben", "▲ ▼  ·  mover", "▲ ▼  ·  sposta");
         m("OK  ·  leave it here", "OK  ·  dejarlo aquí", "OK  ·  laisser ici", "OK  ·  hier ablegen", "OK  ·  deixar aqui", "OK  ·  lascia qui");
@@ -500,6 +500,8 @@ final class I18n {
         m("Delete the group “%s”?", "¿Eliminar el grupo «%s»?", "Supprimer le groupe « %s » ?", "Gruppe „%s“ löschen?", "Excluir o grupo “%s”?", "Eliminare il gruppo “%s”?");
         m("A group with this name already exists", "Ya existe un grupo con este nombre", "Un groupe porte déjà ce nom", "Eine Gruppe mit diesem Namen gibt es schon", "Já existe um grupo com esse nome", "Esiste già un gruppo con questo nome");
         m("Added to %s", "Añadido a %s", "Ajouté à %s", "Zu %s hinzugefügt", "Adicionado a %s", "Aggiunto a %s");
+        m("Hold OK  ·  change its groups, or remove it", "Mantén OK  ·  cambiar sus grupos o quitarlo", "OK maintenu  ·  changer ses groupes ou le retirer", "OK halten  ·  Gruppen ändern oder entfernen", "Segure OK  ·  mudar os grupos ou remover", "Tieni premuto OK  ·  cambia i gruppi o toglilo");
+        m("Remove from %s", "Quitar de %s", "Retirer de %s", "Aus %s entfernen", "Remover de %s", "Togli da %s");
         m("Removed from %s", "Quitado de %s", "Retiré de %s", "Aus %s entfernt", "Removido de %s", "Tolto da %s");
         m("Not in a group", "En ningún grupo", "Dans aucun groupe", "In keiner Gruppe", "Em nenhum grupo", "In nessun gruppo");
         m("No groups yet.\nHold OK on a channel to add it to one.", "Aún no hay grupos.\nMantén OK en un canal para añadirlo a uno.", "Pas encore de groupes.\nMaintenez OK sur une chaîne pour l'ajouter à un groupe.", "Noch keine Gruppen.\nHalte OK auf einem Sender gedrückt, um ihn hinzuzufügen.", "Nenhum grupo ainda.\nSegure OK em um canal para adicioná-lo a um.", "Ancora nessun gruppo.\nTieni premuto OK su un canale per aggiungerlo.");
@@ -653,6 +655,7 @@ final class I18n {
         m("Sync & data", "Sincronización y datos", "Synchronisation et données", "Sync & Daten", "Sincronização e dados", "Sincronizzazione e dati");
         m("Hold OK  ·  remove", "Mantén OK  ·  quitar", "Maintenir OK  ·  retirer", "OK halten  ·  entfernen", "Segure OK  ·  remover", "Tieni premuto OK  ·  rimuovi");
         m("◀ ▶  ·  other filters", "◀ ▶  ·  otros filtros", "◀ ▶  ·  autres filtres", "◀ ▶  ·  andere Filter", "◀ ▶  ·  outros filtros", "◀ ▶  ·  altri filtri");
+        m("◀  ·  other filters", "◀  ·  otros filtros", "◀  ·  autres filtres", "◀  ·  andere Filter", "◀  ·  outros filtros", "◀  ·  altri filtri");
         m("◀ ▶  ·  more for this group", "◀ ▶  ·  más para este grupo", "◀ ▶  ·  plus pour ce groupe", "◀ ▶  ·  mehr für diese Gruppe", "◀ ▶  ·  mais para este grupo", "◀ ▶  ·  altro per questo gruppo");
         m("OK  ·  choose", "OK  ·  elegir", "OK  ·  choisir", "OK  ·  auswählen", "OK  ·  escolher", "OK  ·  scegli");
 
@@ -662,6 +665,8 @@ final class I18n {
         m("OK  open   ·   BACK  close", "OK  abrir   ·   ATRÁS  cerrar", "OK  ouvrir   ·   RETOUR  fermer", "OK  öffnen   ·   ZURÜCK  schließen", "OK  abrir   ·   VOLTAR  fechar", "OK  apri   ·   INDIETRO  chiudi");
         m("Hold ▲  filters", "Mantén ▲  filtros", "Maintenir ▲  filtres", "▲ halten  Filter", "Segure ▲  filtros", "Tieni premuto ▲  filtri");
         m("▼  back to the globe", "▼  volver al globo", "▼  retour au globe", "▼  zurück zum Globus", "▼  voltar ao globo", "▼  torna al globo");
+        m("▲ ▼  back to the globe", "▲ ▼  volver al globo", "▲ ▼  retour au globe", "▲ ▼  zurück zum Globus", "▲ ▼  voltar ao globo", "▲ ▼  torna al globo");
+        m("▲ ▼ ▶  back to the globe", "▲ ▼ ▶  volver al globo", "▲ ▼ ▶  retour au globe", "▲ ▼ ▶  zurück zum Globus", "▲ ▼ ▶  voltar ao globo", "▲ ▼ ▶  torna al globo");
         m("No channels match these filters", "Ningún canal coincide con estos filtros", "Aucune chaîne ne correspond à ces filtres", "Keine Sender passen zu diesen Filtern", "Nenhum canal corresponde a estes filtros", "Nessun canale corrisponde a questi filtri");
         m("▲ at the top  ·  TV or radio", "▲ arriba del todo  ·  TV o radio", "▲ tout en haut  ·  TV ou radio", "▲ ganz oben  ·  TV oder Radio", "▲ no topo  ·  TV ou rádio", "▲ in cima  ·  TV o radio");
         m("▲ ▼  next country", "▲ ▼  país siguiente", "▲ ▼  pays suivant", "▲ ▼  nächstes Land", "▲ ▼  próximo país", "▲ ▼  paese successivo");
@@ -732,6 +737,8 @@ final class I18n {
 
         // ---- Updates
         m("Check for updates", "Buscar actualizaciones", "Rechercher des mises à jour", "Nach Updates suchen", "Verificar atualizações", "Cerca aggiornamenti");
+        m("Check for updates automatically", "Buscar actualizaciones automáticamente", "Rechercher les mises à jour automatiquement", "Automatisch nach Updates suchen", "Verificar atualizações automaticamente", "Cerca aggiornamenti automaticamente");
+        m("Looks for a new version when WorldTV starts", "Busca una nueva versión al abrir WorldTV", "Recherche une nouvelle version à l'ouverture de WorldTV", "Sucht beim Start von WorldTV nach einer neuen Version", "Procura uma nova versão quando o WorldTV abre", "Cerca una nuova versione all'avvio di WorldTV");
         m("Installed version: %s", "Versión instalada: %s", "Version installée : %s", "Installierte Version: %s", "Versão instalada: %s", "Versione installata: %s");
         m("Version %s is available", "La versión %s está disponible", "La version %s est disponible", "Version %s ist verfügbar", "A versão %s está disponível", "È disponibile la versione %s");
         m("Check", "Buscar", "Vérifier", "Prüfen", "Verificar", "Verifica");
@@ -781,7 +788,6 @@ final class I18n {
         m("▲ at the top  ·  choose or edit the group", "▲ arriba del todo  ·  elegir o editar el grupo", "▲ tout en haut  ·  choisir ou modifier le groupe", "▲ ganz oben  ·  Gruppe wählen oder bearbeiten", "▲ no topo  ·  escolher ou editar o grupo", "▲ in cima  ·  scegli o modifica il gruppo");
         m("▲ at the top  ·  go to the filters", "▲ arriba del todo  ·  ir a los filtros", "▲ tout en haut  ·  aller aux filtres", "▲ ganz oben  ·  zu den Filtern", "▲ no topo  ·  ir para os filtros", "▲ in cima  ·  vai ai filtri");
         m("Hold ▲ ▼  ·  jump by letter", "Mantén ▲ ▼  ·  saltar por letra", "▲ ▼ maintenu  ·  sauter par lettre", "▲ ▼ halten  ·  nach Buchstaben springen", "Segure ▲ ▼  ·  pular por letra", "Tieni premuto ▲ ▼  ·  salta per lettera");
-        m("Hold OK  ·  remove from this list", "Mantén OK  ·  quitar de esta lista", "OK maintenu  ·  retirer de cette liste", "OK halten  ·  aus dieser Liste entfernen", "Segure OK  ·  remover desta lista", "Tieni premuto OK  ·  togli da questo elenco");
         m("◀ ▶  ·  TV or Radio", "◀ ▶  ·  TV o Radio", "◀ ▶  ·  TV ou Radio", "◀ ▶  ·  TV oder Radio", "◀ ▶  ·  TV ou Rádio", "◀ ▶  ·  TV o Radio");
         m("▶  ·  filters", "▶  ·  filtros", "▶  ·  filtres", "▶  ·  Filter", "▶  ·  filtros", "▶  ·  filtri");
         m("▼  ·  back to the menu", "▼  ·  volver al menú", "▼  ·  retour au menu", "▼  ·  zurück zum Menü", "▼  ·  voltar ao menu", "▼  ·  torna al menu");
@@ -803,7 +809,9 @@ final class I18n {
         m("Same as the TV", "Como el televisor", "Comme la TV", "Wie am Fernseher", "Igual à TV", "Come la TV");
         m("Clear", "Borrar", "Effacer", "Löschen", "Limpar", "Cancella");
         m("Press OK again", "Pulsa OK otra vez", "Appuyez à nouveau sur OK", "Nochmal OK drücken", "Pressione OK de novo", "Premi di nuovo OK");
-        m("TV channels: iptv-org, Free-TV and Famelack  ·  Radio: radio-browser.info", "Canales de TV: iptv-org, Free-TV y Famelack  ·  Radio: radio-browser.info", "Chaînes TV : iptv-org, Free-TV et Famelack  ·  Radio : radio-browser.info", "TV-Sender: iptv-org, Free-TV und Famelack  ·  Radio: radio-browser.info", "Canais de TV: iptv-org, Free-TV e Famelack  ·  Rádio: radio-browser.info", "Canali TV: iptv-org, Free-TV e Famelack  ·  Radio: radio-browser.info");
+        m("Sources", "Fuentes", "Sources", "Quellen", "Fontes", "Fonti");
+        m("iptv-org, Free-TV and Famelack", "iptv-org, Free-TV y Famelack", "iptv-org, Free-TV et Famelack", "iptv-org, Free-TV und Famelack", "iptv-org, Free-TV e Famelack", "iptv-org, Free-TV e Famelack");
+        m("radio-browser.info", "radio-browser.info", "radio-browser.info", "radio-browser.info", "radio-browser.info", "radio-browser.info"); // a name, the same in every language
         m("Privacy", "Privacidad", "Confidentialité", "Datenschutz", "Privacidade", "Privacy");
         m("No accounts, ads or tracking", "Sin cuentas, anuncios ni rastreo", "Ni compte, ni publicité, ni suivi", "Keine Konten, keine Werbung, kein Tracking", "Sem contas, anúncios nem rastreamento", "Niente account, pubblicità o tracciamento");
         m("WorldTV collects no data about you.", "WorldTV no recopila datos sobre ti.", "WorldTV ne collecte aucune donnée sur vous.", "WorldTV sammelt keine Daten über dich.", "O WorldTV não coleta dados sobre você.", "WorldTV non raccoglie dati su di te.");
@@ -824,7 +832,6 @@ final class I18n {
         m("No channels with a guide right now.", "Ahora no hay canales con guía.", "Aucune chaîne avec programme pour le moment.", "Gerade keine Sender mit Programm.", "Nenhum canal com guia no momento.", "Nessun canale con guida al momento.");
         m("OK again  ·  watch full screen", "OK otra vez  ·  ver a pantalla completa", "OK encore  ·  regarder en plein écran", "Nochmal OK  ·  im Vollbild ansehen", "OK de novo  ·  assistir em tela cheia", "OK di nuovo  ·  guarda a schermo intero");
         m("◀ ▶  ·  earlier or later programs", "◀ ▶  ·  programas anteriores o siguientes", "◀ ▶  ·  programmes précédents ou suivants", "◀ ▶  ·  frühere oder spätere Sendungen", "◀ ▶  ·  programas anteriores ou seguintes", "◀ ▶  ·  programmi precedenti o successivi");
-        m("BACK  ·  close the Guide", "ATRÁS  ·  cerrar la guía", "RETOUR  ·  fermer le guide", "ZURÜCK  ·  Programmführer schließen", "VOLTAR  ·  fechar o guia", "INDIETRO  ·  chiudi la guida");
         m("Program guide", "Guía de programación", "Programme TV", "Programmführer", "Guia de programação", "Guida ai programmi");
         m("WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.", "WorldTV descarga la programación de iptv-org, i.mjh.nz (en GitHub) y epg.kanya.io para la Guía y la información del canal en pantalla completa.", "WorldTV télécharge les programmes depuis iptv-org, i.mjh.nz (sur GitHub) et epg.kanya.io pour le guide et les infos de la chaîne en plein écran.", "WorldTV lädt Programmdaten von iptv-org, i.mjh.nz (auf GitHub) und epg.kanya.io für den Programmführer und die Senderinfos im Vollbild.", "O WorldTV baixa a programação de iptv-org, i.mjh.nz (no GitHub) e epg.kanya.io para o guia e os detalhes do canal em tela cheia.", "WorldTV scarica i palinsesti da iptv-org, i.mjh.nz (su GitHub) ed epg.kanya.io per la guida e le informazioni del canale a schermo intero.");
         m("Over the internet", "Por internet", "Sur Internet", "Über das Internet", "Pela internet", "Su Internet");
@@ -842,7 +849,8 @@ final class I18n {
                 "Andere Fernseher im Heimnetz mit WorldTV sehen Name, Modell und Anzahl der Gruppen dieses Fernsehers. Sie erhalten oder ersetzen seine Einrichtung erst, wenn du auf diesem Fernseher Zulassen wählst.",
                 "Outras TVs da casa com o WorldTV podem ver o nome, o modelo e o número de grupos desta TV. Elas só recebem ou substituem a configuração dela depois que você escolhe Permitir nesta TV.",
                 "Gli altri televisori di casa con WorldTV possono vedere nome, modello e numero di gruppi di questo televisore. Ne ricevono o sostituiscono la configurazione solo dopo che hai scelto Consenti su questo televisore.");
-        m("WorldTV hosts no video or audio; it only plays publicly listed streams.", "WorldTV no aloja vídeo ni audio; solo reproduce fuentes públicas.", "WorldTV n'héberge ni vidéo ni audio ; il lit seulement des flux publics.", "WorldTV hostet weder Video noch Audio, sondern spielt nur öffentlich gelistete Streams.", "O WorldTV não hospeda vídeo nem áudio; só toca transmissões públicas.", "WorldTV non ospita video né audio; riproduce solo flussi pubblici.");
+        m("WorldTV hosts no video or audio", "WorldTV no aloja vídeo ni audio", "WorldTV n'héberge ni vidéo ni audio", "WorldTV hostet weder Video noch Audio", "O WorldTV não hospeda vídeo nem áudio", "WorldTV non ospita video né audio");
+        m("It only plays publicly listed streams.", "Solo reproduce fuentes públicas.", "Il lit seulement des flux publics.", "Es spielt nur öffentlich gelistete Streams.", "Só toca transmissões públicas.", "Riproduce solo flussi pubblici.");
 
         // ---- TV categories (iptv-org)
         m("Animation", "Animación", "Animation", "Animation", "Animação", "Animazione");

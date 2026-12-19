@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
@@ -132,6 +133,36 @@ public class LeftMenuTest {
                 Reach.call(a, "hideSettings");
             });
             assertEquals("every Settings section name should start at the same place", "lined up", starts.get());
+        }
+    }
+
+    /**
+     * Owner (2026-12-18): with the left menu beside Settings, the two are told apart: only the menu is blue, and
+     * Settings' sections are on a dark panel, a little lighter than the page, with their names still easy to read.
+     */
+    @Test
+    public void settingsSectionsAreOnADarkPanelBesideTheBlueMenu() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> Reach.call(a, "showSettings"));
+            waitForSettings(scenario, nav -> nav.get(0).getHeight() > 0);
+            AtomicReference<int[]> seen = new AtomicReference<>();
+            scenario.onActivity(a -> {
+                View menu = (View) Reach.field(a, "leftPane"), sections = (View) Reach.field(a, "settingsSide");
+                assertTrue("the menu and the sections should both be showing", menu.isShown() && sections.isShown());
+                seen.set(new int[]{Reach.middle(Reach.drawn(menu.getBackground())), Reach.middle(Reach.drawn(sections.getBackground())),
+                        nav(a).get(1).getCurrentTextColor()});
+                Reach.call(a, "hideSettings");
+            });
+            int menu = seen.get()[0], sections = seen.get()[1], name = seen.get()[2];
+            String both = "menu " + Integer.toHexString(menu) + ", sections " + Integer.toHexString(sections);
+            assertTrue("the menu should be blue: " + both, Color.blue(menu) > Color.red(menu) + 40 && Color.blue(menu) > Color.green(menu) + 20);
+            assertTrue("the sections' panel shouldn't be blue: " + both,
+                    Math.max(Color.red(sections), Math.max(Color.green(sections), Color.blue(sections)))
+                            - Math.min(Color.red(sections), Math.min(Color.green(sections), Color.blue(sections))) <= 12);
+            assertEquals("the panel is see-through: " + both, 255, Color.alpha(sections));
+            assertTrue("the panel should be dark, darker than the menu: " + both, Reach.luma(sections) < Reach.luma(menu) && Reach.luma(sections) < 40);
+            assertTrue("a section's name " + Integer.toHexString(name) + " doesn't stand out on " + Integer.toHexString(sections),
+                    Reach.luma(name) - Reach.luma(sections) >= 150);
         }
     }
 

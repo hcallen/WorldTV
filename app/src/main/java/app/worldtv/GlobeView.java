@@ -1,6 +1,5 @@
 package app.worldtv;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -11,7 +10,7 @@ import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.view.View;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.AnimationUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -44,6 +43,17 @@ final class GlobeView extends View {
         // Ring points as unit vectors (x, y, z), so rotating the globe needs no trigonometry per point.
         final float[][] px, py, pz;
         final double lx, ly, lz; // label point as a unit vector
+        /** Each ring's bounding cap, CAP floats a ring: see caps(). Lets a frame skip rings out of sight unprojected. */
+        final float[] caps;
+        /** The country around this one (South Africa around Lesotho), which it is drawn over; null for most. */
+        Country host;
+        /**
+         * Its outline as drawn, as unit vectors: the parts of its rings that no country drawn after it covers (see
+         * setOutline()), each closed (a whole ring) or not, with their bounding caps. Its whole rings unless set.
+         */
+        float[][] ox, oy, oz;
+        boolean[] oClosed;
+        float[] oCaps;
         Group group;             // the menu entry for this country in the current mode, or null
 
         Country(String code, String name, double lon, double lat, double radiusDeg, float[][] px, float[][] py, float[][] pz) {
@@ -59,12 +69,21 @@ final class GlobeView extends View {
             lx = Math.cos(la) * Math.cos(lo);
             ly = Math.cos(la) * Math.sin(lo);
             lz = Math.sin(la);
+            caps = caps(px, py, pz);
+            ox = px;
+            oy = py;
+            oz = pz;
+            oClosed = new boolean[px.length];
+            java.util.Arrays.fill(oClosed, true);
+            oCaps = caps;
         }
     }
 
     private static final int OCEAN_IN = 0xFF1B3C63, OCEAN_OUT = 0xFF0A1729, LAND = 0xFF4F7CA8,
             LAND_EMPTY = 0xFF22303F, BORDER = 0x66C9D6E3, SELECTED = Palette.ACCENT, GLOW = Palette.EDGE,
             EXPLORED = Palette.RADIO;
+    /** The colours countries other than the chosen one are filled in, in the order they're drawn. */
+    private static final int[] FILLS = {LAND_EMPTY, LAND, EXPLORED};
 
     private final List<Country> countries = new ArrayList<>();
     private final Map<String, Country> byCode = new HashMap<>();
@@ -92,15 +111,24 @@ final class GlobeView extends View {
     private final Paint rankText = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private double viewLon, viewLat, zoom = 1;
+    /** How long a hop's turn takes. A held arrow hops no faster (MainActivity.heldKeyActs), so each turn ends first. */
+    static final int HOP_MS = 400;
     private double fromLon, fromLat, fromZoom, toLon, toLat, toZoom;
     /** Where the globe's centre (so the chosen country) sits, from the view's centre, in pixels: the middle of what the panels leave free. */
     private float shiftX, shiftY, fromShiftX, fromShiftY, toShiftX, toShiftY;
     /** The panels drawn over the globe, and the part of the view they leave free as last aimed at. */
     private View[] covers = new View[0];
     private final Rect free = new Rect(), aimedAt = new Rect();
+    /** The width kept clear for a panel however narrow it is, so that what it says changing doesn't turn the globe. */
+    private int coverReserve;
     /** Whether the globe has been drawn since it last jumped (no animation): moving it then is seen, so it glides. */
     private boolean drawnSinceJump;
-    private final ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+    /**
+     * When the turn to the chosen country started (AnimationUtils' clock), or -1 when it isn't turning. Its own clock,
+     * not an Animator's: a TV with its animations off in the system settings still turns the globe, so where a hop led
+     * can be followed (owner, 2026-12-18; the TiVo has them off).
+     */
+    private long turnStart = -1;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -110,6 +138,17 @@ final class GlobeView extends View {
     private final Paint star = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint marker = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
+    /**
+     * The countries (all but the chosen one) of each colour in FILLS gathered into one path a frame, then enclaves of
+     * each colour (drawn over the country around them), then all their outlines: a frame takes a handful of draws
+     * rather than two per ring (over 800 zoomed out).
+     */
+    private final Path[] lands = new Path[FILLS.length], enclaves = new Path[FILLS.length];
+    private final Path outlines = new Path();
+    /** The graticule, gathered into one path. */
+    private final Path gridPath = new Path();
+    /** One ring's points on screen (x, y pairs), reused from ring to ring and frame to frame. */
+    private float[] ringXY = new float[256];
     private final float[] stars;
     private final RadialGradient oceanShader = new RadialGradient(-0.35f, -0.4f, 1.5f, OCEAN_IN, OCEAN_OUT, Shader.TileMode.CLAMP);
     private final RadialGradient glowShader = new RadialGradient(0f, 0f, 1.12f, new int[]{GLOW, GLOW, 0x00000000},
@@ -135,6 +174,10 @@ final class GlobeView extends View {
         star.setColor(0xFFFFFFFF);
         ocean.setShader(oceanShader);
         glow.setShader(glowShader);
+        for (int i = 0; i < FILLS.length; i++) {
+            lands[i] = new Path();
+            enclaves[i] = new Path();
+        }
         Random r = new Random(7);
         stars = new float[180 * 3];
         for (int i = 0; i < stars.length; i += 3) {
@@ -142,18 +185,32 @@ final class GlobeView extends View {
             stars[i + 1] = r.nextFloat();
             stars[i + 2] = 0.15f + r.nextFloat() * 0.6f;
         }
-        anim.setDuration(550);
-        anim.setInterpolator(new DecelerateInterpolator(2f));
-        anim.addUpdateListener(a -> {
-            float t = (float) a.getAnimatedValue();
-            double dLon = wrap180(toLon - fromLon);
-            viewLon = wrap180(fromLon + dLon * t);
-            viewLat = fromLat + (toLat - fromLat) * t;
-            zoom = fromZoom + (toZoom - fromZoom) * t;
-            shiftX = fromShiftX + (toShiftX - fromShiftX) * t;
-            shiftY = fromShiftY + (toShiftY - fromShiftY) * t;
-            invalidate();
-        });
+    }
+
+    /** Whether the globe is turning to the chosen country now. */
+    boolean turning() {
+        return turnStart >= 0;
+    }
+
+    /** How far along its turn the globe is at this frame's time, eased to slow down at the end: 0 to 1. */
+    static float turned(long start, long now) {
+        float t = Math.min(1f, Math.max(0f, (now - start) / (float) HOP_MS));
+        float left = 1 - t;
+        return 1 - left * left * left * left; // as DecelerateInterpolator(2) did
+    }
+
+    /** Moves the view along the turn to the time now; on, a frame later, until it is there. */
+    private void stepTurn(long now) {
+        if (turnStart < 0) return;
+        float t = turned(turnStart, now);
+        double dLon = wrap180(toLon - fromLon);
+        viewLon = wrap180(fromLon + dLon * t);
+        viewLat = fromLat + (toLat - fromLat) * t;
+        zoom = fromZoom * Math.pow(toZoom / fromZoom, t); // evenly in scale: a zoom from 7x out doesn't rush
+        shiftX = fromShiftX + (toShiftX - fromShiftX) * t;
+        shiftY = fromShiftY + (toShiftY - fromShiftY) * t;
+        if (t >= 1) turnStart = -1;
+        else postInvalidateOnAnimation();
     }
 
     /**
@@ -161,13 +218,17 @@ final class GlobeView extends View {
      * in the largest part of the view beside, above or below the one showing, from its real laid-out bounds; when that
      * panel's size changes, the globe moves along.
      */
-    void setCovers(View... panels) {
+    void setCovers(int reserve, View... panels) {
+        coverReserve = reserve;
         covers = panels;
         for (View p : panels) {
-            p.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if (selected != null && getWidth() > 0 && !freeArea().equals(aimedAt)) select(selected, isShown() && drawnSinceJump, false);
-            });
+            p.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> coversMoved());
         }
+    }
+
+    /** A panel over the globe moved or changed size: the chosen country turns to where is free now, if that changed. */
+    void coversMoved() {
+        if (!aimedAt.isEmpty() && getWidth() > 0 && !freeArea().equals(aimedAt)) select(selected, isShown() && drawnSinceJump, false);
     }
 
     /** The view's size, or a TV screen's before it is laid out. */
@@ -185,7 +246,10 @@ final class GlobeView extends View {
         free.set(0, 0, w, h);
         for (View p : covers) {
             if (p.getVisibility() != VISIBLE || p.getWidth() == 0) continue;
+            // Where it is laid out: moved aside for a moment (beside the menu open over the globe), it leaves the globe
+            // still, rather than turning and zooming it away and back each time the menu opens and closes.
             int l = p.getLeft() - getLeft(), t = p.getTop() - getTop(), r = p.getRight() - getLeft(), b = p.getBottom() - getTop();
+            r = Math.max(r, l + coverReserve); // narrower, it leaves the globe where it is: a new line of text doesn't move it
             // Right of it, left of it, below, above: the one with the longest shorter side (the country fits that).
             int right = Math.min(w - r, h), left = Math.min(l, h), below = Math.min(w, h - b), above = Math.min(w, t);
             int best = Math.max(Math.max(right, left), Math.max(below, above));
@@ -202,7 +266,7 @@ final class GlobeView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (selected != null && !freeArea().equals(aimedAt)) select(selected, false, false);
+        if (!aimedAt.isEmpty() && !freeArea().equals(aimedAt)) select(selected, false, false);
     }
 
     void setListener(Listener l) {
@@ -211,7 +275,7 @@ final class GlobeView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
-        anim.cancel();
+        stepTurn(Long.MAX_VALUE / 2); // there at once: no frames come while it is off screen
         super.onDetachedFromWindow();
     }
 
@@ -230,32 +294,110 @@ final class GlobeView extends View {
         Map<String, Country> map = new HashMap<>();
         JSONArray a = new JSONArray(new String(bytes, StandardCharsets.UTF_8));
         for (int i = 0; i < a.length(); i++) {
-            JSONObject o = a.getJSONObject(i);
-            JSONArray rings = o.getJSONArray("p");
-            float[][] px = new float[rings.length()][], py = new float[rings.length()][], pz = new float[rings.length()][];
-            for (int r = 0; r < rings.length(); r++) {
-                JSONArray ring = rings.getJSONArray(r);
-                int n = ring.length() / 2;
-                px[r] = new float[n];
-                py[r] = new float[n];
-                pz[r] = new float[n];
-                for (int k = 0; k < n; k++) {
-                    double lo = Math.toRadians(ring.getInt(2 * k) / 100.0), la = Math.toRadians(ring.getInt(2 * k + 1) / 100.0);
-                    px[r][k] = (float) (Math.cos(la) * Math.cos(lo));
-                    py[r][k] = (float) (Math.cos(la) * Math.sin(lo));
-                    pz[r][k] = (float) Math.sin(la);
-                }
-            }
-            Country c = new Country(o.getString("c"), o.getString("n"), o.getDouble("x"), o.getDouble("y"),
-                    o.getDouble("r"), px, py, pz);
+            Country c = country(a.getJSONObject(i));
             parsed.add(c);
             map.put(c.code, c);
+        }
+        // Enclaves (Lesotho in South Africa) are drawn over the country around them.
+        for (int i = 0; i < a.length(); i++) {
+            String host = a.getJSONObject(i).optString("e", null);
+            if (host != null) parsed.get(i).host = map.get(host);
         }
         countries.clear();
         countries.addAll(parsed);
         byCode.clear();
         byCode.putAll(map);
         loaded = true;
+    }
+
+    /** A country from its entry in countries.json, with its outline as listed there (see setOutline()). */
+    static Country country(JSONObject o) throws org.json.JSONException {
+        JSONArray rings = o.getJSONArray("p");
+        float[][] px = new float[rings.length()][], py = new float[rings.length()][], pz = new float[rings.length()][];
+        for (int r = 0; r < rings.length(); r++) {
+            JSONArray ring = rings.getJSONArray(r);
+            int n = ring.length() / 2;
+            px[r] = new float[n];
+            py[r] = new float[n];
+            pz[r] = new float[n];
+            for (int k = 0; k < n; k++) {
+                double lo = Math.toRadians(ring.getInt(2 * k) / 100.0), la = Math.toRadians(ring.getInt(2 * k + 1) / 100.0);
+                px[r][k] = (float) (Math.cos(la) * Math.cos(lo));
+                py[r][k] = (float) (Math.cos(la) * Math.sin(lo));
+                pz[r][k] = (float) Math.sin(la);
+            }
+        }
+        Country c = new Country(o.getString("c"), o.getString("n"), o.getDouble("x"), o.getDouble("y"),
+                o.getDouble("r"), px, py, pz);
+        JSONArray outline = o.optJSONArray("o");
+        if (outline != null) {
+            int[][] lines = new int[outline.length()][];
+            for (int i = 0; i < lines.length; i++) {
+                JSONArray line = outline.getJSONArray(i);
+                lines[i] = new int[line.length()];
+                for (int j = 0; j < lines[i].length; j++) lines[i][j] = line.getInt(j);
+            }
+            setOutline(c, lines);
+        }
+        return c;
+    }
+
+    /** How finely countries.json gives where an outline starts or ends along an edge: in 10,000ths of it. */
+    static final int ALONG = 10_000;
+
+    /**
+     * Sets what of c's outline is drawn. Drawn one by one in the list's order, each filled then outlined, a later
+     * neighbour's fill hid an earlier one's outline wherever their simplified borders differ; now all the fills are
+     * drawn first and then all the outlines in one go, so countries.json lists for each country the parts of its rings
+     * that no country drawn after it covers (enclaves count as drawn after the country around them), worked out by
+     * GlobeOutlinesTest. Each line is {ring, edge, along, edge, along}: from a point along an edge of the ring (an
+     * edge k goes from point k to the next), round the ring to a point along another; {ring} alone means the ring is
+     * all covered. Rings not listed are drawn whole.
+     */
+    static void setOutline(Country c, int[][] lines) {
+        List<float[]> xs = new ArrayList<>(), ys = new ArrayList<>(), zs = new ArrayList<>();
+        List<Boolean> closed = new ArrayList<>();
+        boolean[] listed = new boolean[c.px.length];
+        for (int[] line : lines) listed[line[0]] = true;
+        for (int r = 0; r < c.px.length; r++) {
+            if (listed[r]) continue;
+            xs.add(c.px[r]);
+            ys.add(c.py[r]);
+            zs.add(c.pz[r]);
+            closed.add(true);
+        }
+        for (int[] line : lines) {
+            if (line.length == 1) continue;
+            float[] px = c.px[line[0]], py = c.py[line[0]], pz = c.pz[line[0]];
+            int m = px.length, k0 = line[1], k1 = line[3];
+            float s0 = line[2] / (float) ALONG, s1 = line[4] / (float) ALONG;
+            int steps = Math.floorMod(k1 - k0, m);
+            if (steps == 0 && s1 <= s0) steps = m;
+            int count = steps + 1 + (s1 > 0 ? 1 : 0);
+            float[] lx = new float[count], ly = new float[count], lz = new float[count];
+            int n = 0;
+            // From along edge k0, through the points after it up to k1, then along edge k1.
+            for (int i = 0; i <= steps; i++) along(px, py, pz, (k0 + i) % m, i == 0 ? s0 : 0, lx, ly, lz, n++);
+            if (s1 > 0) along(px, py, pz, k1, s1, lx, ly, lz, n);
+            xs.add(lx);
+            ys.add(ly);
+            zs.add(lz);
+            closed.add(false);
+        }
+        c.ox = xs.toArray(new float[0][]);
+        c.oy = ys.toArray(new float[0][]);
+        c.oz = zs.toArray(new float[0][]);
+        c.oClosed = new boolean[closed.size()];
+        for (int i = 0; i < c.oClosed.length; i++) c.oClosed[i] = closed.get(i);
+        c.oCaps = caps(c.ox, c.oy, c.oz);
+    }
+
+    /** Puts the point s of the way along a ring's edge k (from point k to the next) at index n of lx, ly, lz. */
+    private static void along(float[] px, float[] py, float[] pz, int k, float s, float[] lx, float[] ly, float[] lz, int n) {
+        int next = (k + 1) % px.length;
+        lx[n] = px[k] + s * (px[next] - px[k]);
+        ly[n] = py[k] + s * (py[next] - py[k]);
+        lz[n] = pz[k] + s * (pz[next] - pz[k]);
     }
 
     /** Links each country to its menu entry for the current mode; countries without one are dimmed and skipped. */
@@ -312,15 +454,25 @@ final class GlobeView extends View {
         if (c != null) select(c, animate, true);
     }
 
-    /** Turns to c; tell says whether it's a new choice (the listener hears it) or the same one re-aimed after a panel moved. */
+    /** All countries: no country chosen, the whole earth in view, turned as it is now. An arrow chooses one again. */
+    void selectNone(boolean animate) {
+        trail.clear();
+        select(null, animate, true);
+    }
+
+    /**
+     * Turns to c, or zooms out to the whole earth for none (All countries); tell says whether it's a new choice (the
+     * listener hears it) or the same one re-aimed after a panel moved.
+     */
     private void select(Country c, boolean animate, boolean tell) {
+        stepTurn(AnimationUtils.currentAnimationTimeMillis()); // where a turn under way has got to is where the next starts
         selected = c;
         Rect area = freeArea();
         aimedAt.set(area);
-        double tLon = c.lon, tLat = Math.max(-75, Math.min(75, c.lat));
-        double tZoom = targetZoom(c, area);
+        double tLon = c != null ? c.lon : viewLon, tLat = c != null ? Math.max(-75, Math.min(75, c.lat)) : viewLat;
+        double tZoom = c != null ? targetZoom(c, area) : wholeEarth(area);
         float tShiftX = area.exactCenterX() - w() / 2f, tShiftY = area.exactCenterY() - h() / 2f;
-        anim.cancel();
+        turnStart = -1;
         if (animate && getWidth() > 0) {
             fromLon = viewLon;
             fromLat = viewLat;
@@ -332,7 +484,8 @@ final class GlobeView extends View {
             toZoom = tZoom;
             toShiftX = tShiftX;
             toShiftY = tShiftY;
-            anim.start();
+            turnStart = AnimationUtils.currentAnimationTimeMillis();
+            invalidate();
         } else {
             viewLon = tLon;
             viewLat = tLat;
@@ -351,8 +504,12 @@ final class GlobeView extends View {
         double wantPx = Math.min(area.width(), area.height()) * 0.17;
         double r = Math.sin(Math.toRadians(Math.max(c.radiusDeg, 0.3)));
         // Zoomed out all the way (Russia, the United States), the whole globe fits in the free area too.
-        double out = Math.min(1, baseRadius(area.width(), area.height()) / base);
-        return Math.max(out, Math.min(7, wantPx / (base * r)));
+        return Math.max(wholeEarth(area), Math.min(7, wantPx / (base * r)));
+    }
+
+    /** The zoom at which the whole globe fits in the free area. */
+    private double wholeEarth(Rect area) {
+        return Math.min(1, baseRadius(area.width(), area.height()) / baseRadius(w(), h()));
     }
 
     private static double baseRadius(int w, int h) {
@@ -360,14 +517,14 @@ final class GlobeView extends View {
     }
 
     /**
-     * Moves to the nearest available country in a screen direction (0 up, 1 right, 2 down, 3 left).
-     * Since the selected country is centred with north up, compass bearings match screen directions.
-     * The arrow opposite the last hop's undoes it: the nearest country that way is often another one.
+     * Moves to the next available country in a screen direction (0 up, 1 right, 2 down, 3 left): see next().
+     * The arrow opposite the last hop's undoes it: the next country that way is often another one.
      */
     boolean move(int dir) {
-        if (selected == null) {
-            selectCode("", true);
-            return selected != null;
+        if (selected == null) { // All countries: the one nearest the middle of the view is chosen first
+            Country near = nearestToView();
+            if (near != null) select(near, true, true);
+            return near != null;
         }
         Hop last = trail.peekLast();
         if (last != null && last.dir == (dir + 2) % 4 && last.from.group != null) {
@@ -375,36 +532,119 @@ final class GlobeView extends View {
             select(last.from, true, true);
             return true;
         }
-        double want = dir * 90.0;
-        double w = wrap180(want);
-        int vertical = Math.abs(w) < 1 ? 1 : Math.abs(Math.abs(w) - 180) < 1 ? -1 : 0;
-        Country best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (int pass = 0; pass < 2 && best == null; pass++) {
-            double maxDev = pass == 0 ? 60 : 85;
-            for (Country c : countries) {
-                if (c == selected || c.group == null) continue;
-                double d = distance(selected, c);
-                if (d < 1e-6) continue;
-                // Up/down must really go north/south: a great circle heading north from Canada
-                // crosses the pole into Scandinavia, and pressing up again would bounce back. By a degree, or
-                // less between neighbours closer than that (the islands of the Caribbean).
-                if (vertical != 0 && ((c.lat - selected.lat) * vertical < Math.min(1, 0.4 * Math.toDegrees(d))
-                        || Math.abs(wrap180(c.lon - selected.lon)) > 90)) continue;
-                double dev = Math.abs(wrap180(bearing(selected, c) - want));
-                if (dev > maxDev) continue;
-                double score = d * (1 + Math.pow(dev / 40.0, 2));
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = c;
-                }
-            }
-        }
+        Country best = next(countries, selected, dir);
         if (best == null) return false;
         if (trail.size() == TRAIL_MAX) trail.removeFirst();
         trail.addLast(new Hop(selected, dir));
         select(best, true, true);
         return true;
+    }
+
+    /** The available country whose centre is nearest the middle of the globe as it is turned now, or null. */
+    private Country nearestToView() {
+        double lo = Math.toRadians(viewLon), la = Math.toRadians(viewLat);
+        double x = Math.cos(la) * Math.cos(lo), y = Math.cos(la) * Math.sin(lo), z = Math.sin(la);
+        Country best = null;
+        double most = -2;
+        for (Country c : countries) {
+            if (c.group == null) continue;
+            double dot = c.lx * x + c.ly * y + c.lz * z;
+            if (dot > most) {
+                most = dot;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    /** How far off an arrow a country may lie: within 45° if any is, else wider, so that every one can be reached. */
+    private static final double[] CONES = {45, 60, 85};
+    /** A country off the arrow by up to this much is still taken if the land of all those within the cone is FAR times as far. */
+    private static final double SIDE_CONE = 60, FAR = 6;
+    /** A country this many degrees off the arrow counts as twice as far as one straight ahead. */
+    private static final double SPREAD = 40;
+
+    /**
+     * The available country an arrow (0 up, 1 right, 2 down, 3 left) leads to from one, or null. The globe shows that
+     * one centred with north up, so an arrow's direction on screen is the compass bearing, and the globe turns towards
+     * the next one's centre: that centre must lie within the cone around the arrow, so the hop goes the arrow's way.
+     * Only when the land of every country there is FAR times as far as a neighbour's a little more to the side is that
+     * neighbour taken: ▲ from Mongolia is Russia, not Norway beyond it; ◀ from Gibraltar is Portugal, not Antigua.
+     *
+     * Among them, a country counts as far as the mean of the way to its centre and the way to the nearest piece of its
+     * land lying that way, each stretched by how far off the arrow it lies. The land is what the eye sees beside the
+     * country shown: ▲ from Mongolia is Russia (whose centre lies far to the west), ▶ from Ireland is Britain rather
+     * than the tiny Isle of Man in between. The same arrow pressed again never comes back.
+     */
+    static Country next(List<Country> countries, Country from, int dir) {
+        double lo = Math.toRadians(from.lon), la = Math.toRadians(from.lat);
+        double cl = Math.cos(lo), sl = Math.sin(lo), cp = Math.cos(la), sp = Math.sin(la);
+        int ux = dir == 1 ? 1 : dir == 3 ? -1 : 0, uy = dir == 0 ? 1 : dir == 2 ? -1 : 0;
+        Country best = null;
+        double[] at = new double[4]; // turn()'s, for every point looked at
+        for (int i = 0; i < CONES.length && best == null; i++) {
+            double cone = CONES[i], tanCone = Math.tan(Math.toRadians(cone)), sideCone = Math.max(cone, SIDE_CONE);
+            double bestScore = Double.MAX_VALUE, sideScore = Double.MAX_VALUE;
+            Country side = null; // the best one within the wider side cone
+            double bestLand = 0, sideLand = 0;
+            for (Country c : countries) {
+                if (c == from || c.group == null) continue;
+                double d = distance(from, c);
+                if (d < 1e-6) continue;
+                // Up and down must go north and south: by a degree, or less between close neighbours (the Caribbean).
+                if (uy != 0 && (c.lat - from.lat) * uy < Math.min(1, 0.4 * Math.toDegrees(d))) continue;
+                double off = Math.abs(wrap180(bearing(from, c) - dir * 90.0));
+                if (off > sideCone) continue;
+                double centre = d * stretch(off);
+                if (centre / 2 >= (off <= cone ? Math.max(bestScore, sideScore) : sideScore)) continue; // can't win
+                double land = nearestLand(c, cl, sl, cp, sp, ux, uy, tanCone, at);
+                if (land == Double.MAX_VALUE) continue;
+                double score = (land + centre) / 2;
+                if (off <= cone && score < bestScore) {
+                    bestScore = score;
+                    bestLand = land;
+                    best = c;
+                }
+                if (score < sideScore) {
+                    sideScore = score;
+                    sideLand = land;
+                    side = c;
+                }
+            }
+            if (best != null && side != best && bestLand > FAR * sideLand) best = side;
+        }
+        return best;
+    }
+
+    private static double stretch(double degreesOff) {
+        double t = degreesOff / SPREAD;
+        return 1 + t * t;
+    }
+
+    /**
+     * How far c's nearest point (outline or centre) within the cone around the arrow (ux, uy on screen) lies from the
+     * screen's centre, in radians stretched by how far off the arrow it lies; MAX_VALUE when none does. The centre's
+     * longitude and latitude give cl, sl, cp, sp (cosines and sines), as project() takes them.
+     */
+    private static double nearestLand(Country c, double cl, double sl, double cp, double sp, int ux, int uy, double tanCone,
+                                      double[] at) {
+        double best = landAt(c.lx, c.ly, c.lz, cl, sl, cp, sp, ux, uy, tanCone, at);
+        for (int r = 0; r < c.px.length; r++) {
+            float[] xs = c.px[r], ys = c.py[r], zs = c.pz[r];
+            for (int k = 0; k < xs.length; k++) best = Math.min(best, landAt(xs[k], ys[k], zs[k], cl, sl, cp, sp, ux, uy, tanCone, at));
+        }
+        return best;
+    }
+
+    private static double landAt(double x, double y, double z, double cl, double sl, double cp, double sp, int ux, int uy,
+                                 double tanCone, double[] at) {
+        turn(x, y, z, cl, sl, cp, sp, at);
+        double east = at[0], north = at[1], depth = at[2], toward = at[3];
+        double along = east * ux + north * uy, across = Math.abs(east * uy - north * ux);
+        if (along <= 0 || across > tanCone * along) return Double.MAX_VALUE;
+        // More than 90° of longitude away, up and down would lead over the pole: north of Canada isn't Scandinavia.
+        if (uy != 0 && toward < 0) return Double.MAX_VALUE;
+        return Math.atan2(Math.sqrt(east * east + north * north), depth) * stretch(Math.toDegrees(Math.atan(across / along)));
     }
 
     private static double distance(Country a, Country b) {
@@ -433,15 +673,20 @@ final class GlobeView extends View {
     protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
+        stepTurn(AnimationUtils.currentAnimationTimeMillis());
         drawnSinceJump = true;
-        canvas.drawColor(0xFF05080F);
-        for (int i = 0; i < stars.length; i += 3) {
-            star.setAlpha((int) (255 * stars[i + 2]));
-            canvas.drawCircle(stars[i] * w, stars[i + 1] * h, 1.6f, star);
-        }
-
         float cx = w / 2f + shiftX, cy = h / 2f + shiftY;
         float R = (float) (baseRadius(w, h) * zoom);
+        // Zoomed in, the (opaque) ocean covers the whole view: the sky, its stars and the glow would all be hidden.
+        boolean sky = !coversView(cx, cy, R, w, h);
+        if (sky) {
+            canvas.drawColor(0xFF05080F);
+            for (int i = 0; i < stars.length; i += 3) {
+                star.setAlpha((int) (255 * stars[i + 2]));
+                canvas.drawCircle(stars[i] * w, stars[i + 1] * h, 1.6f, star);
+            }
+        }
+
         if (R != shaderR || cx != shaderCx || cy != shaderCy) {
             shaderMatrix.setScale(R, R);
             shaderMatrix.postTranslate(cx, cy);
@@ -451,27 +696,43 @@ final class GlobeView extends View {
             shaderCx = cx;
             shaderCy = cy;
         }
-        canvas.drawCircle(cx, cy, R * 1.12f, glow);
+        if (sky) canvas.drawCircle(cx, cy, R * 1.12f, glow);
         canvas.drawCircle(cx, cy, R, ocean);
 
         double l0 = Math.toRadians(viewLon), p0 = Math.toRadians(viewLat);
         float cl = (float) Math.cos(l0), sl = (float) Math.sin(l0), cp = (float) Math.cos(p0), sp = (float) Math.sin(p0);
 
-        drawGraticule(canvas, cx, cy, R, cl, sl, cp, sp);
+        float density = getResources().getDisplayMetrics().density, thin = Math.max(1f, 0.6f * density);
+        drawGraticule(canvas, cx, cy, R, cl, sl, cp, sp, thin);
 
-        float density = getResources().getDisplayMetrics().density;
-        stroke.setStrokeWidth(Math.max(1f, 0.6f * density));
-        for (Country c : countries) {
-            if (c == selected) continue;
-            fill.setColor(ranks.containsKey(c.code) ? EXPLORED : c.group != null ? LAND : LAND_EMPTY);
-            drawCountry(canvas, c, cx, cy, R, cl, sl, cp, sp, true);
+        stroke.setStrokeWidth(thin);
+        for (int i = 0; i < FILLS.length; i++) {
+            lands[i].rewind();
+            enclaves[i].rewind();
         }
+        outlines.rewind();
+        for (Country c : countries) {
+            // The chosen country, and enclaves of it (Lesotho in South Africa), are drawn after it, over the rest.
+            if (c == selected || (c.host != null && c.host == selected) || farSide(c, cl, sl, cp, sp)) continue;
+            Path into = (c.host == null ? lands : enclaves)[fillOf(c)];
+            for (int r = 0; r < c.px.length; r++) addRing(into, c.px[r], c.py[r], c.pz[r], c.caps, r, true, cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
+            for (int r = 0; r < c.ox.length; r++) addRing(outlines, c.ox[r], c.oy[r], c.oz[r], c.oCaps, r, c.oClosed[r], cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
+        }
+        fillAll(canvas, lands);
+        fillAll(canvas, enclaves);
+        if (!outlines.isEmpty()) canvas.drawPath(outlines, stroke);
         if (selected != null) {
             fill.setColor(SELECTED);
             stroke.setColor(Color.WHITE);
             stroke.setStrokeWidth(2f * density);
-            drawCountry(canvas, selected, cx, cy, R, cl, sl, cp, sp, true);
+            drawCountry(canvas, selected, cx, cy, R, cl, sl, cp, sp, w, h);
             stroke.setColor(BORDER);
+            stroke.setStrokeWidth(thin);
+            for (Country c : countries) {
+                if (c.host != selected || c == selected) continue;
+                fill.setColor(FILLS[fillOf(c)]);
+                drawCountry(canvas, c, cx, cy, R, cl, sl, cp, sp, w, h);
+            }
             // Tiny countries (Vatican, Monaco…) would be a few pixels: ring them so the selection is visible.
             float px = (float) Math.sin(Math.toRadians(selected.radiusDeg)) * R;
             if (px < 14 * density) {
@@ -517,14 +778,27 @@ final class GlobeView extends View {
     }
 
     private final float[] tmp = new float[3];
+    private final double[] turned = new double[4];
+
+    /**
+     * A unit vector seen from above the point whose longitude and latitude have these cosines and sines (cl, sl, cp,
+     * sp), north up: out gets how far east, north and towards the viewer (depth, below 0 on the far side) it lies, and
+     * how far towards that point's meridian (below 0 more than 90° of longitude away). The orthographic projection.
+     */
+    static void turn(double x, double y, double z, double cl, double sl, double cp, double sp, double[] out) {
+        double toward = x * cl + y * sl;     // cos(lat) * cos(lon - lon0)
+        out[0] = y * cl - x * sl;            // cos(lat) * sin(lon - lon0)
+        out[1] = cp * z - sp * toward;
+        out[2] = sp * z + cp * toward;
+        out[3] = toward;
+    }
 
     /** Orthographic projection of a unit vector; returns (x, y, depth) with depth < 0 on the far side. */
     private float[] project(double x, double y, double z, float cl, float sl, float cp, float sp) {
-        double X = y * cl - x * sl;          // cos(lat) * sin(lon - lon0)
-        double C = x * cl + y * sl;          // cos(lat) * cos(lon - lon0)
-        tmp[0] = (float) X;
-        tmp[1] = (float) (cp * z - sp * C);
-        tmp[2] = (float) (sp * z + cp * C);
+        turn(x, y, z, cl, sl, cp, sp, turned);
+        tmp[0] = (float) turned[0];
+        tmp[1] = (float) turned[1];
+        tmp[2] = (float) turned[2];
         return tmp;
     }
 
@@ -548,70 +822,207 @@ final class GlobeView extends View {
         return new float[]{p[0], p[1], p[2], (float) (Math.sin(Math.toRadians(Math.max(selected.radiusDeg, 0.3))) * R), cx, cy, R};
     }
 
-    private void drawCountry(Canvas canvas, Country c, float cx, float cy, float R,
-                             float cl, float sl, float cp, float sp, boolean outline) {
-        // Skip countries entirely on the far side.
-        double labelDepth = sp * c.lz + cp * (c.lx * cl + c.ly * sl);
-        if (labelDepth < -Math.sin(Math.toRadians(Math.min(c.radiusDeg, 89)))) return;
-        for (int r = 0; r < c.px.length; r++) {
-            float[] xs = c.px[r], ys = c.py[r], zs = c.pz[r];
-            path.reset();
-            boolean anyVisible = false;
-            float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+    /** Floats a ring takes in Country.caps: see caps(). */
+    static final int CAP = 5;
+    /**
+     * An outline's points closer than this on screen, in pixels, to the last one kept are left out: zoomed out, most of
+     * a coast's points fall within a pixel of each other, and leaving them out can't be seen.
+     */
+    private static final float MIN_STEP = 0.5f;
+
+    /**
+     * Each ring's bounding cap, CAP floats a ring: its centre as a unit vector (x, y, z), then the sine of its angular
+     * radius and the chord from its centre to its edge (both 2, so it's never skipped, when it's half the globe or more).
+     */
+    static float[] caps(float[][] px, float[][] py, float[][] pz) {
+        float[] caps = new float[px.length * CAP];
+        for (int r = 0; r < px.length; r++) {
+            float[] xs = px[r], ys = py[r], zs = pz[r];
+            int o = r * CAP;
+            caps[o + 3] = 2;
+            caps[o + 4] = 2;
+            double x = 0, y = 0, z = 0;
             for (int k = 0; k < xs.length; k++) {
-                float X = ys[k] * cl - xs[k] * sl;
-                float C = xs[k] * cl + ys[k] * sl;
-                float Y = cp * zs[k] - sp * C;
-                float depth = sp * zs[k] + cp * C;
-                if (depth >= 0) {
-                    anyVisible = true;
-                } else {
-                    // Behind the globe: pin the point to the horizon so the shape is cut off cleanly.
-                    float len = (float) Math.hypot(X, Y);
-                    if (len > 1e-6f) {
-                        X /= len;
-                        Y /= len;
-                    }
-                }
-                float sx = cx + X * R, sy = cy - Y * R;
-                if (k == 0) path.moveTo(sx, sy);
-                else path.lineTo(sx, sy);
-                if (sx < minX) minX = sx;
-                if (sx > maxX) maxX = sx;
-                if (sy < minY) minY = sy;
-                if (sy > maxY) maxY = sy;
+                x += xs[k];
+                y += ys[k];
+                z += zs[k];
             }
-            if (!anyVisible) continue;
-            if (maxX < 0 || minX > getWidth() || maxY < 0 || minY > getHeight()) continue; // off screen when zoomed
-            path.close();
-            canvas.drawPath(path, fill);
-            if (outline) canvas.drawPath(path, stroke);
+            double len = Math.sqrt(x * x + y * y + z * z);
+            if (len < 1e-9) continue;
+            x /= len;
+            y /= len;
+            z /= len;
+            double min = 1; // the cosine of the angle to the farthest point
+            for (int k = 0; k < xs.length; k++) min = Math.min(min, x * xs[k] + y * ys[k] + z * zs[k]);
+            caps[o] = (float) x;
+            caps[o + 1] = (float) y;
+            caps[o + 2] = (float) z;
+            if (min > 0) {
+                caps[o + 3] = (float) (Math.sqrt(1 - min * min) + 1e-4);
+                caps[o + 4] = (float) (Math.sqrt(2 * (1 - min)) + 1e-4);
+            }
+        }
+        return caps;
+    }
+
+    /** The index in FILLS of the colour c is filled in, when it isn't the chosen one. */
+    private int fillOf(Country c) {
+        return ranks.containsKey(c.code) ? 2 : c.group != null ? 1 : 0;
+    }
+
+    /** Whether the circle covers the whole view, its anti-aliased edge too. */
+    static boolean coversView(float cx, float cy, float R, int w, int h) {
+        float dx = Math.max(cx, w - cx), dy = Math.max(cy, h - cy), in = R - 1;
+        return in > 0 && dx * dx + dy * dy < in * in;
+    }
+
+    /** Fills each colour's countries, one colour after the other. */
+    private void fillAll(Canvas canvas, Path[] byFill) {
+        for (int i = 0; i < FILLS.length; i++) {
+            if (byFill[i].isEmpty()) continue;
+            fill.setColor(FILLS[i]);
+            canvas.drawPath(byFill[i], fill);
         }
     }
 
-    private void drawGraticule(Canvas canvas, float cx, float cy, float R, float cl, float sl, float cp, float sp) {
-        grid.setStrokeWidth(Math.max(1f, getResources().getDisplayMetrics().density * 0.6f));
-        for (int lon = -180; lon < 180; lon += 30) drawLine(canvas, cx, cy, R, cl, sl, cp, sp, lon, true);
-        for (int lat = -60; lat <= 60; lat += 30) drawLine(canvas, cx, cy, R, cl, sl, cp, sp, lat, false);
+    /** Whether c lies wholly on the far side of the globe. */
+    private static boolean farSide(Country c, float cl, float sl, float cp, float sp) {
+        double labelDepth = sp * c.lz + cp * (c.lx * cl + c.ly * sl);
+        return labelDepth < -Math.sin(Math.toRadians(Math.min(c.radiusDeg, 89)));
     }
 
-    private void drawLine(Canvas canvas, float cx, float cy, float R, float cl, float sl, float cp, float sp,
-                          int fixed, boolean meridian) {
-        path.reset();
-        boolean pen = false;
+    /** Fills c and outlines it (the whole of its rings), on its own, every point kept. */
+    private void drawCountry(Canvas canvas, Country c, float cx, float cy, float R, float cl, float sl, float cp, float sp, int w, int h) {
+        path.rewind();
+        if (!farSide(c, cl, sl, cp, sp)) {
+            for (int r = 0; r < c.px.length; r++) addRing(path, c.px[r], c.py[r], c.pz[r], c.caps, r, true, cx, cy, R, cl, sl, cp, sp, w, h, 0);
+        }
+        canvas.drawPath(path, fill);
+        canvas.drawPath(path, stroke);
+    }
+
+    /**
+     * Adds a ring (closed) or a line of an outline, where it shows as the globe is turned now, to into, leaving out
+     * points within minStep pixels of the last one kept.
+     */
+    private void addRing(Path into, float[] xs, float[] ys, float[] zs, float[] cap, int r, boolean closed,
+                         float cx, float cy, float R, float cl, float sl, float cp, float sp, int w, int h, float minStep) {
+        int o = r * CAP;
+        float capC = cap[o] * cl + cap[o + 1] * sl, depth = sp * cap[o + 2] + cp * capC;
+        if (depth < -cap[o + 3]) return; // all of it on the far side
+        if (depth > cap[o + 3]) {
+            // All of it on the near side, so on screen within its chord of where its centre is: off screen when zoomed?
+            float sx = cx + (cap[o + 1] * cl - cap[o] * sl) * R, sy = cy - (cp * cap[o + 2] - sp * capC) * R, reach = cap[o + 4] * R + 2;
+            if (sx + reach < 0 || sx - reach > w || sy + reach < 0 || sy - reach > h) return;
+        }
+        int least = closed ? 3 : 2;
+        int n = projectRing(xs, ys, zs, cx, cy, R, cl, sl, cp, sp, minStep * minStep);
+        if (n < 0) return; // none of it on the near side
+        // A speck of an island is drawn with every point it has, as before.
+        if (n < least && minStep > 0) n = projectRing(xs, ys, zs, cx, cy, R, cl, sl, cp, sp, 0);
+        float[] p = ringXY;
+        float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        float area = 0;
+        for (int k = 0, j = n - 1; k < n; j = k++) {
+            float x = p[2 * k], y = p[2 * k + 1];
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            area += p[2 * j] * y - x * p[2 * j + 1];
+        }
+        if (maxX < 0 || minX > w || maxY < 0 || minY > h) return; // off screen when zoomed
+        // All rings go round the same way, so where they overlap in one path they add up rather than cancel out.
+        if (area >= 0 || !closed) {
+            into.moveTo(p[0], p[1]);
+            for (int k = 1; k < n; k++) into.lineTo(p[2 * k], p[2 * k + 1]);
+        } else {
+            into.moveTo(p[2 * n - 2], p[2 * n - 1]);
+            for (int k = n - 2; k >= 0; k--) into.lineTo(p[2 * k], p[2 * k + 1]);
+        }
+        if (closed) into.close();
+    }
+
+    /**
+     * Projects a ring's points into ringXY, leaving out each within sqrt(minStep2) pixels of the last one kept. Returns
+     * how many it kept, or -1 when none of it is on the near side.
+     */
+    private int projectRing(float[] xs, float[] ys, float[] zs, float cx, float cy, float R,
+                            float cl, float sl, float cp, float sp, float minStep2) {
+        if (ringXY.length < 2 * xs.length) ringXY = new float[2 * xs.length];
+        float[] out = ringXY;
+        boolean anyVisible = false;
+        int n = 0;
+        float lastX = 0, lastY = 0;
+        double[] at = turned;
+        for (int k = 0; k < xs.length; k++) {
+            turn(xs[k], ys[k], zs[k], cl, sl, cp, sp, at);
+            float X = (float) at[0], Y = (float) at[1];
+            if (at[2] >= 0) {
+                anyVisible = true;
+            } else {
+                // Behind the globe: pin the point to the horizon so the shape is cut off cleanly.
+                float len = (float) Math.sqrt(X * X + Y * Y);
+                if (len > 1e-6f) {
+                    X /= len;
+                    Y /= len;
+                }
+            }
+            float sx = cx + X * R, sy = cy - Y * R;
+            if (n > 0) {
+                float dx = sx - lastX, dy = sy - lastY;
+                if (dx * dx + dy * dy < minStep2) continue;
+            }
+            out[2 * n] = sx;
+            out[2 * n + 1] = sy;
+            n++;
+            lastX = sx;
+            lastY = sy;
+        }
+        return anyVisible ? n : -1;
+    }
+
+    /** The graticule as unit vectors (x, y, z), a line each: meridians every 30°, then parallels, a point every 4°. */
+    private static final float[][] GRID = graticule();
+
+    private static float[][] graticule() {
+        List<float[]> lines = new ArrayList<>();
+        for (int lon = -180; lon < 180; lon += 30) lines.add(gridLine(lon, true));
+        for (int lat = -60; lat <= 60; lat += 30) lines.add(gridLine(lat, false));
+        return lines.toArray(new float[0][]);
+    }
+
+    private static float[] gridLine(int fixed, boolean meridian) {
+        List<Float> p = new ArrayList<>();
         for (int s = -180; s <= 180; s += 4) {
             if (meridian && (s < -90 || s > 90)) continue;
             double lo = Math.toRadians(meridian ? fixed : s), la = Math.toRadians(meridian ? s : fixed);
-            float[] p = project(Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la), cl, sl, cp, sp);
-            if (p[2] < 0) {
-                pen = false;
-                continue;
-            }
-            float sx = cx + p[0] * R, sy = cy - p[1] * R;
-            if (!pen) path.moveTo(sx, sy);
-            else path.lineTo(sx, sy);
-            pen = true;
+            p.add((float) (Math.cos(la) * Math.cos(lo)));
+            p.add((float) (Math.cos(la) * Math.sin(lo)));
+            p.add((float) Math.sin(la));
         }
-        canvas.drawPath(path, grid);
+        float[] a = new float[p.size()];
+        for (int i = 0; i < a.length; i++) a[i] = p.get(i);
+        return a;
+    }
+
+    private void drawGraticule(Canvas canvas, float cx, float cy, float R, float cl, float sl, float cp, float sp, float thin) {
+        grid.setStrokeWidth(thin);
+        gridPath.rewind();
+        for (float[] line : GRID) {
+            boolean pen = false;
+            for (int i = 0; i < line.length; i += 3) {
+                float[] p = project(line[i], line[i + 1], line[i + 2], cl, sl, cp, sp);
+                if (p[2] < 0) {
+                    pen = false;
+                    continue;
+                }
+                float sx = cx + p[0] * R, sy = cy - p[1] * R;
+                if (!pen) gridPath.moveTo(sx, sy);
+                else gridPath.lineTo(sx, sy);
+                pen = true;
+            }
+        }
+        canvas.drawPath(gridPath, grid);
     }
 }

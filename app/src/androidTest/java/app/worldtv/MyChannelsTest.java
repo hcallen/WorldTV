@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import androidx.media3.common.util.UnstableApi;
@@ -57,6 +58,103 @@ public class MyChannelsTest {
                 });
             }
         }
+    }
+
+    /**
+     * Owner (2026-12-18): a stream of your own can go in groups too. Hold OK in My channels opens its groups, as in
+     * every other list, with taking it out of My channels as one of the choices (before, Hold OK there removed it).
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void anOwnStreamCanBeAddedToAGroupFromMyChannels() {
+        String group = "Own streams test";
+        Runnable groups = Reach.keep(Reach.prefs("worldtv"), "groups");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            try {
+                for (boolean radio : new boolean[]{false, true}) {
+                    String list = radio ? "My stations" : "My channels";
+                    Channel made = Customs.make(radio, "Test own stream", "https://example.invalid/own", null);
+                    try {
+                        scenario.onActivity(a -> {
+                            Reach.call(a, "switchMode", radio);
+                            ((ChannelGroups) Reach.field(a, "channelGroups")).add(group, radio);
+                            Reach.call(a, "groupsChanged");
+                            Reach.call(Reach.field(a, "customs"), "addAll", Collections.singletonList(made));
+                            for (Group g : (List<Group>) Reach.field(a, "groups")) if (g.type == Group.CUSTOM) Reach.call(a, "openGroup", g);
+                            Reach.channelList(a).requestFocus();
+                            Reach.channelList(a).setSelection(position(a, "Test own stream"));
+                        });
+                        assertTrue(list + " never opened", Reach.waitFor(scenario, a -> "Test own stream".equals(highlighted(a))));
+                        scenario.onActivity(a -> {
+                            assertTrue("the keys: " + text(a), text(a).contains(KeyHints.lines(I18n.t("Hold OK  ·  change its groups, or remove it")).toString()));
+                            Reach.call(a, "longPressRow", position(a, "Test own stream"));
+                            assertTrue("Hold OK should open its groups", (boolean) Reach.call(a, "listPickerShowing"));
+                            List<String[]> items = (List<String[]>) Reach.field(a, "listPickerItems");
+                            String rows = labels(items);
+                            assertTrue("its groups: " + rows, rows.contains("☐  " + group));
+                            assertTrue("taking it out of " + list + ": " + rows, rows.contains("Remove from " + list));
+                            choose(a, items, "☐  " + group);
+                            List<Channel> in = ((ChannelGroups) Reach.field(a, "channelGroups")).list(group, radio);
+                            assertEquals("the group should hold it", 1, in.size());
+                            assertEquals(made.key(), in.get(0).key());
+                            assertTrue("it should still be in " + list, position(a, "Test own stream") >= 0);
+                            // Taken out of My channels, it stays in the group.
+                            Reach.call(a, "longPressRow", position(a, "Test own stream"));
+                            items = (List<String[]>) Reach.field(a, "listPickerItems");
+                            assertTrue("now in the group: " + labels(items), labels(items).contains("☑  " + group));
+                            choose(a, items, "Remove from " + list);
+                        });
+                        assertTrue("it should leave " + list, Reach.waitFor(scenario, a -> position(a, "Test own stream") < 0));
+                        scenario.onActivity(a -> assertEquals("the group keeps it", 1,
+                                ((ChannelGroups) Reach.field(a, "channelGroups")).list(group, radio).size()));
+                    } finally {
+                        scenario.onActivity(a -> Reach.call(Reach.field(a, "customs"), "remove", made));
+                    }
+                }
+            } finally {
+                scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+                groups.run();
+            }
+        }
+    }
+
+    /** Owner (2026-12-18): only your own can be deleted; a channel from the catalogs never gets that choice. */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aCatalogChannelCantBeDeleted() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Channel catalog = Reach.read(scenario, a -> Reach.singleStreamChannels(a, 1).get(0));
+            scenario.onActivity(a -> {
+                for (Group g : (List<Group>) Reach.field(a, "groups")) if (g.type == Group.CUSTOM) Reach.call(a, "openGroup", g);
+                Reach.call(a, "showGroupsOf", catalog, -1, Reach.channelList(a), (Runnable) () -> { });
+                assertTrue("its groups should open", (boolean) Reach.call(a, "listPickerShowing"));
+                String rows = labels((List<String[]>) Reach.field(a, "listPickerItems"));
+                assertFalse("a catalog channel offered to be deleted: " + rows, rows.contains("Remove from"));
+                Reach.call(a, "hideListPicker");
+            });
+        }
+    }
+
+    private static String labels(List<String[]> items) {
+        StringBuilder out = new StringBuilder();
+        for (String[] item : items) out.append(item[1]).append('\n');
+        return out.toString();
+    }
+
+    /** Chooses the row whose label starts with this. */
+    private static void choose(MainActivity a, List<String[]> items, String label) {
+        for (int i = 0; i < items.size(); i++) {
+            if (!items.get(i)[1].contains(label)) continue;
+            ((android.widget.ListView) Reach.field(a, "listPickerList")).performItemClick(null, i, i);
+            return;
+        }
+        throw new AssertionError("no choice " + label + " in " + labels(items));
+    }
+
+    private static String text(MainActivity a) {
+        return ((android.widget.TextView) Reach.field(a, "hintsView")).getText().toString();
     }
 
     /** Its row in the list, or -1. */

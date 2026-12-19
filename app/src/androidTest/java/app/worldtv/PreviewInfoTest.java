@@ -80,7 +80,7 @@ public class PreviewInfoTest {
                 pane.record(stats, 1_100_000, never, null, null, false);
                 pane.record(stats, 1_124_000, null, null, null, false); // and 24 more: half a minute in all
                 Reach.call(a, "recordPlayTime");
-                assertEquals("Watched once  ·  under a minute", line.getText().toString());
+                assertEquals("Watched under a minute  ·  once", line.getText().toString());
                 assertEquals(View.VISIBLE, line.getVisibility());
 
                 for (int i = 0; i < 2; i++) {
@@ -89,7 +89,7 @@ public class PreviewInfoTest {
                     pane.record(stats, 2_000_000 + i * 10_000_000L + 65 * Stats.MINUTE, null, null, null, false);
                 }
                 Reach.call(a, "recordPlayTime");
-                assertEquals("Watched 3 times  ·  2 h 10 min", line.getText().toString());
+                assertEquals("Watched 2 h 10 min  ·  3 times", line.getText().toString());
             });
             assertTrue(Reach.waitFor(scenario, PreviewInfoTest::settled));
             scenario.onActivity(a -> assertEquals("the lines under the preview moved when the line had something to say", before[0], places(a)));
@@ -103,12 +103,12 @@ public class PreviewInfoTest {
                 pane.record((Stats) Reach.field(a, "stats"), 50_000_000, never, null, null, false);
                 pane.record((Stats) Reach.field(a, "stats"), 50_000_000 + 20 * Stats.MINUTE, null, null, null, false);
                 Reach.call(a, "recordPlayTime");
-                assertEquals("written to while it was out of sight", "Watched 3 times  ·  2 h 10 min", ((TextView) Reach.field(a, "nowWatched")).getText().toString());
+                assertEquals("written to while it was out of sight", "Watched 2 h 10 min  ·  3 times", ((TextView) Reach.field(a, "nowWatched")).getText().toString());
                 // At once, not with the next half-minute note.
                 Reach.call(a, "hideSettings");
                 assertTrue("the browse screen isn't back", ((View) Reach.field(a, "nowName")).isShown());
                 assertEquals("the line wasn't brought up to date when the browse screen showed again",
-                        "Watched 4 times  ·  2 h 30 min", ((TextView) Reach.field(a, "nowWatched")).getText().toString());
+                        "Watched 2 h 30 min  ·  4 times", ((TextView) Reach.field(a, "nowWatched")).getText().toString());
             });
         }
     }
@@ -152,13 +152,13 @@ public class PreviewInfoTest {
                         at += 1_000_000;
                     }
                     Reach.call(a, "recordPlayTime"); // the half-minute note, with the Guide open
-                    assertEquals("Watched 3 times  ·  2 h 10 min", guideLine(a, rows[0]));
+                    assertEquals("Watched 2 h 10 min  ·  3 times", guideLine(a, rows[0]));
                     ((ListView) Reach.field(a, "guideList")).setSelection(rows[1]);
                 });
                 // At once (within three seconds here), not with the next half-minute note.
                 assertTrue("the line stayed for a channel never watched", Reach.waitFor(scenario, a -> guideLine(a, rows[1]).equals("no line"), 3_000));
                 scenario.onActivity(a -> ((ListView) Reach.field(a, "guideList")).setSelection(rows[0]));
-                assertTrue("back on the channel, its line isn't", Reach.waitFor(scenario, a -> guideLine(a, rows[0]).equals("Watched 3 times  ·  2 h 10 min"), 3_000));
+                assertTrue("back on the channel, its line isn't", Reach.waitFor(scenario, a -> guideLine(a, rows[0]).equals("Watched 2 h 10 min  ·  3 times"), 3_000));
             } finally {
                 scenario.onActivity(a -> Reach.call(a, "hideGuide"));
             }

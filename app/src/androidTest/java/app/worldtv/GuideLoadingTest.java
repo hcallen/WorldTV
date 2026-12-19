@@ -317,6 +317,32 @@ public class GuideLoadingTest {
         }
     }
 
+    /**
+     * The Guide opened before the channel list has come ("Loading the guide…"): its time line and day are today's
+     * from now on, not 1970's (4:00 PM onward on a TV in California), and they stay so once the rows come.
+     */
+    @Test
+    public void theTimeLineShowsNowWhileTheGuideLoads() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                Object tv = Reach.field(a, "tv"), data = Reach.field(tv, "data");
+                Reach.set(tv, "data", null); // as before the channel list has arrived
+                try {
+                    Reach.call(a, "showGuide");
+                    assertEquals("Loading the guide…", ((TextView) Reach.field(a, "guideEmpty")).getText().toString());
+                    long from = (long) Reach.field(Reach.field(a, "guideTimes"), "from"), now = System.currentTimeMillis();
+                    assertTrue("the time line starts " + (now - from) / 60_000 + " min ago", from <= now && now - from < 60 * 60_000);
+                    String today = new java.text.SimpleDateFormat("MMM d", java.util.Locale.US).format(new java.util.Date(now));
+                    String day = ((TextView) Reach.field(a, "guideDay")).getText().toString();
+                    assertTrue("the day: " + day, day.endsWith(today));
+                } finally {
+                    Reach.set(tv, "data", data);
+                }
+            });
+        }
+    }
+
     /** The keys at the bottom take the Guide's rows no room in any language: three lines at most, with which five show. */
     @Test
     public void theKeysLeaveRoomForFiveRowsInEveryLanguage() {
@@ -325,22 +351,32 @@ public class GuideLoadingTest {
                 TextView keys = (TextView) Reach.field(a, "guideKeys");
                 StringBuilder tall = new StringBuilder();
                 int most = 3;
+                boolean fromMenu = (boolean) Reach.field(a, "listFromMenu");
+                View menu = (View) Reach.field(a, "leftList");
                 try {
                     for (String lang : I18n.CODES) {
                         if (lang.equals("auto")) continue;
                         I18n.set(lang);
-                        Reach.call(a, "showGuideKeys", (Object) null);
-                        keys.setMinHeight(0);
-                        keys.measure(View.MeasureSpec.makeMeasureSpec(keys.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
-                        int lines = keys.getLineCount();
-                        if (lines > most) {
-                            tall.append(lang).append(' ').append(lines).append(": ");
-                            for (int i = 0; i < lines; i++) tall.append((int) keys.getLayout().getLineWidth(i)).append(' ');
-                            tall.append("of ").append(keys.getWidth()).append("; ");
+                        // The three ways they show: opened from the menu, with the menu closed again (BACK then leaves,
+                        // and says so), and the menu's own keys while it is open over the Guide, starting beside it.
+                        for (int state = 0; state < 3; state++) {
+                            Reach.set(a, "listFromMenu", state != 1);
+                            Reach.call(a, "showGuideKeys", state == 2 ? menu : null);
+                            keys.setMinHeight(0);
+                            keys.measure(View.MeasureSpec.makeMeasureSpec(keys.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+                            int lines = keys.getLineCount();
+                            if (lines > most) {
+                                tall.append(lang).append(" (").append(state == 0 ? "from the menu" : state == 1 ? "menu closed" : "menu open")
+                                        .append(") ").append(lines).append(": ");
+                                for (int i = 0; i < lines; i++) tall.append((int) keys.getLayout().getLineWidth(i)).append(' ');
+                                tall.append("of ").append(keys.getWidth()).append("; ");
+                            }
                         }
                     }
                 } finally {
                     I18n.set("en");
+                    Reach.set(a, "listFromMenu", fromMenu);
+                    Reach.call(a, "showGuideKeys", (Object) null);
                 }
                 assertEquals("languages whose keys take more than " + most + " lines", "", tall.toString());
             });

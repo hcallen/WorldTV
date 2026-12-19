@@ -124,10 +124,10 @@ final class I18nGreek {
         g("Played most often", "Όσα άκουσες πιο συχνά");
         g("Watched longest", "Όσα είδες περισσότερη ώρα");
         g("Played longest", "Όσα άκουσες περισσότερη ώρα");
-        g("Watched once", "Το είδες μία φορά");
-        g("Watched %d times", "Το είδες %d φορές");
-        g("Played once", "Τον άκουσες μία φορά");
-        g("Played %d times", "Τον άκουσες %d φορές");
+        g("Watched %s", "Το είδες %s");
+        g("Listened %s", "Τον άκουσες %s");
+        g("once", "μία φορά");
+        g("%d times", "%d φορές");
         g("Move up or down", "Μετακίνηση πάνω ή κάτω");
         g("▲ ▼  ·  move it", "▲ ▼  ·  μετακίνηση");
         g("OK  ·  leave it here", "OK  ·  άφησέ το εδώ");
@@ -140,6 +140,8 @@ final class I18nGreek {
         g("Delete the group “%s”?", "Διαγραφή της ομάδας «%s»;");
         g("A group with this name already exists", "Υπάρχει ήδη ομάδα με αυτό το όνομα");
         g("Added to %s", "Προστέθηκε στην ομάδα «%s»");
+        g("Hold OK  ·  change its groups, or remove it", "Κράτα OK  ·  αλλαγή ομάδων ή αφαίρεση");
+        g("Remove from %s", "Αφαίρεση από «%s»");
         g("Removed from %s", "Αφαιρέθηκε από την ομάδα «%s»");
         g("Not in a group", "Δεν ανήκει σε ομάδα");
         g("No groups yet.\nHold OK on a channel to add it to one.", "Δεν υπάρχουν ακόμη ομάδες.\nΚράτησε πατημένο το OK σε ένα κανάλι για να το προσθέσεις σε μία.");
@@ -293,6 +295,7 @@ final class I18nGreek {
         g("Sync & data", "Συγχρονισμός & δεδομένα");
         g("Hold OK  ·  remove", "Κράτα OK  ·  αφαίρεση");
         g("◀ ▶  ·  other filters", "◀ ▶  ·  άλλα φίλτρα");
+        g("◀  ·  other filters", "◀  ·  άλλα φίλτρα");
         g("◀ ▶  ·  more for this group", "◀ ▶  ·  περισσότερα για αυτή την ομάδα");
         g("OK  ·  choose", "OK  ·  επιλογή");
 
@@ -302,6 +305,8 @@ final class I18nGreek {
         g("OK  open   ·   BACK  close", "OK  άνοιγμα   ·   ΠΙΣΩ  κλείσιμο");
         g("Hold ▲  filters", "Κράτα ▲  φίλτρα");
         g("▼  back to the globe", "▼  επιστροφή στην υδρόγειο");
+        g("▲ ▼  back to the globe", "▲ ▼  επιστροφή στην υδρόγειο");
+        g("▲ ▼ ▶  back to the globe", "▲ ▼ ▶  επιστροφή στην υδρόγειο");
         g("No channels match these filters", "Δεν ταιριάζει κανένα κανάλι με αυτά τα φίλτρα");
         g("▲ at the top  ·  TV or radio", "▲ στην κορυφή  ·  TV ή ραδιόφωνο");
         g("▲ ▼  next country", "▲ ▼  επόμενη χώρα");
@@ -373,6 +378,8 @@ final class I18nGreek {
 
         // ---- Updates
         g("Check for updates", "Έλεγχος για ενημερώσεις");
+        g("Check for updates automatically", "Αυτόματος έλεγχος για ενημερώσεις");
+        g("Looks for a new version when WorldTV starts", "Ψάχνει για νέα έκδοση όταν ανοίγει το WorldTV");
         g("Installed version: %s", "Εγκατεστημένη έκδοση: %s");
         g("Version %s is available", "Η έκδοση %s είναι διαθέσιμη");
         g("Check", "Έλεγχος");
@@ -420,7 +427,6 @@ final class I18nGreek {
         g("▲ at the top  ·  choose or edit the group", "▲ στην κορυφή  ·  επιλογή ή επεξεργασία ομάδας");
         g("▲ at the top  ·  go to the filters", "▲ στην κορυφή  ·  μετάβαση στα φίλτρα");
         g("Hold ▲ ▼  ·  jump by letter", "Κράτα ▲ ▼  ·  μετάβαση ανά γράμμα");
-        g("Hold OK  ·  remove from this list", "Κράτα OK  ·  αφαίρεση από αυτή τη λίστα");
         g("◀ ▶  ·  TV or Radio", "◀ ▶  ·  TV ή ραδιόφωνο");
         g("▶  ·  filters", "▶  ·  φίλτρα");
         g("▼  ·  back to the menu", "▼  ·  επιστροφή στο μενού");
@@ -445,7 +451,9 @@ final class I18nGreek {
         g("Press OK again", "Πάτησε ξανά OK");
 
         // ---- About and privacy
-        g("TV channels: iptv-org, Free-TV and Famelack  ·  Radio: radio-browser.info", "Κανάλια TV: iptv-org, Free-TV και Famelack  ·  Ραδιόφωνο: radio-browser.info");
+        g("Sources", "Πηγές");
+        g("iptv-org, Free-TV and Famelack", "iptv-org, Free-TV και Famelack");
+        g("radio-browser.info", "radio-browser.info"); // a name, the same in every language
         g("Privacy", "Απόρρητο");
         g("No accounts, ads or tracking", "Χωρίς λογαριασμούς, διαφημίσεις ή παρακολούθηση χρήσης");
         g("WorldTV collects no data about you.", "Το WorldTV δεν συλλέγει δεδομένα για σένα.");
@@ -466,7 +474,6 @@ final class I18nGreek {
         g("No channels with a guide right now.", "Αυτή τη στιγμή δεν υπάρχουν κανάλια με οδηγό.");
         g("OK again  ·  watch full screen", "Ξανά OK  ·  προβολή σε πλήρη οθόνη");
         g("◀ ▶  ·  earlier or later programs", "◀ ▶  ·  προηγούμενες ή επόμενες εκπομπές");
-        g("BACK  ·  close the Guide", "ΠΙΣΩ  ·  κλείσιμο του Οδηγού");
         g("Program guide", "Οδηγός προγράμματος");
         g("WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.", "Το WorldTV κατεβάζει το πρόγραμμα των καναλιών από το iptv-org, το i.mjh.nz (στο GitHub) και το epg.kanya.io, για τον Οδηγό και τα στοιχεία καναλιού σε πλήρη οθόνη.");
         g("Over the internet", "Μέσω διαδικτύου");
@@ -474,7 +481,8 @@ final class I18nGreek {
         g("On your home network", "Στο οικιακό σου δίκτυο");
         g("While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats and Recent, change settings, add channels and download backups.", "Όσο το WorldTV είναι ανοιχτό, κάθε συσκευή στο σπίτι μπορεί να χρησιμοποιεί τον συνοδευτικό ιστότοπο: να βλέπει το όνομα, το μοντέλο, την έκδοση Android και τη διεύθυνση αυτής της τηλεόρασης στο οικιακό δίκτυο, καθώς και τα στατιστικά και τα Πρόσφατα, να αλλάζει ρυθμίσεις, να προσθέτει κανάλια και να κατεβάζει αντίγραφα ασφαλείας.");
         g("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.", "Άλλες τηλεοράσεις στο σπίτι με το WorldTV μπορούν να δουν το όνομα, το μοντέλο και τον αριθμό ομάδων αυτής της τηλεόρασης. Λαμβάνουν ή αντικαθιστούν τη διαμόρφωσή της μόνο αφού επιλέξεις «Να επιτραπεί» σε αυτή την τηλεόραση.");
-        g("WorldTV hosts no video or audio; it only plays publicly listed streams.", "Το WorldTV δεν φιλοξενεί βίντεο ή ήχο. Παίζει μόνο ροές που είναι δημόσια καταχωρισμένες.");
+        g("WorldTV hosts no video or audio", "Το WorldTV δεν φιλοξενεί βίντεο ή ήχο");
+        g("It only plays publicly listed streams.", "Παίζει μόνο ροές που είναι δημόσια καταχωρισμένες.");
 
         // ---- TV categories (iptv-org)
         g("Animation", "Κινούμενα σχέδια");

@@ -36,21 +36,34 @@ public class AuditFixesTest {
     @Test
     public void aHeldChannelKeyGoesOnAtAPaceNotWithEveryRepeat() {
         long acted = 10_000;
-        assertTrue("the press itself", MainActivity.heldKeyActs(0, acted + 5, acted, MainActivity.ZAP_HOLD_MS));
-        assertFalse("a repeat 50 ms later", MainActivity.heldKeyActs(1, acted + 50, acted, MainActivity.ZAP_HOLD_MS));
-        assertFalse("and 250 ms later", MainActivity.heldKeyActs(5, acted + 250, acted, MainActivity.ZAP_HOLD_MS));
-        assertTrue("300 ms later it goes on", MainActivity.heldKeyActs(6, acted + 300, acted, MainActivity.ZAP_HOLD_MS));
+        assertTrue("the press itself", MainActivity.heldKeyActs(0, acted + 5, acted, MainActivity.ZAP_HOLD_MS, acted + 5));
+        assertFalse("a repeat 50 ms later", MainActivity.heldKeyActs(1, acted + 50, acted, MainActivity.ZAP_HOLD_MS, acted + 50));
+        assertFalse("and 250 ms later", MainActivity.heldKeyActs(5, acted + 250, acted, MainActivity.ZAP_HOLD_MS, acted + 250));
+        assertTrue("300 ms later it goes on", MainActivity.heldKeyActs(6, acted + 300, acted, MainActivity.ZAP_HOLD_MS, acted + 300));
         // One second of holding, a repeat every 50 ms: four channels, not twenty.
         int changes = 0;
         long last = 0;
         for (int repeat = 0; repeat < 20; repeat++) {
             long t = 50_000 + repeat * 50L;
-            if (MainActivity.heldKeyActs(repeat, t, last, MainActivity.ZAP_HOLD_MS)) {
+            if (MainActivity.heldKeyActs(repeat, t, last, MainActivity.ZAP_HOLD_MS, t)) {
                 changes++;
                 last = t;
             }
         }
         assertEquals(4, changes);
+    }
+
+    /**
+     * On a busy TV the repeats of a held key wait in the queue and were all acted on after it was let go: the globe
+     * went on hopping. A repeat that has waited longer than a moment is dropped; the press itself never is.
+     */
+    @Test
+    public void repeatsThatWaitedForABusyTvAreDropped() {
+        long acted = 10_000, repeatAt = acted + 400;
+        assertTrue("handled on time", MainActivity.heldKeyActs(3, repeatAt, acted, GlobeView.HOP_MS, repeatAt + 20));
+        assertTrue("a little late", MainActivity.heldKeyActs(3, repeatAt, acted, GlobeView.HOP_MS, repeatAt + 150));
+        assertFalse("handled 0.4 s after it was sent", MainActivity.heldKeyActs(3, repeatAt, acted, GlobeView.HOP_MS, repeatAt + 400));
+        assertTrue("the press acts however late", MainActivity.heldKeyActs(0, repeatAt, acted, GlobeView.HOP_MS, repeatAt + 2_000));
     }
 
     /**

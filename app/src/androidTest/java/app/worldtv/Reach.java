@@ -228,6 +228,17 @@ final class Reach {
         throw new AssertionError("no " + method + " with " + args.length + " arguments");
     }
 
+    /** Holds a key down, as a remote does: a press with a few repeats, then the release. */
+    static void hold(int key) {
+        android.app.Instrumentation keys = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();
+        long down = android.os.SystemClock.uptimeMillis();
+        for (int repeat = 0; repeat <= 4; repeat++) {
+            keys.sendKeySync(new android.view.KeyEvent(down, android.os.SystemClock.uptimeMillis(), android.view.KeyEvent.ACTION_DOWN, key, repeat));
+        }
+        keys.sendKeySync(new android.view.KeyEvent(down, android.os.SystemClock.uptimeMillis(), android.view.KeyEvent.ACTION_UP, key, 0));
+        keys.waitForIdleSync();
+    }
+
     /** Switches to TV and waits until the channel list is read. */
     static void tv(ActivityScenario<MainActivity> scenario) {
         scenario.onActivity(a -> call(a, "switchMode", false));

@@ -9,7 +9,7 @@ final class Palette {
 
     /** The page: black, as in Rewind, with only the menu on the left in blue (owner, 2026-12-17). */
     static final int BG = 0xFF08090A,
-            /** The menu on the left, and Settings' sections: a deep blue, and its open entry's shade. */
+            /** The menu on the left: a deep blue, and its open entry's shade (Settings' open section has that shade too, on a dark panel). */
             MENU = 0xFF0D2A52, MENU_ON = 0xFF1A4580,
             /** Counts in the menu: lighter than MUTED, which is too dim on blue. */
             MENU_MUTED = 0xFFB8C7DB,

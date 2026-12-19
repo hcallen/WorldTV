@@ -50,8 +50,9 @@ final class GuideDrawing {
         return labels;
     }
 
-    /** Lets go of the items and their words (the items have changed). */
+    /** Lets go of the items and their words, and of the labels (they have changed). */
     void forget() {
+        labels = null;
         items = null;
         words = null;
         rooms = null;

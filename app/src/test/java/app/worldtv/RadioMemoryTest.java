@@ -21,6 +21,8 @@ public class RadioMemoryTest {
     /** What each list holds: by country code, by searched name, or by language, as the directory is asked. */
     private final Map<String, Integer> sizes = new java.util.concurrent.ConcurrentHashMap<>();
     private final AtomicInteger asked = new AtomicInteger();
+    /** The directory stops answering from this station of a list on. */
+    private volatile int gone = Integer.MAX_VALUE;
 
     @Before
     public void start() throws IOException {
@@ -46,6 +48,7 @@ public class RadioMemoryTest {
         Integer size = list != null ? sizes.get(list) : null;
         if (size == null) return TestServer.reply(404, "", "");
         int from = Integer.parseInt(params.getOrDefault("offset", "0"));
+        if (from >= gone) return TestServer.reply(503, "", "");
         int until = Math.min(size, from + Integer.parseInt(params.getOrDefault("limit", "100000")));
         StringBuilder b = new StringBuilder("[");
         for (int i = from; i < until; i++) {
@@ -96,7 +99,7 @@ public class RadioMemoryTest {
     }
 
     @Test
-    public void refreshListsForgetsEveryListInMemory() throws Exception {
+    public void refreshListsMakesEveryListInMemoryDue() throws Exception {
         sizes.put("AA", 2);
         sizes.put("jazz", 3);
         sizes.put("german", 1);
@@ -104,11 +107,45 @@ public class RadioMemoryTest {
         radio.search("jazz", added -> true);
         radio.byLanguage("de");
         assertEquals(3, radio.fetched.size());
-        radio.clear();
-        assertTrue("the searches were kept", radio.searches.isEmpty());
-        assertTrue(radio.byCountry.isEmpty());
-        assertTrue(radio.byLanguage.isEmpty());
-        assertTrue(radio.fetched.isEmpty());
+        radio.makeDue();
+        sizes.put("AA", 4);
+        sizes.put("jazz", 5);
+        sizes.put("german", 6);
+        assertEquals(4, radio.byCountry("AA", added -> true).size());
+        assertEquals(5, radio.search("jazz", added -> true).size());
+        assertEquals(6, radio.byLanguage("de").size());
+    }
+
+    /** The older list stands in only for one that didn't come at all: never after part of the new one, nor for a viewer who moved on. */
+    @Test
+    public void theOlderListIsntShownAfterPartOfTheNewOne() throws Exception {
+        sizes.put("AA", 3_000); // two pages
+        radio.byCountry("AA", added -> true);
+        radio.makeDue();
+        List<Integer> told = new ArrayList<>();
+        gone = 2_000;
+        try {
+            radio.byCountry("AA", added -> told.add(added.size()));
+            fail("half a list was taken as whole");
+        } catch (Http.Status expected) {
+            assertEquals(503, expected.code);
+        }
+        assertEquals("stations already listed came again", List.of(2_000), told);
+
+        told.clear();
+        gone = 0;
+        assertEquals("the older list, whole", 3_000, radio.byCountry("AA", added -> told.add(added.size())).size());
+        assertEquals(List.of(3_000), told);
+
+        told.clear();
+        gone = Integer.MAX_VALUE;
+        try {
+            radio.byCountry("AA", added -> told.add(added.size()) && false);
+            fail("the country went on after it was stopped");
+        } catch (IOException cancelled) {
+            assertEquals("Cancelled", cancelled.getMessage());
+        }
+        assertEquals("told again after it was stopped", List.of(2_000), told);
     }
 
     /** The viewer moved on: a list kept in memory is stopped there too, as one being downloaded is. */

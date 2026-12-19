@@ -499,8 +499,8 @@ public class GroupSortDeviceTest {
     }
 
     /**
-     * Two streams of one channel are two entries, to put in order, but one channel: Random has nothing to pick
-     * from. And with a single entry the keys don't mention sorting.
+     * Two streams of one channel are two entries, to put in order and to watch side by side (owner, 2026-12-19), but one
+     * channel: Random has nothing to pick from. And with a single entry the keys don't mention sorting.
      */
     @Test
     public void aGroupOfOneChannelsStreamsHasNoRandom() {
@@ -525,7 +525,7 @@ public class GroupSortDeviceTest {
                 LinearLayout row = (LinearLayout) Reach.call(a, "filterRow", false);
                 List<Object> tags = new ArrayList<>();
                 for (int i = 0; i < row.getChildCount(); i++) tags.add(row.getChildAt(i).getTag());
-                assertEquals(Arrays.asList("group", "sort", "edit"), tags);
+                assertEquals(Arrays.asList("group", "sort", "edit", "multi"), tags);
             });
             assertTrue(Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario,
                     a -> keysSay(a, "▲ at the top  ·  choose, sort or edit the group")));

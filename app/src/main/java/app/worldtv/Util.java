@@ -21,11 +21,16 @@ import java.util.Map;
 final class Util {
     private Util() {}
 
+    /** A country's ISO code, in capitals: GB for iptv-org's "UK". */
+    static String isoCode(String code) {
+        String c = code.toUpperCase(Locale.ROOT);
+        return c.equals("UK") ? "GB" : c;
+    }
+
     /** Emoji flag for a two-letter country code. */
     static String flag(String code) {
         if (code == null || code.length() != 2) return "🌐";
-        String c = code.toUpperCase(Locale.US);
-        if (c.equals("UK")) c = "GB";
+        String c = isoCode(code);
         char a = c.charAt(0), b = c.charAt(1);
         if (a < 'A' || a > 'Z' || b < 'A' || b > 'Z') return "🌐";
         return new String(Character.toChars(0x1F1E6 + (a - 'A'))) + new String(Character.toChars(0x1F1E6 + (b - 'A')));
@@ -51,23 +56,30 @@ final class Util {
         return s.isEmpty() ? null : s;
     }
 
+    /** Something holds more than it may: it would the next time too. */
+    static final class TooLarge extends IOException {
+        TooLarge(long max) {
+            super("Too large: more than " + max + " bytes");
+        }
+    }
+
     /**
      * Copies a stream to its end.
      *
-     * @throws IOException when it holds more than {@code max} bytes
+     * @throws TooLarge when it holds more than {@code max} bytes
      */
     static long copy(InputStream in, OutputStream out, long max) throws IOException {
         byte[] buf = new byte[16384];
         long total = 0;
         for (int n; (n = in.read(buf)) != -1; ) {
             total += n;
-            if (total > max) throw new IOException("Too large: more than " + max + " bytes");
+            if (total > max) throw new TooLarge(max);
             out.write(buf, 0, n);
         }
         return total;
     }
 
-    /** @throws IOException when the stream holds more than {@code max} bytes */
+    /** @throws TooLarge when the stream holds more than {@code max} bytes */
     static byte[] readAll(InputStream in, int max) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
         copy(in, out, max);
@@ -258,5 +270,12 @@ final class Util {
             if (k > 0 && (k >= maxFiles || bytes > keepBytes)) //noinspection ResultOfMethodCallIgnored
                 f.delete();
         }
+    }
+
+    static final long MINUTE_MS = 60_000;
+
+    /** Milliseconds until the clock starts its next step (a minute, a quarter of an hour); a second at least, so a timer that is early isn't late. */
+    static long untilNext(long now, long step) {
+        return Math.max(1000, step - Math.floorMod(now, step));
     }
 }

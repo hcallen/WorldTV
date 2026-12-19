@@ -110,44 +110,44 @@ final class RadioRepository {
         return out;
     }
 
-    private synchronized void forget() {
-        directoryCountries = null;
-        countries = null;
-        popular = null;
-        byCountry.clear();
-        byLanguage.clear();
-        searches.clear();
+    /**
+     * Refresh stations, and Settings, Refresh lists now: every list is due, also the ones on disk (their time is 0,
+     * see {@link #saved}). Each is kept until its download replaces it, for when there is none to be had.
+     */
+    synchronized void makeDue() {
         fetched.clear();
-    }
-
-    /** Settings, Refresh lists now: everything is downloaded afresh, also what was kept on disk. */
-    synchronized void clear() {
-        forget();
         File[] kept = dir != null ? dir.listFiles((d, name) -> name.endsWith(".bin")) : null;
         if (kept != null) for (File f : kept) //noinspection ResultOfMethodCallIgnored
-            f.delete();
+            f.setLastModified(0);
     }
 
+    /** The countries with stations; older ones when they are due and can't be had ({@link #cachedCountries} is null then). */
     List<Group> countries() throws IOException {
         List<Group> c = cachedCountries();
         if (c != null) return c;
-        List<Group> found = saved(COUNTRIES, in -> {
-            List<Group> l = new ArrayList<>();
-            for (int n = in.readInt(); n > 0; n--) l.add(new Group(Group.COUNTRY, in.readUTF(), in.readUTF(), in.readInt()));
-            return l;
-        });
+        List<Group> found = saved(COUNTRIES, RadioRepository::readCountries, false);
         if (found == null) {
-            List<Group> downloaded = found = fetchCountries();
-            save(COUNTRIES, !downloaded.isEmpty(), out -> {
-                out.writeInt(downloaded.size());
-                for (Group g : downloaded) {
-                    out.writeUTF(g.id);
-                    out.writeUTF(g.label);
-                    out.writeInt(g.count);
-                }
-            });
+            try {
+                List<Group> downloaded = found = fetchCountries();
+                save(COUNTRIES, true, out -> {
+                    out.writeInt(downloaded.size());
+                    for (Group g : downloaded) {
+                        out.writeUTF(g.id);
+                        out.writeUTF(g.label);
+                        out.writeInt(g.count);
+                    }
+                });
+            } catch (IOException e) {
+                found = older(e, directoryCountries, COUNTRIES, RadioRepository::readCountries);
+            }
         }
         return named(found);
+    }
+
+    private static List<Group> readCountries(java.io.DataInputStream in) throws IOException {
+        List<Group> l = new ArrayList<>();
+        for (int n = in.readInt(); n > 0; n--) l.add(new Group(Group.COUNTRY, in.readUTF(), in.readUTF(), in.readInt()));
+        return l;
     }
 
     /** The countries with stations, labelled with the directory's own (English) names. */
@@ -163,6 +163,7 @@ final class RadioRepository {
                 if (code.length() != 2 || count <= 0 || name.isEmpty()) continue;
                 out.add(new Group(Group.COUNTRY, code, name, count));
             }
+            if (out.isEmpty()) throw new IOException("No countries from the radio directory"); // never in place of the ones there
             return out;
         } catch (JSONException e) {
             throw new IOException("Bad response from radio directory");
@@ -189,25 +190,42 @@ final class RadioRepository {
      * A list kept on disk by an earlier start (or this one) while it is younger than the Refresh lists setting;
      * null when there is none, or it is due. Restarts (a new menu language, a sync or a restore) don't download
      * what was just downloaded.
+     *
+     * @param older also one that is due, which stays due
      */
-    private <T> T saved(String key, DataFile.Parser<T> parser) {
+    private <T> T saved(String key, DataFile.Parser<T> parser, boolean older) {
         if (dir == null) return null;
         File f = file(key);
+        boolean madeDue = f.lastModified() <= 0; // by makeDue(), or there is none
+        if (madeDue && !older) return null;
         long now = clock.getAsLong();
         long[] at = new long[1];
         try {
             T t = DataFile.read(f, SAVED_FORMAT, key, in -> {
                 at[0] = in.readLong();
-                if (!Util.fresh(at[0], now, maxAgeMs)) throw new IOException("Due"); // not read any further
+                if (!older && !Util.fresh(at[0], now, maxAgeMs)) throw new IOException("Due"); // not read any further
                 return parser.read(in);
             });
-            fetched.put(key, at[0]); // due when it is due on disk, not a refresh interval from now
+            if (!older) fetched.put(key, at[0]); // due when it is due on disk, not a refresh interval from now
             //noinspection ResultOfMethodCallIgnored: the time of its last use, for {@link #prune}
-            f.setLastModified(now);
+            if (!madeDue) f.setLastModified(now);
             return t;
         } catch (IOException missingOrDue) {
             return null;
         }
+    }
+
+    /**
+     * The list to go on with when its download failed: the one in memory, though due, or else the one on disk. It
+     * stays due, so the next request asks for it again.
+     *
+     * @param failure why there is no new one: thrown when there is no older one either
+     */
+    private <T> T older(IOException failure, T inMemory, String key, DataFile.Parser<T> parser) throws IOException {
+        T l = inMemory != null ? inMemory : saved(key, parser, true);
+        if (l == null) throw failure;
+        Diagnostics.log("A radio list couldn't be refreshed, the older one is used: " + failure);
+        return l;
     }
 
     /**
@@ -242,18 +260,16 @@ final class RadioRepository {
         }
     }
 
-    private List<Channel> savedStations(String key) {
-        return saved(key, in -> {
-            Map<String, String> same = new HashMap<>(); // one copy of texts that repeat
-            List<Channel> l = new ArrayList<>();
-            for (int n = in.readInt(); n > 0; n--) {
-                Channel c = DataFile.getChannel(in, true, same);
-                c.tags = DataFile.get(in, same);
-                c.genreMask = in.readInt();
-                l.add(c);
-            }
-            return l;
-        });
+    private static List<Channel> readStations(java.io.DataInputStream in) throws IOException {
+        Map<String, String> same = new HashMap<>(); // one copy of texts that repeat
+        List<Channel> l = new ArrayList<>();
+        for (int n = in.readInt(); n > 0; n--) {
+            Channel c = DataFile.getChannel(in, true, same);
+            c.tags = DataFile.get(in, same);
+            c.genreMask = in.readInt();
+            l.add(c);
+        }
+        return l;
     }
 
     private void saveStations(String key, List<Channel> l) {
@@ -275,18 +291,24 @@ final class RadioRepository {
         boolean onPage(List<Channel> added);
     }
 
-    private static final int PAGE = 2000;
+    static final int PAGE = 2000;
 
     /** Every station in a country, fetched in pages. Cached once complete. */
     List<Channel> byCountry(String code, PageListener listener) throws IOException {
         return stationList(byCountry, "country-", code, true, listener,
-                () -> allPages("/json/stations/bycountrycodeexact/" + code + "?" + FILTER, listener));
+                page -> allPages("/json/stations/bycountrycodeexact/" + code + "?" + FILTER, page));
     }
 
     List<Channel> popular() throws IOException {
         List<Channel> l = fresh("popular") ? popular : null;
-        if (l == null) l = savedStations("popular");
-        if (l == null) saveStations("popular", l = stations("/json/stations/search?" + FILTER + "&limit=300"));
+        if (l == null) l = saved("popular", RadioRepository::readStations, false);
+        if (l == null) {
+            try {
+                saveStations("popular", l = stations("/json/stations/search?" + FILTER + "&limit=300"));
+            } catch (IOException e) {
+                l = older(e, popular, "popular", RadioRepository::readStations);
+            }
+        }
         popular = l;
         return l;
     }
@@ -294,13 +316,13 @@ final class RadioRepository {
     /** Popular stations worldwide in a broadcast language (ISO 639-1 code). Cached by language code. */
     List<Channel> byLanguage(String iso2) throws IOException {
         String key = iso2.toLowerCase(java.util.Locale.ROOT);
-        return stationList(byLanguage, "language-", key, true, null, () -> stations(popularIn(key, 200)));
+        return stationList(byLanguage, "language-", key, true, null, page -> stations(popularIn(key, 200)));
     }
 
     /** Many more of the popular stations worldwide ("any") or in a language: enough that few countries have none. */
     List<Channel> widely(String iso2) throws IOException {
         String key = iso2.toLowerCase(java.util.Locale.ROOT);
-        return stationList(byLanguage, "language-", key + "-widely", true, null, () -> stations(popularIn(key, PAGE)));
+        return stationList(byLanguage, "language-", key + "-widely", true, null, page -> stations(popularIn(key, PAGE)));
     }
 
     private static String popularIn(String language, int limit) throws IOException {
@@ -313,16 +335,18 @@ final class RadioRepository {
     /** Every station whose name matches, fetched in pages. Kept for a while once complete, in memory only. */
     List<Channel> search(String q, PageListener listener) throws IOException {
         return stationList(searches, "search:", q, false, listener,
-                () -> allPages("/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") + "&" + FILTER, listener));
+                page -> allPages("/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") + "&" + FILTER, page));
     }
 
     private interface Fetch {
-        List<Channel> get() throws IOException;
+        /** @param listener gets each page as it arrives, when the list comes in pages */
+        List<Channel> get(PageListener listener) throws IOException;
     }
 
     /**
      * A list of stations, kept in {@code kept} by its id and noted by {@code prefix + id}: from memory while it is
-     * fresh, otherwise from disk while that is (when {@code onDisk}), otherwise fetched and kept.
+     * fresh, otherwise from disk while that is (when {@code onDisk}), otherwise fetched and kept. When it can't be
+     * fetched, the older list is used ({@link #older}), unless part of the new one was already shown.
      *
      * @param listener gets a kept list in one go, and may stop it as it stops a download; or null
      */
@@ -330,14 +354,24 @@ final class RadioRepository {
                                       PageListener listener, Fetch fetch) throws IOException {
         String key = prefix + id;
         List<Channel> l = fresh(key) ? kept.get(id) : null;
-        if (l == null && onDisk && (l = savedStations(key)) != null) keep(kept, prefix, id, l);
+        if (l == null && onDisk && (l = saved(key, RadioRepository::readStations, false)) != null) keep(kept, prefix, id, l);
         if (l != null) {
             if (listener != null) tell(listener, l);
             return l;
         }
-        l = fetch.get();
-        if (onDisk) saveStations(key, l);
-        else fetched.put(key, clock.getAsLong());
+        boolean[] shown = {false};
+        try {
+            l = fetch.get(added -> {
+                shown[0] = true;
+                return listener.onPage(added);
+            });
+            if (onDisk) saveStations(key, l);
+            else fetched.put(key, clock.getAsLong());
+        } catch (IOException e) {
+            if (shown[0]) throw e; // also when the listener stopped it
+            l = older(e, kept.get(id), key, RadioRepository::readStations);
+            if (listener != null) tell(listener, l);
+        }
         keep(kept, prefix, id, l);
         return l;
     }

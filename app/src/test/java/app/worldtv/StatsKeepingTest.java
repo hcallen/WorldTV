@@ -38,6 +38,50 @@ public class StatsKeepingTest {
         }
     }
 
+    /**
+     * With 300 channels of three minutes each, a new one had the least time of all at the next save, was left out,
+     * and started from nothing again: it never got into Stats, however long it was watched.
+     */
+    @Test
+    public void aNewChannelAddsUpItsTimeBesideThe300Busiest() {
+        Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
+        Stats st = new Stats(prefs);
+        for (int i = 0; i < 300; i++) st.add(Fakes.channel("c" + i, "Channel " + i, "https://c.example/" + i), null, null, 3 * Stats.MINUTE);
+        st.save();
+        Channel added = Fakes.channel("new", "New", "https://n.example/1");
+        for (int half = 1; half <= 120; half++) { // an hour, in half minutes
+            st.add(added, null, null, 30_000);
+            if (half % 4 == 0) st.save();
+            if (half == 4) st = new Stats(prefs); // WorldTV was closed and opened again after two minutes
+        }
+        assertEquals(HOUR, st.msFor(added.key()));
+        assertEquals("and after a restart", HOUR, new Stats(prefs).msFor(added.key()));
+    }
+
+    /** Besides the 300 busiest only the 50 played last are kept, in the order they were played in also after a restart. */
+    @Test
+    public void onlyThe50PlayedLastAreKeptBesideThe300Busiest() throws Exception {
+        Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
+        // A save from before that order was kept: 300 busy channels and nothing that says when they were played.
+        JSONArray saved = new JSONArray();
+        for (int i = 0; i < 300; i++) {
+            saved.put(new JSONObject().put("k", Fakes.channel("c" + i, "Channel " + i, "https://c.example/" + i).key())
+                    .put("n", "Channel " + i).put("c", "").put("r", false).put("ms", HOUR));
+        }
+        prefs.edit().putString("stats", new JSONObject().put("ch", saved).toString()).apply();
+        for (int i = 0; i < 80; i++) { // a restart after each one
+            Stats st = new Stats(prefs);
+            st.add(Fakes.channel("n" + i, "New " + i, "https://n.example/" + i), null, null, 20_000);
+            st.save();
+        }
+        Stats again = new Stats(prefs);
+        assertEquals("300 and 50", 350, again.count(false));
+        for (int i = 0; i < 80; i++) {
+            assertEquals("new " + i, i < 30 ? 0 : 20_000, again.msFor(Fakes.channel("n" + i, "New " + i, "https://n.example/" + i).key()));
+        }
+        assertEquals(HOUR, again.msFor(Fakes.channel("c0", "Channel 0", "https://c.example/0").key()));
+    }
+
     /** A stream last played years ago keeps its time, but it isn't this year's. */
     @Test
     public void aStreamPlayedYearsAgoIsntCountedAsThisYears() throws Exception {

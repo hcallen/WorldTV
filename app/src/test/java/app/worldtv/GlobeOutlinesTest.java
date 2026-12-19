@@ -66,6 +66,61 @@ public class GlobeOutlinesTest {
         }
     }
 
+    /** While the globe shows times, countries with a border between them and another time have another colour, summer and winter. */
+    @Test
+    public void neighboursWithAnotherTimeHaveAnotherColour() throws Exception {
+        Map<String, java.util.Set<String>> at = new HashMap<>(); // the countries at each point of a ring: neighbours share their border's
+        Map<String, java.util.Set<String>> inside = new HashMap<>(); // the same for the time zones inside countries, "RU GMT+08:00"
+        JSONArray a = new JSONArray(asset()), zoned = new JSONArray(new String(Files.readAllBytes(new File("src/main/assets/timezones.json").toPath()), StandardCharsets.UTF_8));
+        Map<String, JSONArray> rings = new HashMap<>();
+        for (int i = 0; i < a.length(); i++) {
+            String code = a.getJSONObject(i).getString("c");
+            rings.put(code, a.getJSONObject(i).getJSONArray("p"));
+            for (int r = 0; r < rings.get(code).length(); r++) note(at, rings.get(code).getJSONArray(r), code);
+        }
+        for (int i = 0; i < zoned.length(); i++) {
+            String code = zoned.getJSONObject(i).getString("c");
+            JSONArray zones = zoned.getJSONObject(i).getJSONArray("z");
+            for (int z = 1; z < zones.length(); z++) {
+                JSONArray land = zones.getJSONObject(z).getJSONArray("p");
+                for (int r = 0; r < land.length(); r++) {
+                    JSONArray own = land.optJSONArray(r);
+                    note(inside, own != null ? own : rings.get(code).getJSONArray(land.getInt(r)), code + " " + zones.getJSONObject(z).getString("z"));
+                }
+            }
+        }
+        java.util.Set<String> pairs = new java.util.TreeSet<>(), wrong = new java.util.TreeSet<>();
+        for (Map.Entry<String, java.util.Set<String>> e : at.entrySet()) {
+            java.util.Set<String> there = new java.util.TreeSet<>();
+            for (String code : e.getValue()) {
+                java.util.Set<String> zones = new java.util.TreeSet<>();
+                for (String zone : inside.getOrDefault(e.getKey(), java.util.Collections.emptySet())) if (zone.startsWith(code)) zones.add(zone);
+                if (zones.isEmpty() && PrimeTime.zone(code) != null) zones.add(code + " " + PrimeTime.zone(code));
+                there.addAll(zones);
+            }
+            for (String one : there) for (String two : there) if (one.compareTo(two) < 0) pairs.add(one + " " + two);
+        }
+        for (String pair : new String[]{"AF IR", "IN NP", "IN MM", "CN IN", "ES PT"}) {
+            String[] c = pair.split(" ");
+            assertTrue(pair, pairs.contains(c[0] + " " + PrimeTime.zone(c[0]) + " " + c[1] + " " + PrimeTime.zone(c[1])));
+        }
+        assertTrue("China by Vladivostok's zone", pairs.contains("CN Asia/Shanghai RU GMT+10:00"));
+        for (String pair : pairs) for (String day : new String[]{"2026-12-19T12:00:00Z", "2026-07-01T12:00:00Z"}) {
+            String[] p = pair.split(" ");
+            int one = minutes(p[1], day), two = minutes(p[3], day);
+            if (one != two && GlobeView.zoneFill(one) == GlobeView.zoneFill(two)) wrong.add(pair + " " + one + " " + two);
+        }
+        assertEquals(java.util.Collections.emptySet(), wrong);
+    }
+
+    private static void note(Map<String, java.util.Set<String>> at, JSONArray ring, String what) throws Exception {
+        for (int k = 0; k < ring.length(); k += 2) at.computeIfAbsent(ring.getInt(k) + "," + ring.getInt(k + 1), x -> new java.util.TreeSet<>()).add(what);
+    }
+
+    private static int minutes(String zone, String day) {
+        return java.util.TimeZone.getTimeZone(zone).getOffset(java.time.Instant.parse(day).toEpochMilli()) / 60_000;
+    }
+
     /** Lesotho (in South Africa), San Marino and the Vatican (in Italy) and Monaco (by France) are drawn over them. */
     @Test
     public void enclavesAreFound() throws Exception {

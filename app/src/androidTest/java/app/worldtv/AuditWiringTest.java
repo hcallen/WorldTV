@@ -36,10 +36,12 @@ public class AuditWiringTest {
     @Before
     public void startOnTheMenu() {
         // What these tests play and set: Recent, Stats, the last channel; Sound in the preview, Hide streams that failed.
-        Runnable played = Reach.keepPlays(), set = Reach.keep(Reach.prefs("worldtv"), "set_previewSound", "set_hideFailed");
+        Runnable played = Reach.keepPlays(), set = Reach.keep(Reach.prefs("worldtv"), "set_previewSound", "set_hideFailed"),
+                searched = Reach.keep(Reach.prefs("worldtv_state"), "recentSearchesTv");
         putBack = () -> {
             played.run();
             set.run();
+            searched.run();
         };
         Reach.startOnTheMenu();
     }
@@ -363,6 +365,61 @@ public class AuditWiringTest {
                 assertFalse("a channel that failed is still listed", listed(a, one[0]));
                 Reach.call(a, "clearStats");
                 assertTrue("it is back only once the list is opened again", listed(a, one[0]));
+            });
+        }
+    }
+
+    /** What played on through Clear stats gained time again, but was never counted as watched. */
+    @Test
+    public void whatPlaysOnAfterClearStatsIsWatchedAgain() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Reach.playFullScreen(scenario, 10);
+            assertTrue("nothing played for ten seconds", Reach.waitFor(scenario, a -> timesWatched(a) == 1, 120_000));
+            scenario.onActivity(a -> {
+                Reach.call(a, "clearStats");
+                assertEquals("cleared", 0, timesWatched(a));
+            });
+            assertTrue("what plays on isn't counted as watched", Reach.waitFor(scenario, a -> timesWatched(a) == 1, 60_000));
+            Reach.exitFullScreen(scenario);
+        }
+    }
+
+    /** How many times the channel playing now was watched, up to this moment. */
+    private static int timesWatched(MainActivity a) {
+        Reach.call(a, "recordPlayTime");
+        return ((Stats) Reach.field(a, "stats")).timesWatched((Channel) Reach.field(Reach.call(a, "active"), "channel"));
+    }
+
+    /**
+     * The website's rows for failed streams and recent searches went stale: it is told when the first stream fails
+     * and when one more search is kept, and not of every failure or of a search that was kept already.
+     */
+    @Test
+    public void theWebsiteIsToldOfTheFirstFailureAndOfEachNewSearch() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Reach.waitForUpdateCheck(scenario); // its row is in the settings too
+            scenario.onActivity(a -> {
+                Stats stats = (Stats) Reach.field(a, "stats");
+                BackupServer.Revisions told = ((BackupServer.Site) Reach.field(a, "site")).revisions();
+                List<Channel> several = Reach.channels(a, c -> c.sources.size() > 1, 2);
+                stats.forgetFailing();
+                Reach.prefs("worldtv_state").edit().remove("recentSearchesTv").commit();
+                told.clearable((Integer) Reach.call(a, "recentSearchCount"), false); // what the page has
+                long before = told.settings();
+
+                Reach.call(a, "noteStreamFailed", several.get(0), 0);
+                assertEquals("the first failure", before + 1, told.settings());
+                Reach.call(a, "noteStreamFailed", several.get(1), 0);
+                assertEquals("another one", before + 1, told.settings());
+
+                Reach.call(a, "rememberSearch", "news", false);
+                assertEquals("a search kept", before + 2, told.settings());
+                Reach.call(a, "rememberSearch", "sport", false);
+                assertEquals("a second one", before + 3, told.settings());
+                Reach.call(a, "rememberSearch", "news", false);
+                assertEquals("one kept already", before + 3, told.settings());
             });
         }
     }

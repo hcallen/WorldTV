@@ -77,7 +77,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 ### Finding things
 - **🔍 Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
 - **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions.
-- **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
+- **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters and a view of the world's time zones.
 - **🔥 Popular worldwide:** the most listened-to radio stations.
 - **📁 Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: custom, A–Z, or by what you watch most often or longest.
 - **🕘 Recent:** the channels and stations you played last.
@@ -182,7 +182,7 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 - TV channels: [iptv-org/iptv](https://github.com/iptv-org/iptv), the [iptv-org API](https://github.com/iptv-org/api), [Free-TV/IPTV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data)
 - Radio stations: [radio-browser.info](https://www.radio-browser.info)
 - Program guide: [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz) and epg.kanya.io, found through the iptv-org API
-- Country borders: [Natural Earth](https://www.naturalearthdata.com) country shapes (public domain), simplified for the globe
+- Country and time zone borders: [Natural Earth](https://www.naturalearthdata.com) shapes (public domain), simplified for the globe
 - Country names in other languages: Android's built-in locale data (CLDR)
 - Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3)
 

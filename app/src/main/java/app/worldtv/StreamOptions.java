@@ -55,6 +55,16 @@ final class StreamOptions {
         return true;
     }
 
+    /** The limit was lifted for another try of the stream; when it stops working again, its backup gets its turn. */
+    private boolean triedWithoutLimit;
+
+    /** The stream stopped working under a rate limit: whether it is worth one more try without it. */
+    boolean retryWithoutLimit() {
+        if (triedWithoutLimit || !releaseRateLimit()) return false;
+        triedWithoutLimit = true;
+        return true;
+    }
+
     boolean playing(long now, boolean running) {
         if (autoLimit == Integer.MAX_VALUE) return false;
         if (!running) stableSince = -1;
@@ -79,8 +89,13 @@ final class StreamOptions {
     /** Another of the channel's streams, or another channel: quality is automatic again and nothing learned applies. */
     void newStream() {
         quality(0, false);
-        uncapped = false;
+        startOver();
         forgetSizes();
+    }
+
+    /** Started by hand, or another stream: what didn't work with a limit gets its tries again. */
+    void startOver() {
+        uncapped = triedWithoutLimit = false;
     }
 
     boolean captions(boolean defaultOn) {

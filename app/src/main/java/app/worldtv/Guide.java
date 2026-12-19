@@ -402,13 +402,33 @@ final class Guide {
         Index i = index;
         String[] known = i != null ? i.idsByFile.get(file) : null;
         Set<String> ids = known != null ? new HashSet<>(java.util.Arrays.asList(known)) : new HashSet<>();
-        Map<String, Program[]> s = download(file, ids, now, ahead);
+        Map<String, Program[]> s;
+        try {
+            s = download(file, ids, now, ahead);
+        } catch (IOException e) {
+            if (!schedules.containsKey(file)) showOlder(file, cache, now, ahead);
+            throw e; // failed all the same: asked for again after RETRY_MS
+        }
         try {
             writeSchedule(s, cache, file, ahead);
         } catch (IOException e) {
             Diagnostics.log("A program guide couldn't be kept: " + e);
         }
         put(file, s, now, ahead);
+    }
+
+    /** Uses the programs on disk, however old, while any is still to come: they stay due. */
+    private void showOlder(String file, File cache, long now, long ahead) {
+        try {
+            Map<String, Program[]> older = readSchedule(cache, file, 0);
+            for (Program[] p : older.values()) {
+                if (!hasListings(p, now)) continue;
+                put(file, older, 0, ahead);
+                return;
+            }
+        } catch (IOException none) {
+            // nothing to show, then
+        }
     }
 
     /** Where a guide file's programs are kept on disk. */

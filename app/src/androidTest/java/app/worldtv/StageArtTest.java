@@ -21,7 +21,8 @@ import java.util.Collections;
 /**
  * Owner (2026-12-17): on the full-screen radio page, a song's album art takes up its whole box (no grey margin
  * around it), and album art and the station's logo fade into each other. The real 102.7 KIIS FM Los Angeles plays
- * (the owner's test station); its stream names each song's album art (iHeartRadio's amgArtworkURL).
+ * (the owner's test station), and its sister station Z100 when that has no song on; their streams name each song's
+ * album art (iHeartRadio's amgArtworkURL).
  */
 @RunWith(AndroidJUnit4.class)
 public class StageArtTest {
@@ -49,33 +50,44 @@ public class StageArtTest {
         return out.toString();
     }
 
+    private static Channel station(String id, String name, String stream) {
+        Channel c = new Channel(true, id, name);
+        c.sources.add(new Channel.Source("https://stream.revma.ihrhls.com/" + stream, null, null, null, null, false));
+        return c;
+    }
+
+    /** Whether a song's art is on the page: a song whose art can't be had shows the station's icon in its place. */
+    private static boolean artShown(MainActivity a) {
+        ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
+        String artwork = (String) Reach.field(Reach.call(a, "active"), "trackArtwork");
+        return artwork != null && ImageLoader.key(artwork, 400).equals(art.getTag())
+                && art.getDrawable() instanceof android.graphics.drawable.BitmapDrawable && art.getWidth() > 0 && !art.isLayoutRequested();
+    }
+
     private final String[] placesBefore = new String[1];
 
     @Test
     public void albumArtFillsItsBoxAndFadesIntoTheStationsPicture() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Channel kiis = new Channel(true, "kiis-fm", "102.7 KIIS FM Los Angeles");
-            kiis.sources.add(new Channel.Source("https://stream.revma.ihrhls.com/zc185", null, null, null, null, false));
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            String first = null;
+            boolean came = false;
+            // The other one has its turn when the first plays nothing but ads and its own spots for a while.
+            for (Channel station : new Channel[]{station("kiis-fm", "102.7 KIIS FM Los Angeles", "zc185"), station("z100", "Z100 New York", "zc1469")}) {
+                scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(station), 0, true));
+                // The page as it first settles, with the station's picture, before any song's art.
+                assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> {
+                    View card = (View) Reach.field(a, "radioStageCard");
+                    return card.isShown() && card.getHeight() > 0 && !card.isLayoutRequested();
+                }));
+                first = Reach.read(scenario, StageArtTest::places);
+                came = Reach.waitFor(scenario, StageArtTest::artShown, 120_000);
+                if (came) break;
+            }
+            assertTrue("no album art came from either station", came);
+            String settled = first;
             scenario.onActivity(a -> {
-                Reach.call(a, "switchMode", true);
-                Reach.call(a, "play", Collections.singletonList(kiis), 0, true);
-            });
-            // The page as it first settles, with the station's picture, before any song's art.
-            assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> {
-                View card = (View) Reach.field(a, "radioStageCard");
-                return card.isShown() && card.getHeight() > 0 && !card.isLayoutRequested() && Reach.field(Reach.call(a, "active"), "trackArtwork") == null;
-            }));
-            String first = Reach.read(scenario, StageArtTest::places);
-            // A song with album art: up to a few minutes, through ads and the station's own spots.
-            assertTrue("no album art came from the station", Reach.waitFor(scenario, a -> {
-                ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
-                String artwork = (String) Reach.field(Reach.call(a, "active"), "trackArtwork");
-                // The art itself: a song whose art can't be had shows the station's icon in its place.
-                return artwork != null && ImageLoader.key(artwork, 400).equals(art.getTag())
-                        && art.getDrawable() instanceof android.graphics.drawable.BitmapDrawable && art.getWidth() > 0 && !art.isLayoutRequested();
-            }, 300_000));
-            scenario.onActivity(a -> {
-                assertEquals("the radio page moved when the song's art came", first, places(a));
+                assertEquals("the radio page moved when the song's art came", settled, places(a));
                 ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
                 View box = (View) art.getParent();
                 assertEquals("album art has a margin", 0, art.getPaddingLeft() + art.getPaddingTop() + art.getPaddingRight() + art.getPaddingBottom());

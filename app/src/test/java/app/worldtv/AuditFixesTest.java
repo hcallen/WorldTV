@@ -23,8 +23,7 @@ public class AuditFixesTest {
     /** Random in Radio with TV's multi-view in the preview said "No stations found.": every station was left out. */
     @Test
     public void randomPicksAStationWhileMultiViewIsInThePreview() {
-        Set<String> onScreen = new HashSet<>(Arrays.asList(Fakes.channel("a", "A", "https://a.example/1").key(),
-                Fakes.channel("b", "B", "https://b.example/1").key()));
+        Set<String> onScreen = new HashSet<>(Arrays.asList("https://a.example/1", "https://b.example/1"));
         assertTrue("a station plays alone, in multi-view's place", MainActivity.randomCanPlay(Fakes.station("jazz"), onScreen, false));
         assertFalse("but is never added to multi-view as a pane", MainActivity.randomCanPlay(Fakes.station("jazz"), onScreen, true));
         assertFalse("a channel that is on screen already", MainActivity.randomCanPlay(Fakes.channel("a", "A", "https://a.example/1"), onScreen, false));
@@ -288,5 +287,23 @@ public class AuditFixesTest {
         assertFalse("the downloaded one", whole.exists());
         assertTrue("a download that is still being written", growing.exists());
         assertTrue("anything else kept there", logo.exists());
+    }
+
+    /** After Refresh stations the categories still counted stations the directory no longer has. */
+    @Test
+    public void categoriesCountOnlyTheStationsThatCameAfterARefresh() {
+        MainActivity.RadioBase base = new MainActivity.RadioBase();
+        base.start("DE");
+        base.add("DE", Arrays.asList(Fakes.station("jazz"), Fakes.station("gone")));
+        base.done("DE");
+        base.start("DE");
+        assertEquals("the same stations, filtered another way: what is known stays", 2, base.stations.size());
+        assertTrue(base.complete);
+        base.makeDue();
+        assertEquals("until the new ones come", 2, base.stations.size());
+        base.start("DE");
+        assertFalse(base.complete);
+        base.add("DE", Arrays.asList(Fakes.station("jazz")));
+        assertEquals(1, base.stations.size());
     }
 }

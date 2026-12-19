@@ -43,6 +43,10 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/worldtv-release.p12"
           echo "WORLDTV_KEYSTORE=$RUNNER_TEMP/worldtv-release.p12" >> "$GITHUB_ENV"
 
+      # The companion website's own tests; they need nothing but node, which the runner has.
+      - name: Test the companion website
+        run: node --test app/src/test/js/*.mjs
+
       # Nothing is published unless every unit test and the lint checks pass.
       - name: Test and build APK
         env:

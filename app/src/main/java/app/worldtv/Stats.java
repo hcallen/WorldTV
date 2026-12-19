@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.function.LongSupplier;
 
 /**
  * Time spent playing each channel and station, kept only on this device: a total per channel or
@@ -82,6 +83,8 @@ final class Stats {
          */
         int views;
         long lastFail;                                    // when it last gave up (wall clock)
+        /** Its place in the order they were last played in, the latest the highest; 0 when that isn't known (an older save). */
+        long played;
 
         Entry(String key, String name, String country, boolean radio, long ms) {
             this.key = key;
@@ -100,7 +103,7 @@ final class Stats {
         }
     }
 
-    static final long MINUTE = 60_000;
+    static final long MINUTE = Util.MINUTE_MS;
     /**
      * What adds up to less is no time watched or listened: it is left out of the lists here, a day with less isn't
      * a day watched, and {@link #watched} says none. The same ten seconds that make a visit one more time watched
@@ -117,6 +120,7 @@ final class Stats {
     private volatile long skipFailedFor = DEFAULT_SKIP_DAYS * DAY;
 
     private static final int MAX_ENTRIES = 300;
+    private static final int LATEST = 50; // of all, those played last: kept too
     private static final int MAX_STREAMS = 10; // kept per channel, besides as many that failed
     private static final int KEEP_DAYS = 400; // a full year for the recap, plus a little
 
@@ -127,6 +131,8 @@ final class Stats {
     // Independent of the bounded channel and day histories. TV first, radio second.
     private final long[] lifetime = new long[2];
     private final long[] lifetimeBytes = new long[2];
+    /** The highest {@link Entry#played} so far. */
+    private long lastPlayed;
     private boolean dirty;
     /** Changes to what counts as failing since WorldTV started; see {@link #hiddenChanges}. */
     private final java.util.concurrent.atomic.AtomicInteger hiddenChanges = new java.util.concurrent.atomic.AtomicInteger();
@@ -176,6 +182,8 @@ final class Stats {
                         en.fails = e.optInt("f");
                         en.failStreak = e.optInt("fs");
                         en.lastFail = e.optLong("lf");
+                        en.played = e.optLong("p");
+                        lastPlayed = Math.max(lastPlayed, en.played);
                         entries.put(en.key, en);
                     } catch (JSONException ignored) {
                     }
@@ -246,8 +254,21 @@ final class Stats {
         return dayFormat().format(d);
     }
 
+    /** The time it is, for the days and years; a test sets its own. */
+    static LongSupplier clock = System::currentTimeMillis;
+
+    private static Calendar now() {
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(clock.getAsLong());
+        return cal;
+    }
+
+    private static String today() {
+        return day(now().getTime());
+    }
+
     private static int thisYear() {
-        return Calendar.getInstance().get(Calendar.YEAR);
+        return now().get(Calendar.YEAR);
     }
 
     private Entry entry(Channel c) {
@@ -275,6 +296,7 @@ final class Stats {
         if (c == null || ms <= 0) return;
         Entry e = entry(c);
         e.ms += ms;
+        e.played = ++lastPlayed;
         if (total) lifetime[c.radio ? 1 : 0] += ms;
         int y = thisYear();
         if (stream != null) {
@@ -286,7 +308,7 @@ final class Stats {
         }
         e.years.put(y, e.yearMs(y) + ms);
         if (total) {
-            String today = day(new Date());
+            String today = today();
             long[] t = days.get(today);
             if (t == null) days.put(today, t = new long[4]);
             t[c.radio ? 1 : 0] += ms;
@@ -299,7 +321,7 @@ final class Stats {
         if (bytes <= 0) return;
         int idx = radio ? 1 : 0;
         lifetimeBytes[idx] += bytes;
-        String today = day(new Date());
+        String today = today();
         long[] t = days.get(today);
         if (t == null) days.put(today, t = new long[4]);
         t[2 + idx] += bytes;
@@ -532,7 +554,7 @@ final class Stats {
 
     /** What the given slots of each day add up to over the last {@code n} days, today included. */
     private synchronized long recent(int n, int... slots) {
-        Calendar cal = Calendar.getInstance();
+        Calendar cal = now();
         long sum = 0;
         for (int i = 0; i < n; i++) {
             long[] t = dayTotals(cal);
@@ -574,7 +596,7 @@ final class Stats {
 
     /** Streamed bytes this calendar month. */
     long thisMonthBytes() {
-        Calendar now = Calendar.getInstance();
+        Calendar now = now();
         return monthBytes(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1);
     }
 
@@ -623,7 +645,7 @@ final class Stats {
     /** {TV, radio} for each of the last {@code n} days, oldest first, ending today. */
     List<long[]> dailySeries(int n) {
         List<long[]> out = new ArrayList<>();
-        Calendar cal = Calendar.getInstance();
+        Calendar cal = now();
         cal.add(Calendar.DAY_OF_YEAR, -(n - 1));
         for (int i = 0; i < n; i++) {
             long[] t = dayTotals(cal);
@@ -640,7 +662,7 @@ final class Stats {
 
     /** Days in a row with something watched ({@link #WATCHED}), ending today (or yesterday, if today hasn't started yet). */
     int currentStreak() {
-        Calendar cal = Calendar.getInstance();
+        Calendar cal = now();
         if (!active(cal)) cal.add(Calendar.DAY_OF_YEAR, -1);
         int n = 0;
         while (n < KEEP_DAYS && active(cal)) {
@@ -683,7 +705,7 @@ final class Stats {
 
     /** Average time on active days over the last {@code n} days. */
     long averagePerActiveDay(int n) {
-        Calendar cal = Calendar.getInstance();
+        Calendar cal = now();
         long sum = 0;
         int active = 0;
         for (int i = 0; i < n; i++) {
@@ -718,8 +740,7 @@ final class Stats {
 
     private static String countryCode(Entry e) {
         if (e.country == null || e.country.length() != 2 || e.country.equals(TvRepository.UNSORTED)) return null;
-        String code = e.country.toUpperCase(Locale.ROOT);
-        return code.equals("UK") ? "GB" : code;
+        return Util.isoCode(e.country);
     }
 
     private List<Play> plays(java.util.function.Predicate<Entry> which, int year, int n) {
@@ -863,13 +884,13 @@ final class Stats {
         return out;
     }
 
-    /** The busiest day of the year as "yyyy-MM-dd", or null. */
+    /** The busiest day of the year as "yyyy-MM-dd", or null when no day was a day watched ({@link #WATCHED}). */
     String busiestDay(int year) {
         String best = null;
         long bestMs = 0;
         for (Map.Entry<String, long[]> d : days.entrySet()) {
             long t = d.getValue()[0] + d.getValue()[1];
-            if (d.getKey().startsWith(year + "-") && t > bestMs) {
+            if (d.getKey().startsWith(year + "-") && t >= WATCHED && t > bestMs) {
                 best = d.getKey();
                 bestMs = t;
             }
@@ -972,14 +993,19 @@ final class Stats {
     private synchronized boolean stage() {
         if (restoring || !dirty) return false;
         dirty = false;
-        // Keep the busiest channels and about a year of days so the stored data stays small. What is marked as
+        // Keep the busiest channels and about a year of days so the stored data stays small. Those played last are kept
+        // too: a new one starts with the least time of all, and would never get to add it up. What is marked as
         // failing is kept besides them (as many again, the latest failures first): a channel that never played has
         // no time at all, and skipping and hiding failed streams must go on working however much was watched.
         if (entries.size() > MAX_ENTRIES) {
             List<Entry> all = new ArrayList<>(entries.values());
             Collections.sort(all, (a, b) -> Long.compare(b.ms, a.ms));
+            List<Entry> latest = new ArrayList<>(all);
+            Collections.sort(latest, (a, b) -> Long.compare(b.played, a.played));
+            long since = Math.max(1, latest.get(LATEST - 1).played);
             List<Entry> failing = new ArrayList<>();
             for (Entry e : all.subList(MAX_ENTRIES, all.size())) {
+                if (e.played >= since) continue;
                 if (markedFailing(e)) failing.add(e);
                 else entries.remove(e.key);
             }
@@ -991,7 +1017,7 @@ final class Stats {
                 }
             }
         }
-        Calendar cutoff = Calendar.getInstance();
+        Calendar cutoff = now();
         cutoff.add(Calendar.DAY_OF_YEAR, -KEEP_DAYS);
         String oldest = day(cutoff.getTime());
         days.keySet().removeIf(d -> d.compareTo(oldest) < 0);
@@ -1022,6 +1048,7 @@ final class Stats {
                     }
                     j.put("s", s);
                 }
+                if (e.played > 0) j.put("p", e.played);
                 if (e.tries > 0) j.put("t", e.tries);
                 if (e.views > 0) j.put("v", e.views);
                 if (e.fails > 0) j.put("f", e.fails).put("fs", e.failStreak).put("lf", e.lastFail);

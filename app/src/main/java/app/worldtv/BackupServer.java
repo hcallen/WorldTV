@@ -145,6 +145,9 @@ final class BackupServer {
         private final AtomicBoolean settingsDirty = new AtomicBoolean(), channelsDirty = new AtomicBoolean();
         /** The counts of Recent and of groups the settings last showed; -1: not known yet. */
         private int recents = -1, groups = -1;
+        /** The recent searches the settings last counted (-1: not known yet), and whether they had failed streams to restore. */
+        private int searches = -1;
+        private boolean failing;
 
         Revisions(long start) {
             settings = new java.util.concurrent.atomic.AtomicLong(start);
@@ -177,6 +180,24 @@ final class BackupServer {
             recents = recentCount;
             groups = groupCount;
             return changed;
+        }
+
+        /** Notes what Settings say of recent searches and failed streams now; returns whether that differs from before. */
+        synchronized boolean clearable(int searchCount, boolean anyFailing) {
+            boolean changed = searchCount != searches || anyFailing != failing;
+            searches = searchCount;
+            failing = anyFailing;
+            return changed;
+        }
+
+        /** So many recent searches are kept now. */
+        synchronized void searches(int count) {
+            if (clearable(count, failing)) settingsChanged();
+        }
+
+        /** A stream failed or works again: news only when it is the first that fails, or the last that did. */
+        synchronized void failing(boolean any) {
+            if (clearable(searches, any)) settingsChanged();
         }
 
         /**

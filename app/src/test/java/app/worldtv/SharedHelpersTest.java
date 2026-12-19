@@ -15,6 +15,27 @@ public class SharedHelpersTest {
         assertFalse("never", Util.fresh(0, 1_000, 10));
     }
 
+    /** iptv-org writes "UK" for the United Kingdom, whose ISO code is GB. */
+    @Test
+    public void aCountrysIsoCodeIsInCapitalsAndGbForUk() {
+        assertEquals("GB", Util.isoCode("UK"));
+        assertEquals("GB", Util.isoCode("uk"));
+        assertEquals("GB", Util.isoCode("gb"));
+        assertEquals("UA", Util.isoCode("ua"));
+        assertEquals("a name is no code of its own", "", Util.isoCode(""));
+        // What goes by it, with its own answer for no country.
+        assertEquals("🇬🇧", Util.flag("uk"));
+        assertEquals("🌐", Util.flag(null));
+        assertEquals("🌐", Util.flag("INT"));
+        assertEquals("United Kingdom", I18n.countryEnglish("uk"));
+        assertEquals("", I18n.countryEnglish(null));
+        assertEquals("", I18n.countryEnglish("GBR"));
+        assertEquals("World", I18n.country("INT", "World"));
+        assertEquals("Europe/London", PrimeTime.zone("uk"));
+        assertNull(PrimeTime.zone(null));
+        assertNull(PrimeTime.zone("INT"));
+    }
+
     @Test
     public void aLinksServerIsReadInLowerCase() {
         assertEquals("logos.example", Util.host("https://Logos.EXAMPLE/a.png"));

@@ -88,6 +88,19 @@ public class RadioTrackTest {
         assertNull(o.artwork);
     }
 
+    /** What KIIS FM sent during its ads (2026-12-19) was shown as the song's name, code and all. */
+    @Test
+    public void anAdBreakIsNoSong() {
+        for (String raw : new String[]{
+                "adContext=\"aHR0cHM6Ly9uMGJhLWUyLnJldm1hLmlocmhscy5jb20vY2FjaGUvdmFzdC84\"",
+                " - text=\"Spot Block End\" amgTrackId=\"9876543\" length=\"00:00:00\""}) {
+            RadioTrack track = RadioTrack.parse(raw, null, null);
+            assertNull(raw, track.title);
+            assertNull(raw, track.artwork);
+        }
+        assertEquals("a song that only has the words in its name", "Spot Block Party", RadioTrack.parse("Spot Block Party", null, null).title);
+    }
+
     @Test
     public void parsesPlainIcyAndSeparateArtistAndRejectsJunkOrNonHttpArt() {
         // Plain ICY "Artist - Song"

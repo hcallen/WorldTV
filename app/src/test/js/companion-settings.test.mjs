@@ -217,3 +217,45 @@ test("the TV's name is drawn when it is another one, not with every setting that
     assert.equal(document.title, 'WorldTV · Bedroom');
     assert.equal($('tvModel').textContent, 'TV · 192.0.2.7');
 });
+
+// A list of choices keeps the focus after a choice, and the page waited for as long as one had it: it stopped
+// following the TV until something else was clicked.
+test('the page follows the TV after a choice, and waits only while a list is being picked from', async () => {
+    const answer = tv();
+    const {globals: browser, document, $} = fakePage({fetch: answer, hash: '#settings-0'});
+    await settled();
+    const onTv = (id, value) => answer('/worldtv/settings/set', {body: JSON.stringify({id, value})});
+    const poll = async () => {
+        await browser.poll();
+        await settled();
+    };
+    const control = id => $('setRows').querySelectorAll('[data-id]').find(c => c.dataset.id === id);
+
+    // The list is opened with a finger; meanwhile somebody changes other settings on the TV.
+    const timeout = control('timeout');
+    timeout.onpointerdown();
+    timeout.focus();
+    await onTv('health', 'on');
+    await poll();
+    assert.equal(control('health').checked, false, 'the settings were drawn again while a list was being picked from');
+
+    // Something is chosen. The list keeps the focus, and the page is up to date again.
+    timeout.value = '10';
+    await timeout.onchange();
+    await settled();
+    assert.equal(control('health').checked, true);
+    assert.ok(document.activeElement === control('timeout'), 'the list lost the focus');
+    await onTv('captions', 'off');
+    await poll();
+    assert.equal(control('captions').checked, false, 'the page no longer follows the TV after a choice');
+
+    // Opened with a key and left without choosing: it waits, then follows again, also with the focus back there.
+    control('timeout').focus();
+    control('timeout').onkeydown();
+    await onTv('captions', 'on');
+    await poll();
+    assert.equal(control('captions').checked, false, 'the settings were drawn again while a list was being picked from');
+    control('timeout').onblur();
+    await poll();
+    assert.equal(control('captions').checked, true);
+});

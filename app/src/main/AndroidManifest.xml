@@ -5,6 +5,10 @@
     <!-- Settings → Check for updates installs a newer release; Android asks the viewer to confirm. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Android's word on an update being installed: before Android 13, this keeps other apps from sending one. -->
+    <permission android:name="${applicationId}.INSTALL_STATUS" android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.INSTALL_STATUS" />
+
     <!-- Runs on Google TV / Android TV, and also on phones and tablets. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

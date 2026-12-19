@@ -23,7 +23,9 @@ import android.view.View;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import org.junit.After;
 import org.junit.Assume;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -59,6 +61,19 @@ public class GlobeDrawTest {
         final String name, code;
         final double lon, lat, zoom;
         final boolean ranks;
+        /** With the time in each country, as with Settings' Time zones on the globe. */
+        boolean times;
+        /** With prime time shown. */
+        boolean prime = true;
+
+        static Scene withTimes(String name, String code) {
+            return new Scene(name, code, false).withTimes();
+        }
+
+        Scene withTimes() {
+            times = true;
+            return this;
+        }
 
         Scene(String name, String code, boolean ranks) {
             this(name, code, 0, 0, 0, ranks);
@@ -83,12 +98,16 @@ public class GlobeDrawTest {
             new Scene("explored-from-stats", "FR", true),
             new Scene("lesotho-enclave", "ZA", 28, -29.5, 7, false),
             new Scene("lesotho-beside-botswana", "BW", 28, -29.5, 7, false),
+            Scene.withTimes("times-brazil", "BR"),
+            Scene.withTimes("times-luxembourg", "LU"),
+            Scene.withTimes("times-united-states", "US"),
+            Scene.withTimes("times-russia", "RU"),
     };
 
     private static GlobeView globe(Scene s) throws Exception {
         GlobeView g = new GlobeView(InstrumentationRegistry.getInstrumentation().getTargetContext());
         long t0 = SystemClock.elapsedRealtimeNanos();
-        g.load();
+        g.load(s.times);
         Log.i("GlobeDraw", String.format(java.util.Locale.ROOT, "load %.1f ms", (SystemClock.elapsedRealtimeNanos() - t0) / 1e6));
         Map<String, Group> lit = new HashMap<>();
         @SuppressWarnings("unchecked")
@@ -96,7 +115,7 @@ public class GlobeDrawTest {
         for (GlobeView.Country c : all) {
             if (!EMPTY.contains(c.code)) lit.put(c.code, new Group(Group.COUNTRY, c.code, c.name, 1));
         }
-        g.setGroups(lit);
+        g.setGroups(lit, s.times ? new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT) : null, s.prime);
         if (s.ranks) {
             List<Map.Entry<String, Long>> ranking = new ArrayList<>();
             for (int i = 0; i < EXPLORED.size(); i++) ranking.add(new java.util.AbstractMap.SimpleEntry<>(EXPLORED.get(i), 3_600_000L * (20 - i)));
@@ -113,6 +132,303 @@ public class GlobeDrawTest {
         return g;
     }
 
+    /** What another test left isn't used here, nor what one here sets elsewhere. */
+    @Before
+    @After
+    public void primeTimeAsItIs() {
+        Reach.resetPrimeTime();
+    }
+
+    private static void at(String utc) {
+        long time = java.time.Instant.parse(utc).toEpochMilli();
+        PrimeTime.clock = () -> time;
+    }
+
+    /** The globe without the times and ranks on it, so that a country's own colour shows at its middle. */
+    private static Bitmap withoutLabels(GlobeView g) {
+        Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        g.draw(new Canvas(b) {
+            @Override
+            public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
+            }
+
+            @Override
+            public void drawText(String text, float x, float y, Paint paint) {
+            }
+        });
+        return b;
+    }
+
+    /** The texts drawn on the globe, after how far across their middle is, with the height they stand at. */
+    private static Map<String, Float> texts(GlobeView g) {
+        Map<String, Float> out = new HashMap<>();
+        g.draw(new Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)) {
+            @Override
+            public void drawText(String text, float x, float y, Paint paint) {
+                out.put(Math.round(x) + " " + text, y);
+                super.drawText(text, x, y, paint);
+            }
+        });
+        return out;
+    }
+
+    /**
+     * With Settings' Time zones on the globe it looks like a map of time zones (owner, 2026-12-19): countries with the same
+     * time have the same colour, an hour apart another, and the time is on them; without it, it is as it always was.
+     */
+    @Test
+    public void withTheTimesItLooksLikeAMapOfTimeZones() throws Exception {
+        at("2026-12-19T23:30:00Z");
+        Reach.onMain(() -> {
+            // All of South America in view.
+            GlobeView with = southAmerica(), without = globe(new Scene("", "CO", -60, -15, 1, false));
+            Bitmap b = withoutLabels(with), plain = withoutLabels(without);
+            int[] colours = new int[3], before = new int[3];
+            String[] codes = {"BR", "AR", "BO"}; // 3, 3 and 4 hours behind UTC
+            for (int i = 0; i < 3; i++) {
+                float[] p = at(with, codes[i]);
+                colours[i] = b.getPixel(Math.round(p[0]), Math.round(p[1]));
+                before[i] = plain.getPixel(Math.round(p[0]), Math.round(p[1]));
+                assertEquals(codes[i] + " without times", hex(0xFF4F7CA8), hex(before[i]));
+            }
+            assertEquals("Brazil and Argentina have the same time", hex(colours[0]), hex(colours[1]));
+            assertTrue("Bolivia's is an hour earlier", colours[2] != colours[0]);
+            Map<String, Float> texts = texts(with);
+            assertTrue("Colombia, chosen: " + texts, texts.containsKey(Math.round(at(with, "CO")[0]) + " 18:30"));
+            assertTrue("Argentina: " + texts, texts.containsKey(Math.round(at(with, "AR")[0]) + " 20:30"));
+            assertTrue("no times without", texts(without).isEmpty());
+            return null;
+        });
+    }
+
+    /** Only countries within the prime time hours chosen say their time, and the one you're on, whatever its time (owner, 2026-12-19). */
+    @Test
+    public void onlyTimesWithinTheHoursChosenShow() throws Exception {
+        at("2026-12-19T23:30:00Z"); // 20:30 in Brazil and Argentina, 18:30 in Colombia and the US, 17:30 in Mexico
+        Reach.onMain(() -> {
+            assertEquals("8 to 11 PM, and Colombia, chosen", Arrays.asList("18:30", "20:30"), times(texts(southAmerica())));
+            PrimeTime.range(19 * 60, 20 * 60);
+            assertEquals("7 to 8 PM", Arrays.asList("18:30", "19:30"), times(texts(southAmerica())));
+            PrimeTime.range(4 * 60, 5 * 60);
+            assertEquals("4 to 5 AM: only Colombia, chosen", Arrays.asList("18:30"), times(texts(southAmerica())));
+            // The time zones have a setting of their own: without prime time shown, its hours leave nothing out.
+            Scene s = new Scene("", "CO", -60, -15, 1, false).withTimes();
+            s.prime = false;
+            List<String> all = times(texts(globe(s)));
+            assertTrue("without prime time: " + all, all.containsAll(Arrays.asList("18:30", "19:30", "20:30")));
+            return null;
+        });
+    }
+
+    private static GlobeView southAmerica() throws Exception {
+        return globe(new Scene("", "CO", -60, -15, 1, false).withTimes());
+    }
+
+    /** The different times among texts(), in order. */
+    private static List<String> times(Map<String, Float> texts) {
+        java.util.TreeSet<String> out = new java.util.TreeSet<>();
+        for (String t : texts.keySet()) out.add(t.substring(t.indexOf(' ') + 1));
+        return new ArrayList<>(out);
+    }
+
+    private static float[] at(GlobeView g, double lon, double lat) {
+        double lo = Math.toRadians(lon), la = Math.toRadians(lat);
+        return at(g, Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la));
+    }
+
+    /**
+     * Countries that span several time zones show them (owner, 2026-12-19): each in its colour, the chosen one's all with
+     * their time where it fits. Phoenix has no summer time: Denver's in winter, Los Angeles' in summer.
+     */
+    @Test
+    public void countriesShowTheTimeZonesInsideThem() throws Exception {
+        double[][] places = {{-78, 41}, {-93, 42}, {-107, 41}, {-118, 37}, {-112, 34}}; // Pennsylvania, Iowa, Wyoming, California, Arizona
+        for (String chosen : new String[]{"US", "CU"}) {
+            at("2026-12-19T20:00:00Z");
+            int[] winter = Reach.onMain(() -> colours(chosen, places));
+            at("2026-07-01T20:00:00Z");
+            int[] summer = Reach.onMain(() -> colours(chosen, places));
+            for (int[] c : new int[][]{winter, summer}) {
+                assertEquals("four colours, " + chosen + " chosen", 4, new java.util.HashSet<>(Arrays.asList(c[0], c[1], c[2], c[3])).size());
+            }
+            assertEquals("Arizona in winter", hex(winter[2]), hex(winter[4]));
+            assertEquals("Arizona in summer", hex(summer[3]), hex(summer[4]));
+        }
+        at("2026-12-19T20:00:00Z");
+        Reach.onMain(() -> {
+            Map<String, Float> texts = texts(globe(Scene.withTimes("", "US")));
+            List<String> times = times(texts);
+            assertTrue("the US's own: " + times, times.containsAll(Arrays.asList("12:00", "13:00", "14:00", "15:00")));
+            assertEquals("Arizona has Denver's time, told once: " + texts, 1, texts.keySet().stream().filter(t -> t.endsWith(" 13:00")).count());
+            // Only where it is prime time in another country than the chosen: 8 PM in New York is 7 PM in Chicago.
+            at("2026-12-20T01:00:00Z");
+            times = times(texts(globe(new Scene("", "CU", -90, 35, 1, false).withTimes())));
+            assertEquals(Arrays.asList("20:00"), times);
+            return null;
+        });
+    }
+
+    private static int[] colours(String chosen, double[][] places) throws Exception {
+        GlobeView g = globe(new Scene("", chosen, -95, 38, 1.6, false).withTimes());
+        Bitmap b = withoutLabels(g);
+        int[] out = new int[places.length];
+        for (int i = 0; i < out.length; i++) {
+            float[] p = at(g, places[i][0], places[i][1]);
+            out[i] = b.getPixel(Math.round(p[0]), Math.round(p[1]));
+        }
+        return out;
+    }
+
+    /** Without the times a country is in one colour, as ever. */
+    @Test
+    public void withoutTimesNoCountryIsDivided() throws Exception {
+        Reach.onMain(() -> {
+            GlobeView g = globe(new Scene("", "CU", -95, 38, 1.6, false));
+            g.load(true); // known, as after the setting was turned off
+            Bitmap b = withoutLabels(g);
+            for (double[] place : new double[][]{{-78, 41}, {-93, 42}, {-107, 41}, {-118, 37}}) {
+                float[] p = at(g, place[0], place[1]);
+                assertEquals(hex(0xFF4F7CA8), hex(b.getPixel(Math.round(p[0]), Math.round(p[1]))));
+            }
+            return null;
+        });
+    }
+
+    /** Whichever country you go to, however small or far north, says what time it is there (owner, 2026-12-19). */
+    @Test
+    public void everyCountryYouGoToSaysItsTime() throws Exception {
+        String now = "2026-12-19T13:37:00Z";
+        at(now);
+        Reach.onMain(() -> {
+            GlobeView g = globe(Scene.withTimes("", "FR"));
+            @SuppressWarnings("unchecked")
+            List<GlobeView.Country> all = (List<GlobeView.Country>) Reach.field(g, "countries");
+            List<String> missing = new ArrayList<>();
+            int looked = 0;
+            for (GlobeView.Country c : all) {
+                // Nobody lives on Heard Island or South Georgia: no channels, so the globe never goes there.
+                if (!g.selectable(c.code) || c.code.equals("HM") || c.code.equals("GS")) continue;
+                g.selectCode(c.code, false);
+                looked++;
+                String zone = PrimeTime.zone(c.code);
+                String time = zone == null ? "no time zone" : java.time.Instant.parse(now).atZone(java.time.ZoneId.of(zone)).toLocalTime().toString();
+                // In a country with several time zones it is in the one most people live in.
+                float[] there = c.zones == null ? at(g, c.code) : at(g, c.zones[0].lx, c.zones[0].ly, c.zones[0].lz);
+                Float y = texts(g).get(Math.round(there[0]) + " " + time);
+                if (y == null || y < 0 || y > H) missing.add(c.code + " " + time);
+            }
+            assertTrue(looked + " countries", looked > 200);
+            assertEquals(new ArrayList<String>(), missing);
+            return null;
+        }, 120);
+    }
+
+    /** On a TV far from most of its country (the Canaries, the Azores, Hawaii…) the country still has a time on it. */
+    @Test
+    public void aCountryHasATimeWhereverInItTheTvIs() throws Exception {
+        java.time.Instant now = java.time.Instant.parse("2026-12-19T13:37:00Z");
+        at(now.toString());
+        Reach.onMain(() -> {
+            GlobeView g = globe(Scene.withTimes("", "FR"));
+            android.view.View card = new android.view.View(g.getContext()); // where the globe's page has it
+            card.layout(192, 36, 872, 518);
+            g.setCovers(0, card);
+            @SuppressWarnings("unchecked")
+            List<GlobeView.Country> all = (List<GlobeView.Country>) Reach.field(g, "countries");
+            List<String> missing = new ArrayList<>();
+            int looked = 0;
+            for (GlobeView.Country c : all) {
+                if (c.zones == null || !g.selectable(c.code)) continue;
+                for (GlobeView.Zone home : c.zones) {
+                    PrimeTime.home(c.code, home.id);
+                    g.setTimes(new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT), false);
+                    g.selectCode(c.code, false);
+                    Map<String, Float> texts = texts(g);
+                    android.graphics.Rect free = g.freeArea(); // not under the card beside it
+                    boolean told = false;
+                    for (GlobeView.Zone z : c.zones) {
+                        String time = now.atZone(java.time.ZoneId.of(z.id)).toLocalTime().toString();
+                        int x = Math.round(at(g, z.lx, z.ly, z.lz)[0]);
+                        Float y = texts.get(x + " " + time);
+                        told |= y != null && free.contains(x, Math.round(y));
+                    }
+                    looked++;
+                    if (!told) missing.add(c.code + " from " + home.id);
+                }
+            }
+            assertTrue(looked + " homes", looked > 50);
+            assertEquals(new ArrayList<String>(), missing);
+            return null;
+        }, 120);
+    }
+
+    /** Stats' globe numbers the countries you've tuned in to: the chosen one's always, then the most watched that fit. */
+    @Test
+    public void statsGlobeHasItsRanks() throws Exception {
+        Reach.onMain(() -> {
+            // All of Europe small: France (1) and Germany (4) have room for one number only.
+            GlobeView g = globe(new Scene("", "DE", 5, 20, 0.5, true));
+            Map<String, Float> texts = texts(g);
+            assertTrue("Germany, chosen: " + texts, texts.containsKey(Math.round(at(g, "DE")[0]) + " 4"));
+            assertTrue("France, too close to it: " + texts, !texts.containsKey(Math.round(at(g, "FR")[0]) + " 1"));
+            assertTrue("Nigeria: " + texts, texts.containsKey(Math.round(at(g, "NG")[0]) + " 11"));
+            g.selectCode("FR", false);
+            Reach.set(g, "viewLon", 5.0);
+            Reach.set(g, "viewLat", 20.0);
+            Reach.set(g, "zoom", 0.5);
+            texts = texts(g);
+            assertTrue("France, chosen: " + texts, texts.containsKey(Math.round(at(g, "FR")[0]) + " 1"));
+            assertTrue("Germany, too close to it: " + texts, !texts.containsKey(Math.round(at(g, "DE")[0]) + " 4"));
+            return null;
+        });
+    }
+
+    /** However small, the chosen country has its time on it, clear of the ring round it. */
+    @Test
+    public void aTinyChosenCountryHasItsTimeUnderItsRing() throws Exception {
+        at("2026-12-19T19:05:00Z");
+        Reach.onMain(() -> {
+            GlobeView g = globe(Scene.withTimes("", "MC"));
+            Map<String, Float> texts = texts(g);
+            assertTrue("Monaco: " + texts, texts.containsKey(Math.round(at(g, "MC")[0]) + " 20:05"));
+            // The ring reaches 14 dp down, and the time 10 dp up from its middle (its letters stand a little below that).
+            float down = texts.get(Math.round(at(g, "MC")[0]) + " 20:05") - at(g, "MC")[1], density = g.getResources().getDisplayMetrics().density;
+            assertTrue(down / density + " dp under Monaco", down >= (14 + 10) * density);
+            return null;
+        });
+    }
+
+    /** Every other 15° of the sea is lighter, from pole to pole, however the globe is turned: nothing beside its own band. */
+    @Test
+    public void theBandsAreWhereTheyShouldBeHoweverTheGlobeIsTurned() throws Exception {
+        Reach.onMain(() -> {
+            GlobeView g = globe(SCENES[0]);
+            int size = 600, looked = 0;
+            float R = 290;
+            for (int viewLat = -75; viewLat <= 75; viewLat += 25) {
+                for (int viewLon = -180; viewLon < 180; viewLon += 40) {
+                    double l0 = Math.toRadians(viewLon), p0 = Math.toRadians(viewLat);
+                    float cl = (float) Math.cos(l0), sl = (float) Math.sin(l0), cp = (float) Math.cos(p0), sp = (float) Math.sin(p0);
+                    Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                    Reach.call(g, "drawBands", new Canvas(b), size / 2f, size / 2f, R, cl, sl, cp, sp, size, size);
+                    for (int hour = -12; hour < 12; hour++) {
+                        for (int lat = -70; lat <= 70; lat += 20) {
+                            double lo = Math.toRadians(15 * hour), la = Math.toRadians(lat);
+                            double[] at = new double[4];
+                            GlobeView.turn(Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la), cl, sl, cp, sp, at);
+                            if (at[2] < 0.25) continue; // behind, or too slim there to look at
+                            int alpha = b.getPixel((int) Math.round(size / 2f + at[0] * R), (int) Math.round(size / 2f - at[1] * R)) >>> 24;
+                            assertEquals("hour " + hour + ", latitude " + lat + " seen from " + viewLon + ", " + viewLat, hour % 2 != 0, alpha > 0);
+                            looked++;
+                        }
+                    }
+                }
+            }
+            assertTrue(looked + " places", looked > 1000);
+            return null;
+        });
+    }
+
     private static Bitmap drawn(GlobeView g) {
         Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         g.draw(new Canvas(b));
@@ -123,11 +439,15 @@ public class GlobeDrawTest {
     private static float[] at(GlobeView g, String code) {
         @SuppressWarnings("unchecked")
         Map<String, GlobeView.Country> byCode = (Map<String, GlobeView.Country>) Reach.field(g, "byCode");
+        GlobeView.Country c = byCode.get(code);
+        return at(g, c.lx, c.ly, c.lz);
+    }
+
+    private static float[] at(GlobeView g, double x, double y, double z) {
         double l0 = Math.toRadians((double) Reach.field(g, "viewLon")), p0 = Math.toRadians((double) Reach.field(g, "viewLat"));
         float R = (float) (Math.min(W, H) * 0.44 * (double) Reach.field(g, "zoom"));
         float cx = W / 2f + (float) Reach.field(g, "shiftX"), cy = H / 2f + (float) Reach.field(g, "shiftY");
-        GlobeView.Country c = byCode.get(code);
-        return ((float[]) Reach.call(g, "onScreen", c, cx, cy, R, (float) Math.cos(l0), (float) Math.sin(l0),
+        return ((float[]) Reach.call(g, "onScreen", x, y, z, cx, cy, R, (float) Math.cos(l0), (float) Math.sin(l0),
                 (float) Math.cos(p0), (float) Math.sin(p0))).clone();
     }
 

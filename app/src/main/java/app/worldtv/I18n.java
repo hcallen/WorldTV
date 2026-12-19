@@ -134,7 +134,7 @@ final class I18n {
      */
     static String country(String code, String fallback) {
         if (code == null || code.length() != 2) return fallback;
-        String c = code.equalsIgnoreCase("UK") ? "GB" : code.toUpperCase(Locale.ROOT);
+        String c = Util.isoCode(code);
         if (col < 0) {
             String n = catalogNames.get(c);
             if (n == null) n = countryEnglish(c);
@@ -148,7 +148,7 @@ final class I18n {
     /** The English country name, so English searches keep working in any language. */
     static String countryEnglish(String code) {
         if (code == null || code.length() != 2) return "";
-        String c = code.equalsIgnoreCase("UK") ? "GB" : code.toUpperCase(Locale.ROOT);
+        String c = Util.isoCode(code);
         String n = ENGLISH_NAMES.get(c);
         if (n == null) ENGLISH_NAMES.put(c, n = new Locale("", c).getDisplayCountry(Locale.ENGLISH));
         return n.equalsIgnoreCase(c) ? "" : n;
@@ -215,7 +215,7 @@ final class I18n {
     /** Query is already accent-folded by Channel.norm. ISO codes match whole queries. */
     static boolean countryMatches(String code, String name, String query) {
         if (query.isEmpty()) return false;
-        String iso = code.equalsIgnoreCase("UK") ? "GB" : code.toUpperCase(Locale.ROOT);
+        String iso = Util.isoCode(code);
         String abbr = query.replace(".", "").trim();
         if (abbr.isEmpty()) return false;
         if (iso.equalsIgnoreCase(abbr) || abbr.equals(ISO3.get(iso))) return true;
@@ -693,6 +693,8 @@ final class I18n {
         m("Prime time starts", "Inicio del horario estelar", "Début du prime time", "Beginn der Hauptsendezeit", "Início do horário nobre", "Inizio della prima serata");
         m("Prime time ends", "Fin del horario estelar", "Fin du prime time", "Ende der Hauptsendezeit", "Fim do horário nobre", "Fine della prima serata");
         m("By the local time of each country", "Según la hora local de cada país", "Selon l'heure locale de chaque pays", "Nach der Ortszeit des jeweiligen Landes", "Pela hora local de cada país", "Secondo l'ora locale di ogni paese");
+        m("Time zones on the globe", "Zonas horarias en el globo", "Fuseaux horaires sur le globe", "Zeitzonen auf dem Globus", "Fusos horários no globo", "Fusi orari sul globo");
+        m("Shows countries by time zone, with their local time", "Muestra los países por zona horaria, con su hora local", "Affiche les pays par fuseau horaire, avec leur heure locale", "Zeigt Länder nach Zeitzone, mit ihrer Ortszeit", "Mostra os países por fuso horário, com a hora local", "Mostra i paesi per fuso orario, con l'ora locale");
         m("Playback", "Reproducción", "Lecture", "Wiedergabe", "Reprodução", "Riproduzione");
         m("Even volume", "Volumen uniforme", "Volume égalisé", "Gleichmäßige Lautstärke", "Volume uniforme", "Volume uniforme");
         m("Evens out loud and quiet channels and stations", "Iguala los canales y emisoras más fuertes y más bajos", "Égalise les chaînes et stations fortes et faibles", "Gleicht laute und leise Sender an", "Iguala canais e estações mais altos e mais baixos", "Uniforma canali e stazioni forti e deboli");

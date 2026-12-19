@@ -20,7 +20,14 @@ final class ListCursor {
         }
     }
 
+    /** The row of the entry itself, or the nearest one to where it was when it is no longer there. */
     int resolve(List<Group> folders, List<Channel> channels) {
+        int row = find(folders, channels);
+        return row >= 0 ? row : Math.min(Math.max(0, position), folders.size() + channels.size() - 1);
+    }
+
+    /** The row of the entry itself, or -1. */
+    int find(List<Group> folders, List<Channel> channels) {
         if (key != null) {
             if (type == -1) {
                 int index = position - folders.size();
@@ -35,6 +42,6 @@ final class ListCursor {
                 }
             }
         }
-        return Math.min(Math.max(0, position), folders.size() + channels.size() - 1);
+        return -1;
     }
 }

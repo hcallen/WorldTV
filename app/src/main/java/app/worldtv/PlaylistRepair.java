@@ -42,6 +42,8 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
     static final String DISC_SEQ = "#EXT-X-DISCONTINUITY-SEQUENCE";
     static final String DISC = "#EXT-X-DISCONTINUITY";
     static final String MEDIA_SEQ = "#EXT-X-MEDIA-SEQUENCE";
+    /** In a low-latency stream's delta playlist, in place of the segments already listed before. */
+    static final String SKIP = "#EXT-X-SKIP:";
     /** Segment numbers kept, a few windows' worth; older ones can no longer appear. */
     static final int KEEP = 300;
 
@@ -179,13 +181,14 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
     }
 
     /**
-     * The playlist without stamps and with a consistent discontinuity count, or null when it is not a media
-     * playlist (a multivariant playlist, for one).
+     * The playlist without stamps and with a consistent discontinuity count, or null when it is to be read as it
+     * came: not a media playlist (a multivariant playlist, for one), or one that only says what changed since the
+     * last (its segments can't be numbered without the ones it skips, so nothing of it is remembered either).
      *
      * @param counts discontinuity counts by segment number from earlier refreshes; updated
      */
     static Repaired repair(String playlist, TreeMap<Long, Long> counts) {
-        if (!playlist.contains("#EXTINF")) return null;
+        if (!playlist.contains("#EXTINF") || playlist.contains(SKIP)) return null;
         String[] lines = playlist.split("\n", -1);
         long mediaSeq = 0, serverCount = 0;
         int countLine = -1, tags = 0;

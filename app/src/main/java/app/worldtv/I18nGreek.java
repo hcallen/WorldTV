@@ -333,6 +333,8 @@ final class I18nGreek {
         g("Prime time starts", "Έναρξη της ζώνης prime time");
         g("Prime time ends", "Λήξη της ζώνης prime time");
         g("By the local time of each country", "Με την τοπική ώρα κάθε χώρας");
+        g("Time zones on the globe", "Ζώνες ώρας στην υδρόγειο");
+        g("Shows countries by time zone, with their local time", "Δείχνει τις χώρες ανά ζώνη ώρας, με την τοπική τους ώρα");
         g("Playback", "Αναπαραγωγή");
         g("Even volume", "Σταθερή ένταση ήχου");
         g("Evens out loud and quiet channels and stations", "Εξισορροπεί τα δυνατά και τα σιγανά κανάλια και σταθμούς");

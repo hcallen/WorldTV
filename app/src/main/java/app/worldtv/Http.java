@@ -134,11 +134,12 @@ final class Http {
     }
 
     /**
-     * Whether asking again later is pointless: the address itself is wrong or the server says the file isn't
-     * there. No network, a timeout, a busy server (408, 429, 5xx) may all be over in a minute.
+     * Whether asking again later is pointless: the address itself is wrong, the server says the file isn't
+     * there, or it is larger than may be downloaded. No network, a timeout, a busy server (408, 429, 5xx) may all be
+     * over in a minute.
      */
     static boolean isGone(IOException e) {
-        if (e instanceof java.net.MalformedURLException) return true;
+        if (e instanceof java.net.MalformedURLException || e instanceof Util.TooLarge) return true;
         if (!(e instanceof Status)) return false;
         int code = ((Status) e).code;
         return code >= 400 && code < 500 && code != 408 && code != 429;

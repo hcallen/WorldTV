@@ -70,10 +70,51 @@ public class GuideRefreshTest {
             assertTrue(g.cacheFile(file).setLastModified(now + tenDays));
             load(g, file);
             assertTrue("kept ten days from now, and read from disk as new", g.failed(file));
-            assertFalse(g.confirmed(new Guide.Ref("", file, "A"), now));
         } finally {
             g.shutdown();
         }
+    }
+
+    /**
+     * A guide file that can't be downloaded again shows its older programs from disk, while some are still to come.
+     * It failed all the same: it is asked for again after the half hour any failed one waits.
+     */
+    @Test
+    public void aGuideThatCantBeDownloadedAgainShowsItsOlderPrograms() throws Exception {
+        long now = System.currentTimeMillis();
+        String file = "http://example.org/older.xml", over = "http://example.org/over.xml"; // not https: each fails at once
+        Guide g = new Guide(Fakes.tempDir());
+        try {
+            // Kept 20 hours ago, when fewer hours ahead were asked for than now.
+            Guide.writeSchedule(Collections.singletonMap("A", new Guide.Program[]{new Guide.Program(now - HOUR, now + 2 * HOUR, "On")}),
+                    g.cacheFile(file), file, g.aheadMs() - HOUR);
+            assertTrue(g.cacheFile(file).setLastModified(now - 20 * HOUR));
+            load(g, file);
+            Guide.Ref ref = new Guide.Ref("", file, "A");
+            assertTrue("the older programs on disk weren't used", g.confirmed(ref, now));
+            assertEquals("On", g.programs(ref, () -> { })[0].title);
+            assertTrue("the download that failed isn't noted", g.failed(file));
+            assertFalse("asked for again at once", g.fileNeedsCheck(file, now));
+            forgetFailures(g);
+            assertTrue("not asked for again after the half hour", g.fileNeedsCheck(file, now));
+
+            // Programs that are all over aren't worth keeping in memory.
+            Guide.writeSchedule(Collections.singletonMap("A", new Guide.Program[]{new Guide.Program(now - 30 * HOUR, now - 29 * HOUR, "Over")}),
+                    g.cacheFile(over), over, g.aheadMs());
+            assertTrue(g.cacheFile(over).setLastModified(now - 40 * HOUR));
+            load(g, over);
+            assertTrue(g.failed(over));
+            assertEquals(0, g.programs(new Guide.Ref("", over, "A"), () -> { }).length);
+        } finally {
+            g.shutdown();
+        }
+    }
+
+    /** As after the half hour a failed guide file waits. */
+    private static void forgetFailures(Guide g) throws Exception {
+        java.lang.reflect.Field f = Guide.class.getDeclaredField("failedAt");
+        f.setAccessible(true);
+        ((java.util.Map<?, ?>) f.get(g)).clear();
     }
 
     /** A guide file that failed while the clock was ahead is tried again now, not once the clock gets there. */

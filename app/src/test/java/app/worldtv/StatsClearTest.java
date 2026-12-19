@@ -50,4 +50,28 @@ public class StatsClearTest {
         assertFalse("Clear stats deadlocked with the writer", main.isAlive() || writer.isAlive());
         assertEquals(0, st.total(false));
     }
+
+    /** What played on through Clear stats gained time again, but was never one more time watched. */
+    @Test
+    public void whatPlaysOnAfterAClearIsWatchedAgain() {
+        Stats st = new Stats(new Fakes.MemoryPrefs());
+        Channel two = Fakes.channel("two", "Two", "https://x.example/1", "https://x.example/2");
+        String stream = "https://x.example/1";
+        PlayCounter pane = new PlayCounter();
+        pane.chosen();
+        pane.record(st, 1_000, two, stream, "First", true);
+        pane.record(st, 31_000, two, stream, "First", true);
+        assertEquals(1, st.watched(two, null)[0]);
+
+        st.clear();
+        pane.startOver();
+        pane.record(st, 40_000, two, stream, "First", true);
+        assertEquals("nothing from before", 0, st.watched(two, null)[1]);
+        pane.record(st, 49_999, two, stream, "First", true);
+        assertEquals("not for ten seconds yet", 0, st.watched(two, null)[0]);
+        pane.record(st, 70_000, two, stream, "First", true);
+        assertEquals("the time since", 30_000, st.watched(two, null)[1]);
+        assertEquals("the channel, once", 1, st.watched(two, null)[0]);
+        assertEquals("its stream, once", 1, st.watched(two, stream)[0]);
+    }
 }

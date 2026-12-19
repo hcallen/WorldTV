@@ -29,6 +29,9 @@ final class GuideTimeline extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint title = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Date date = new Date();
+    /** How often the clock's format or time zone changed, and the change the times kept here were written after. */
+    private static int clockChanges;
+    private int writtenAfter = clockChanges;
 
     private Guide.Program[] programs;
     private String message = "";
@@ -55,6 +58,11 @@ final class GuideTimeline extends View {
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeWidth(2 * dp); // as thin as every highlight's ring
         line.setColor(ACCENT);
+    }
+
+    /** The clock given to the time lines writes times another way from now on: each writes its own again when it is drawn. */
+    static void clockChanged() {
+        clockChanges++;
     }
 
     /** The programs, by start time; the message shows when there are none. */
@@ -99,6 +107,11 @@ final class GuideTimeline extends View {
 
     @Override
     protected void onDraw(Canvas c) {
+        if (writtenAfter != clockChanges) {
+            writtenAfter = clockChanges;
+            times.forget();
+            periods.forget();
+        }
         shownFrom = from;
         shownNow = now;
         shownCursor = cursor;

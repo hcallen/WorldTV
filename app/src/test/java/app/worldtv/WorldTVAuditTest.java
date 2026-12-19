@@ -234,6 +234,31 @@ public class WorldTVAuditTest {
         }
     }
 
+    /** One of your own channels added without a name is called after its server, which the log named with every event. */
+    @Test
+    public void diagnosticsDontNameAnOwnChannelsServer() throws Exception {
+        String link = "http://www.private.example:8080/key/live.m3u8";
+        File dir = Fakes.tempDir();
+        Diagnostics.open(dir);
+        List<Channel> own = new ArrayList<>();
+        for (boolean radio : new boolean[]{false, true}) {
+            own.addAll(Customs.resolve(radio, "", link)); // private.example, from its link
+            own.add(Customs.make(radio, link, link, null));
+            own.add(Customs.make(radio, "WWW.Private.example", link, null));
+        }
+        own.addAll(Customs.parsePlaylist(false, "", "https://lists.example/all.m3u", "#EXTM3U\n#EXTINF:-1,\n" + link + "\n"));
+        for (Channel c : own) Diagnostics.log("Plays", Customs.nameInLog(c));
+        Diagnostics.saveCrash("main", new IllegalStateException()); // with the events before it
+        Diagnostics.log("Plays", Customs.nameInLog(Customs.make(false, "Harbour camera", link, null)));
+        assertTrue(Fakes.waitUntil(() -> sessionFiles(dir).length > 0 && Diagnostics.report().contains("[Harbour camera]"), 15_000));
+        String report = Diagnostics.report();
+        assertFalse(report, report.toLowerCase(java.util.Locale.ROOT).contains("private.example"));
+        assertTrue(report, report.contains("Plays  [Own channel]"));
+        assertTrue(report, report.contains("Plays  [Own station]"));
+        // A catalog's channel keeps its name, also one named after its site.
+        assertEquals("radio.example", Customs.nameInLog(Fakes.channel("r", "radio.example", "https://radio.example/live")));
+    }
+
     @Test
     public void diagnosticsHideTheNamesInAServersCertificate() {
         // What Android logs when a stream's server shows a certificate for other names.
@@ -956,6 +981,24 @@ public class WorldTVAuditTest {
         assertTrue(st.recentlyFailed(c));
         st.forgetFailing();
         assertFalse(st.recentlyFailed(c));
+    }
+
+    @Test
+    public void aStreamThatKeepsStallingIsTriedWithoutItsRateLimitOnlyOnce() {
+        StreamOptions o = new StreamOptions();
+        Set<Integer> rates = heights(1_000_000, 4_000_000); // any set of numbers
+        assertFalse("no limit to lift", o.retryWithoutLimit());
+        assertTrue(o.rebuffer(4_000_000, rates));
+        assertTrue("one more try of the same stream", o.retryWithoutLimit());
+        assertTrue(o.rebuffer(4_000_000, rates));
+        assertFalse("it would be tried for ever, and its backup never", o.retryWithoutLimit());
+        assertEquals("the limit stays for what plays on", 1_000_000, o.autoLimit);
+        o.newStream();
+        assertTrue(o.rebuffer(4_000_000, rates));
+        assertTrue("another stream gets its own try", o.retryWithoutLimit());
+        assertTrue(o.rebuffer(4_000_000, rates));
+        o.startOver();
+        assertTrue("so does one started by hand", o.retryWithoutLimit());
     }
 
     @Test
@@ -2264,13 +2307,52 @@ public class WorldTVAuditTest {
         Channel a = Customs.make(false, "First", "https://example.org/1", null);
         Channel b = Customs.make(false, "Second", "https://example.org/2", null);
         Set<String> playing = new HashSet<>();
-        playing.add(a.key());
+        playing.add("https://example.org/1");
         assertTrue(MainActivity.canAddStream(b, playing));
         assertFalse(MainActivity.canAddStream(Customs.make(false, "Renamed", a.sources.get(0).url, null), playing));
         assertFalse(MainActivity.canAddStream(Customs.make(true, "Radio", "https://example.org/r", null), playing));
         assertFalse(MainActivity.canAddStream(new Channel(false, "missing", "No sources"), playing));
-        playing.add(b.key());
+        playing.add("https://example.org/2");
         assertFalse(MainActivity.canAddStream(b, playing));
+    }
+
+    /** Owner (2026-12-19): the same stream never plays in two panes, but different streams of one channel can. */
+    @Test
+    public void anotherStreamOfAChannelOnScreenCanBeAddedButNotTheSameOne() {
+        Channel c = Fakes.channel("a", "A", "https://a.example/1", "https://a.example/2", "https://a.example/3");
+        Set<String> playing = new HashSet<>(java.util.Arrays.asList("https://a.example/1"));
+        assertTrue("its other streams are free", MainActivity.canAddStream(c, playing));
+        assertEquals("the one on screen isn't offered", java.util.Arrays.asList(1, 2), MainActivity.freeStreams(c, -1, playing));
+        assertFalse("tied to the one on screen by a group", MainActivity.canAddStream(c.withStream("https://a.example/1"), playing));
+        assertTrue("tied to another one", MainActivity.canAddStream(c.withStream("https://a.example/3"), playing));
+        playing.add("https://a.example/2");
+        playing.add("https://a.example/3");
+        assertFalse("all of them are on screen", MainActivity.canAddStream(c, playing));
+        assertTrue(MainActivity.freeStreams(c, -1, playing).isEmpty());
+        assertEquals("nothing else to play", 0, MainActivity.freeStream(c, 0, playing, i -> false));
+        playing.remove("https://a.example/2");
+        playing.remove("https://a.example/3");
+        assertEquals("the second failed the last time", 2, MainActivity.freeStream(c, 0, playing, i -> i == 1));
+        assertEquals("both did", 1, MainActivity.freeStream(c, 0, playing, i -> true));
+    }
+
+    /** A stream hidden because it failed is offered only when nothing else is left: the others play in other panes. */
+    @Test
+    public void aHiddenStreamIsOfferedOnlyWhenTheOthersAreOnScreen() {
+        Channel c = Fakes.channel("a", "A", "https://a.example/1", "https://a.example/2", "https://a.example/3");
+        Channel.hidden = (channel, stream) -> stream == 2;
+        try {
+            Set<String> playing = new HashSet<>(java.util.Arrays.asList("https://a.example/1"));
+            assertEquals(java.util.Arrays.asList(1), MainActivity.freeStreams(c, -1, playing));
+            playing.add("https://a.example/2");
+            assertEquals(java.util.Arrays.asList(2), MainActivity.freeStreams(c, -1, playing));
+            // What a pane plays or is to play stays, also when it is hidden: only another pane's stream makes way.
+            playing.remove("https://a.example/2");
+            assertEquals("a backup played on after a pause", 2, MainActivity.freeStream(c, 2, playing, i -> i == 2));
+            assertEquals("the first one is in another pane", 1, MainActivity.freeStream(c, 0, playing, i -> i == 2));
+        } finally {
+            Channel.hidden = (ch, stream) -> false;
+        }
     }
 
     @Test
@@ -2682,9 +2764,9 @@ public class WorldTVAuditTest {
     @Test
     public void theRadioClockTurnsWithTheMinute() {
         long minute = 1_800_000_000_000L - 1_800_000_000_000L % 60_000; // on a minute
-        assertEquals(60_000, MainActivity.untilNextMinute(minute));
-        assertEquals(15_000, MainActivity.untilNextMinute(minute + 45_000));
-        assertEquals(60_500, MainActivity.untilNextMinute(minute + 59_500)); // too close: the one after
+        assertEquals(60_000, Util.untilNext(minute, Util.MINUTE_MS));
+        assertEquals(15_000, Util.untilNext(minute + 45_000, Util.MINUTE_MS));
+        assertEquals(1_000, Util.untilNext(minute + 59_500, Util.MINUTE_MS)); // not the one after: it would show the old minute all through this one
     }
 
     @Test
@@ -3638,6 +3720,25 @@ public class WorldTVAuditTest {
         assertTrue(PlaylistRepair.repair(restarted, counts).text.contains("#EXT-X-DISCONTINUITY-SEQUENCE:0\n"));
     }
 
+    /**
+     * A low-latency stream's delta playlist leaves out segments it listed before, so the first one it does list
+     * isn't number MEDIA-SEQUENCE: it is read as it came, and the counts stay those of the whole playlists.
+     */
+    @Test
+    public void aPlaylistThatSkipsSegmentsIsLeftAsItCame() {
+        java.util.TreeMap<Long, Long> counts = new java.util.TreeMap<>();
+        String whole = "#EXTM3U\n#EXT-X-SERVER-CONTROL:CAN-SKIP-UNTIL=24\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-DISCONTINUITY-SEQUENCE:5\n"
+                + "#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXTINF:6,\nc.ts\n";
+        assertNotNull("a whole one that may be followed by such", PlaylistRepair.repair(whole, counts));
+        java.util.TreeMap<Long, Long> before = new java.util.TreeMap<>(counts);
+        assertEquals(java.util.Map.of(100L, 5L, 101L, 5L, 102L, 5L), before);
+        // Segments 100 to 102 skipped, a new program from 103: its count is 6, not that of 100.
+        String delta = "#EXTM3U\n#EXT-X-SERVER-CONTROL:CAN-SKIP-UNTIL=24\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-DISCONTINUITY-SEQUENCE:5\n"
+                + "#EXT-X-SKIP:SKIPPED-SEGMENTS=3\n#EXT-X-DISCONTINUITY\n#EXTINF:6,\nd.ts\n#EXTINF:6,\ne.ts\n";
+        assertNull("numbered as if nothing were skipped", PlaylistRepair.repair(delta, counts));
+        assertEquals("what it lists was remembered under the wrong numbers", before, counts);
+    }
+
 
     @Test
     public void radioCountriesAreKeptByHowManyStationsTheyHold() {
@@ -3934,7 +4035,7 @@ public class WorldTVAuditTest {
         Channel station = new Channel(true, "station", "Radio");
         stats.add(station, null, null, 5000);
         stats.save();
-        assertEquals(300, new JSONObject(prefs.getString("stats", "")).getJSONArray("ch").length());
+        assertEquals("the 300 busiest and the 50 played last", 350, new JSONObject(prefs.getString("stats", "")).getJSONArray("ch").length());
         assertEquals(350 * Stats.MINUTE, stats.total(false));
         // Simulate the daily records aging out, so only the independent totals can recover this time.
         JSONObject saved = new JSONObject(prefs.getString("stats", ""));

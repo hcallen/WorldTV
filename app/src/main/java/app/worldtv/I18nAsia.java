@@ -331,6 +331,8 @@ final class I18nAsia {
         a("Prime time starts", "黄金时段开始", "ゴールデンタイムの開始", "황금 시간대 시작", "प्राइम टाइम की शुरुआत", "Giờ vàng bắt đầu", "เวลาเริ่มไพรม์ไทม์", "Jam tayang utama mulai");
         a("Prime time ends", "黄金时段结束", "ゴールデンタイムの終了", "황금 시간대 종료", "प्राइम टाइम का अंत", "Giờ vàng kết thúc", "เวลาสิ้นสุดไพรม์ไทม์", "Jam tayang utama berakhir");
         a("By the local time of each country", "按各国当地时间", "各国の現地時間", "각 나라의 현지 시간 기준", "हर देश के स्थानीय समय के अनुसार", "Theo giờ địa phương của từng quốc gia", "ตามเวลาท้องถิ่นของแต่ละประเทศ", "Menurut waktu setempat tiap negara");
+        a("Time zones on the globe", "地球仪上的时区", "地球儀のタイムゾーン", "지구본의 시간대", "ग्लोब पर समय क्षेत्र", "Múi giờ trên quả địa cầu", "เขตเวลาบนลูกโลก", "Zona waktu di globe");
+        a("Shows countries by time zone, with their local time", "按时区显示各国及其当地时间", "国をタイムゾーン別に、現地時刻とともに表示します", "나라를 시간대별로 현지 시간과 함께 표시합니다", "देशों को समय क्षेत्र के अनुसार, उनके स्थानीय समय के साथ दिखाता है", "Hiện các quốc gia theo múi giờ, kèm giờ địa phương", "แสดงประเทศตามเขตเวลา พร้อมเวลาท้องถิ่น", "Menampilkan negara menurut zona waktu, dengan waktu setempat");
         a("Playback", "播放", "再生", "재생", "प्लेबैक", "Phát", "การเล่น", "Pemutaran");
         a("Even volume", "音量均衡", "音量の均一化", "균일한 음량", "एक समान आवाज़", "Âm lượng đồng đều", "ระดับเสียงสม่ำเสมอ", "Volume merata");
         a("Evens out loud and quiet channels and stations", "让各频道和电台的音量保持一致", "チャンネルや局ごとの音量差をそろえます", "채널과 방송국 사이의 음량 차이를 맞춥니다", "चैनलों और स्टेशनों की तेज़ और धीमी आवाज़ बराबर करता है", "Cân bằng kênh và đài to hay nhỏ tiếng", "ปรับช่องและสถานีที่เสียงดังหรือเบาให้เท่ากัน", "Menyamakan saluran dan stasiun yang keras atau pelan");

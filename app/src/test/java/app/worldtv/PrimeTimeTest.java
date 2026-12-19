@@ -117,11 +117,31 @@ public class PrimeTimeTest {
         assertNull(PrimeTime.zone("*")); // the All countries row
     }
 
+    /**
+     * Countries that have changed their hours lately are right on a TV that doesn't know of it: Kazakhstan was an hour
+     * ahead on the TiVo. This computer's own rules are newer, so it is also checked that they aren't the ones used.
+     */
+    @Test
+    public void countriesThatChangedTheirHoursAreRight() {
+        // 20:00 there, winter and summer: the minute before it isn't prime time yet, and now it is.
+        for (String day : new String[]{"2027-01-15T", "2027-07-15T"}) {
+            for (String country : new String[]{"KZ 15:00", "MA 20:00", "PY 23:00", "JO 17:00", "IR 16:30", "MX 02:00", "SY 17:00", "TR 17:00", "VE 00:00"}) {
+                String[] c = country.split(" ");
+                assertTrue(country + " goes by the TV's rules", PrimeTime.zone(c[0]).startsWith("GMT"));
+                at(day + c[1] + ":00Z");
+                assertTrue(day + country, PrimeTime.now(c[0]));
+                long start = PrimeTime.clock.getAsLong();
+                PrimeTime.clock = () -> start - 60_000;
+                assertFalse(day + country + ", a minute before", PrimeTime.now(c[0]));
+            }
+        }
+    }
+
     /** An unknown name would silently be UTC. */
     @Test
     public void everyZoneIsARealOne() {
         assertTrue(PrimeTime.zones().size() > 200);
-        for (String zone : PrimeTime.zones()) assertTrue(zone, ZoneId.getAvailableZoneIds().contains(zone));
+        for (String zone : PrimeTime.zones()) assertTrue(zone, zone.matches("GMT[+-]\\d\\d:\\d\\d") || ZoneId.getAvailableZoneIds().contains(zone));
         assertEquals("Europe/Paris", PrimeTime.zone("fr"));
     }
 

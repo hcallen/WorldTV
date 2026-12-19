@@ -1267,19 +1267,19 @@ public class OnScreenKeysTest {
     public void theMapLoadsWhileTheGlobeIsHighlighted() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openMenu(scenario);
-            assertFalse("the map is loaded only when asked for", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded()));
+            assertFalse("the map is loaded only when asked for", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded(false)));
             scenario.onActivity(a -> Reach.leftMenu(a).setSelection(entry(a, Group.GLOBE) - 1));
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-            assertFalse("not for the entry above it", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded()));
+            assertFalse("not for the entry above it", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded(false)));
             // Passing over it on the way down: nothing.
             press(KeyEvent.KEYCODE_DPAD_DOWN);
             press(KeyEvent.KEYCODE_DPAD_DOWN);
             SystemClock.sleep(MainActivity.GLOBE_PRELOAD_REST_MS + 1_500);
-            assertFalse("not while passing over the Globe", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded()
+            assertFalse("not while passing over the Globe", Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).isLoaded(false)
                     || (boolean) Reach.field(a, "globeLoading")));
             press(KeyEvent.KEYCODE_DPAD_UP); // back to the Globe, where it rests
             assertTrue("the map should load while the Globe is highlighted", Reach.waitFor(scenario,
-                    a -> ((GlobeView) Reach.field(a, "globe")).isLoaded() && !(boolean) Reach.field(a, "globeLoading"), 15_000));
+                    a -> ((GlobeView) Reach.field(a, "globe")).isLoaded(false) && !(boolean) Reach.field(a, "globeLoading"), 15_000));
             assertTrue("the highlight stays in the menu", Reach.read(scenario, a -> (boolean) Reach.call(a, "menuHasFocus")));
             assertFalse("the globe opens only on OK", Reach.read(scenario, a -> (boolean) Reach.call(a, "globeShowing")));
             press(KeyEvent.KEYCODE_DPAD_CENTER);

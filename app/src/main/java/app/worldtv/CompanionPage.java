@@ -241,6 +241,8 @@ function showTv(tv){
  put($('tvName'),'📺 '+tv.name);
  $('tvModel').textContent=tv.model+(tv.ip?' · '+tv.ip:'');
  document.title='WorldTV · '+tv.name}
+// The list of choices that is being picked from, or null. One that only has the focus, as after a choice, isn't.
+let picking=null;
 // One row of a section: a heading, notes, or a setting with its control. sync puts the control back to what the TV says.
 function rowNode(r,i){
  if(r.type==='heading')return {node:el('div',r.title,'grp')};
@@ -253,7 +255,8 @@ function rowNode(r,i){
    sync=()=>{const on=r.now==='on';if(c.checked!==on)c.checked=on};sync();
    const text=el('div',r.title);text.append(about);row.append(c,text)
   }else{
-   row=el('div',undefined,'item');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.onchange=()=>set(c.value);
+   row=el('div',undefined,'item');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.onchange=()=>{picking=null;return set(c.value)};
+   c.onpointerdown=c.onkeydown=()=>{picking=c};c.onblur=()=>{picking=null};
    sync=()=>{if(c.value!==r.now)c.value=r.now};sync();
    const name=el('label',r.title,'lbl');name.htmlFor=id;row.append(name,about);
    if(r.value&&!r.options.some(o=>o[1]===r.value)&&!c.selectedOptions[0]?.textContent.includes(r.value))row.append(el('p',r.value));
@@ -392,7 +395,7 @@ async function poll(){if(polling)return;polling=true;const stop=new AbortControl
  try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(!r.ok)throw 0;const [s,c]=(await r.text()).split(' ');if(offline){location.reload();return}
   // Something changed on the TV: only that part is fetched. An open list here isn't redrawn under the finger.
   // Only successful loads advance revisions. Keep this poll active until both reads finish or time out.
-  await Promise.all([s!==revision.settings&&document.activeElement.tagName!=='SELECT'&&loadSettings(stop.signal),
+  await Promise.all([s!==revision.settings&&!(picking&&picking===document.activeElement)&&loadSettings(stop.signal),
                      c!==revision.channels&&loadMine(stop.signal)])}
  catch(e){offline=true;document.body.classList.add('off')}finally{clearTimeout(t);polling=false;next=Date.now()+5000}}
 setInterval(()=>{if(document.hidden)return;const left=Math.max(0,Math.ceil((next-Date.now())/1000));

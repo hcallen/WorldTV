@@ -41,6 +41,39 @@ public class SiteRefreshTest {
         assertEquals(102, r.channels());
     }
 
+    /** Restore failed streams is there only with something to restore: one more failure changes nothing on the page. */
+    @Test
+    public void failuresAreNewsOnlyWhenTheFirstComesOrTheLastGoes() {
+        BackupServer.Revisions r = new BackupServer.Revisions(100);
+        r.clearable(0, false); // what the page was sent
+        r.failing(false); // a stream played, as ever
+        assertEquals(100, r.settings());
+        r.failing(true);
+        assertEquals("the first that failed", 101, r.settings());
+        r.failing(true);
+        r.failing(true);
+        assertEquals("more failures", 101, r.settings());
+        r.failing(false);
+        assertEquals("all work again", 102, r.settings());
+        r.failing(false);
+        assertEquals(102, r.settings());
+        assertEquals("My channels have nothing to do with it", 100, r.channels());
+    }
+
+    @Test
+    public void recentSearchesAreNewsOnlyWhenTheirNumberChanges() {
+        BackupServer.Revisions r = new BackupServer.Revisions(100);
+        r.clearable(2, true);
+        r.searches(2); // one searched for again: first now, still two
+        assertEquals(100, r.settings());
+        r.searches(3);
+        assertEquals(101, r.settings());
+        r.failing(true); // and what fails is as it was
+        assertEquals(101, r.settings());
+        r.searches(0);
+        assertEquals("cleared", 102, r.settings());
+    }
+
     @Test
     public void manyChangesBetweenTwoLooksCostTheWebsiteOneFetch() {
         BackupServer.Revisions r = new BackupServer.Revisions(10);

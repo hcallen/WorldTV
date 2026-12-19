@@ -84,6 +84,12 @@ final class PlayCounter {
         since = 0;
     }
 
+    /** The stats were cleared: what plays counts from zero, as another visit. */
+    void startOver() {
+        stop();
+        chosen();
+    }
+
     /** The pane whose time counts as time tuned in: the one heard when it plays, or else the first that plays; -1 for none. */
     static int totalFrom(boolean[] playing, int heard) {
         if (heard >= 0 && heard < playing.length && playing[heard]) return heard;

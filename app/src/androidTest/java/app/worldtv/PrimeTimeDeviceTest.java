@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -39,11 +40,12 @@ public class PrimeTimeDeviceTest {
 
     @Before
     public void keep() {
+        Reach.resetPrimeTime();
         putBack.add(Reach.keepPlays());
-        putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_primeTime", "set_primeFrom", "set_primeTo", "set_broadcastLang"));
+        putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_primeTime", "set_primeFrom", "set_primeTo", "set_globeTimes", "set_broadcastLang"));
         putBack.add(Reach.keep(Reach.prefs("worldtv_state"), "last", "primeOnly", "browseCountry", "browseCategory", "guideCountry", "guideCategory", "radioCountry", "genre.*"));
         Reach.startOnTheMenu();
-        Reach.prefs("worldtv").edit().remove("set_primeFrom").remove("set_primeTo").putString("set_broadcastLang", "any").commit();
+        Reach.prefs("worldtv").edit().remove("set_primeFrom").remove("set_primeTo").remove("set_globeTimes").putString("set_broadcastLang", "any").commit();
         Reach.prefs("worldtv_state").edit().remove("last").remove("primeOnly").putString("browseCountry", "").putString("browseCategory", "-")
                 .remove("guideCountry").remove("guideCategory").putString("radioCountry", "").remove("genre.*").commit();
         TimeZone.setDefault(TimeZone.getTimeZone("America/New_York")); // the TV's own country goes by it
@@ -52,7 +54,7 @@ public class PrimeTimeDeviceTest {
 
     @After
     public void restore() {
-        PrimeTime.clock = System::currentTimeMillis;
+        Reach.resetPrimeTime();
         TimeZone.setDefault(null); // the TV's own again
         for (Runnable r : putBack) r.run();
     }
@@ -540,11 +542,21 @@ public class PrimeTimeDeviceTest {
         throw new AssertionError("no setting called " + title);
     }
 
+    /** Kazakhstan is five hours ahead since 2024, whatever this TV's own rules say: the TiVo's made it six. */
+    @Test
+    public void countriesThatChangedTheirHoursAreRightOnThisTv() {
+        PrimeTime.clock = () -> java.time.Instant.parse("2026-12-19T15:00:00Z").toEpochMilli(); // 20:00 there
+        assertTrue(PrimeTime.now("KZ"));
+        PrimeTime.clock = () -> java.time.Instant.parse("2026-12-19T14:59:00Z").toEpochMilli();
+        assertFalse(PrimeTime.now("KZ"));
+    }
+
     /** A zone this TV doesn't know would silently be UTC. */
     @Test
     public void thisTvKnowsEveryZone() {
         Set<String> unknown = new HashSet<>(PrimeTime.zones());
         unknown.removeAll(Arrays.asList(TimeZone.getAvailableIDs()));
+        unknown.removeIf(zone -> TimeZone.getTimeZone(zone).getID().equals(zone)); // plain hours, such as GMT+05:00
         assertEquals(new HashSet<>(), unknown);
     }
 
@@ -589,6 +601,185 @@ public class PrimeTimeDeviceTest {
             } finally {
                 scenario.onActivity(a -> Reach.call(a, "switchMode", false));
             }
+        }
+    }
+
+    /** A clock that goes on from this time in Paris. */
+    private static void parisFrom(int hour, int minute, int second) {
+        paris(hour, minute);
+        long from = PrimeTime.clock.getAsLong() / 60_000 * 60_000 + second * 1000L, at = SystemClock.elapsedRealtime();
+        PrimeTime.clock = () -> from + SystemClock.elapsedRealtime() - at;
+    }
+
+    /** What the globe says it is in a country (where most people live, if it has several time zones): its time, and whether it is marked as prime time; null for nothing. */
+    private static String globeTime(MainActivity a, String code) {
+        for (Object label : (List<?>) Reach.field(Reach.field(a, "globe"), "timeLabels")) {
+            if (!code.equals(Reach.field(label, "code")) || !(boolean) Reach.field(label, "main")) continue;
+            return Reach.field(label, "text") + ((int) Reach.field(label, "ink") == Palette.RADIO ? " prime" : "");
+        }
+        return null;
+    }
+
+    private static String written(MainActivity a, int hour, int minute) {
+        java.text.SimpleDateFormat f = (java.text.SimpleDateFormat) Reach.call(a, "clockFormat");
+        f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return f.format(new java.util.Date((hour * 60L + minute) * 60_000));
+    }
+
+    /** The time zones on the globe are a setting of their own, off unless turned on, whatever prime time is (owner, 2026-12-19). */
+    @Test
+    public void theGlobesTimeZonesAreTheirOwnSetting() {
+        show(true);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                SettingsModel website = (SettingsModel) Reach.field(a, "settingsModel");
+                assertTrue("not under Prime time", under(website, "What's shown").contains("Time zones on the globe"));
+                Reach.call(a, "showGlobe", "US");
+            });
+            assertTrue("the globe never showed the US", Reach.waitFor(scenario, a -> "US".equals(globeCountry(a)), 60_000));
+            scenario.onActivity(a -> {
+                assertNull("off by default, with prime time shown", globeTime(a, "US"));
+                show(false);
+                Reach.call(a, "primeTimeChanged", true);
+                assertTrue(((SettingsModel) Reach.field(a, "settingsModel")).set("globeTimes", "on")); // the website, with the globe open
+                Reach.call(a, "lightGlobe"); // a filter changed before the time zones are there
+                assertNull("no times until the zones inside countries are loaded", globeTime(a, "US"));
+            });
+            // The zones inside countries are loaded only now.
+            assertTrue("no time without prime time", Reach.waitFor(scenario, a -> written(a, 15, 0).equals(globeTime(a, "US"))));
+            scenario.onActivity(a -> {
+                assertEquals("not marked", written(a, 21, 0), globeTime(a, "FR"));
+                GlobeView globe = (GlobeView) Reach.field(a, "globe");
+                assertTrue("the US by its time zones", globe.selected().zones.length > 4);
+                assertTrue(globe.move(2));
+                assertEquals("one hop leaves the US, whatever zones it has", "MX", globeCountry(a));
+                show(true);
+                Reach.call(a, "primeTimeChanged", true);
+                assertEquals("marked with prime time", written(a, 21, 0) + " prime", globeTime(a, "FR"));
+                Reach.call(a, "hideGlobe");
+            });
+        }
+    }
+
+    /** Stats' globe has ranks, never times: with the setting on it doesn't load the time zones inside countries either. */
+    @Test
+    public void statsGlobeNeedsNoTimeZones() {
+        Reach.prefs("worldtv").edit().putString("set_globeTimes", "on").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                android.content.SharedPreferences played = Reach.prefs("globe-times-test");
+                played.edit().clear().commit();
+                Stats stats = new Stats(played);
+                Channel tv = new Channel(false, "globe-times-test.fr", "Une chaîne");
+                tv.country = "FR";
+                stats.add(tv, null, null, 3_600_000L);
+                Reach.set(a, "stats", stats);
+                Reach.call(a, "showStats");
+                Reach.call(a, "showExploredGlobe");
+            });
+            assertTrue("the globe never opened from Stats", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 30_000));
+            scenario.onActivity(a -> {
+                assertFalse("the time zones were loaded", ((GlobeView) Reach.field(a, "globe")).isLoaded(true));
+                assertNull(globeTime(a, "FR"));
+            });
+        }
+    }
+
+    /** The globe tells the time in each country, marked where it is prime time while that is shown, and keeps it right while it is open. */
+    @Test
+    public void theGlobeTellsTheTime() {
+        show(true);
+        Reach.prefs("worldtv").edit().putString("set_globeTimes", "on").commit();
+        parisFrom(19, 59, 30);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "FR"));
+            assertTrue("the globe never showed France", Reach.waitFor(scenario, a -> "FR".equals(globeCountry(a)), 60_000));
+            // Just before eight in Paris; then the clock turns by itself, and prime time starts there.
+            parisFrom(19, 59, 56);
+            scenario.onActivity(a -> {
+                Reach.call(a, "refreshGlobe");
+                assertEquals(written(a, 19, 59), globeTime(a, "FR"));
+                assertEquals(written(a, 13, 59), globeTime(a, "US"));
+            });
+            assertTrue("the clock never turned", Reach.waitFor(scenario, a -> (written(a, 20, 0) + " prime").equals(globeTime(a, "FR")), 10_000));
+            scenario.onActivity(a -> assertEquals(written(a, 14, 0), globeTime(a, "US")));
+
+            // Not in prime time any more once Settings' hours say so.
+            scenario.onActivity(a -> {
+                Reach.prefs("worldtv").edit().putString("set_primeFrom", String.valueOf(21 * 60)).commit();
+                GlobeView globe = (GlobeView) Reach.field(a, "globe");
+                // A hop the opposite arrow undoes only because the globe remembers it: by itself it would lead elsewhere.
+                @SuppressWarnings("unchecked")
+                List<GlobeView.Country> all = (List<GlobeView.Country>) Reach.field(globe, "countries");
+                String from = null;
+                for (GlobeView.Country c : all) {
+                    GlobeView.Country right = c.group == null ? null : GlobeView.next(all, c, 1);
+                    if (right == null || GlobeView.next(all, right, 3) == c) continue;
+                    from = c.code;
+                    break;
+                }
+                assertNotNull(from);
+                globe.selectCode(from, false);
+                assertTrue(globe.move(1));
+                Reach.call(a, "primeTimeChanged", false);
+                assertEquals(written(a, 20, 0), globeTime(a, "FR"));
+                globe.move(3);
+                assertEquals("the opposite arrow still goes back", from, globeCountry(a));
+                globe.selectCode("FR", false);
+            });
+
+            // Under a long list open as a page it doesn't follow the clock; in sight again, it is right at once.
+            parisFrom(20, 29, 57);
+            scenario.onActivity(a -> {
+                Reach.call(a, "refreshGlobe");
+                Reach.call(a, "showGlobeCountries", Reach.field(a, "globe"));
+                assertTrue("the countries are a page", (boolean) Reach.call(a, "longListShowing"));
+            });
+            SystemClock.sleep(5000);
+            scenario.onActivity(a -> {
+                assertEquals("covered", written(a, 20, 29), globeTime(a, "FR"));
+                Reach.call(a, "hideListPicker");
+                assertEquals("in sight again", written(a, 20, 30), globeTime(a, "FR"));
+            });
+
+            // Closed, it doesn't follow the clock; opened again, it is right at once.
+            parisFrom(21, 9, 57);
+            scenario.onActivity(a -> {
+                Reach.call(a, "refreshGlobe");
+                Reach.call(a, "hideGlobe");
+            });
+            SystemClock.sleep(5000);
+            scenario.onActivity(a -> {
+                assertEquals("closed", written(a, 21, 9) + " prime", globeTime(a, "FR"));
+                Reach.call(a, "showGlobe", "FR");
+                assertEquals("open again", written(a, 21, 10) + " prime", globeTime(a, "FR"));
+
+                // Stats' globe has ranks, no times.
+                Reach.set(a, "globeFromStats", true);
+                Reach.set(a, "explored", new ArrayList<>(java.util.Collections.singletonMap("FR", 60_000L).entrySet()));
+                Reach.call(a, "lightGlobe");
+                assertTrue("France is on it", ((GlobeView) Reach.field(a, "globe")).selectable("FR"));
+                assertNull(globeTime(a, "FR"));
+                Reach.set(a, "explored", new ArrayList<>());
+                Reach.set(a, "globeFromStats", false);
+                Reach.call(a, "refreshGlobe");
+                assertNotNull(globeTime(a, "FR"));
+
+                // Turned off from the website, with the globe open.
+                SettingsModel website = (SettingsModel) Reach.field(a, "settingsModel");
+                assertTrue(website.set("globeTimes", "off"));
+                assertNull(globeTime(a, "FR"));
+                Reach.call(a, "refreshGlobe");
+                assertNull("off stays off", globeTime(a, "FR"));
+                assertTrue("prime time itself is still shown", (boolean) Reach.call(a, "showsPrime"));
+                assertTrue(website.set("globeTimes", "on"));
+                assertNotNull(globeTime(a, "FR"));
+
+                Reach.call(a, "hideGlobe");
+            });
         }
     }
 }

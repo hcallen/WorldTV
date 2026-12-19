@@ -17,19 +17,24 @@ import org.json.JSONObject;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.TimeZone;
 
 /**
  * A 3D globe for picking a country with a TV remote.
  *
  * The arrow keys hop to the nearest country in that direction (rather than spinning freely, which
  * makes small countries impossible to hit), and the globe turns and zooms to centre it.
- * Country shapes come from Natural Earth (public domain), simplified into assets/countries.json.
+ * Country shapes come from Natural Earth (public domain), simplified into assets/countries.json, and so do the time
+ * zones inside countries that span several (assets/timezones.json, made by tools/globe_timezones.py).
  */
 final class GlobeView extends View {
 
@@ -55,6 +60,14 @@ final class GlobeView extends View {
         boolean[] oClosed;
         float[] oCaps;
         Group group;             // the menu entry for this country in the current mode, or null
+        /** The index in FILLS of its time zone's colour, while the globe shows times: see tellTimes(). */
+        int zoneFill;
+        /** The time zones inside it, the one most of its people live in first; null for a country with one. */
+        Zone[] zones;
+        /** The borders between those zones, as an outline's lines are, and which two zones each is between. */
+        float[][] bx, by, bz;
+        float[] bCaps;
+        int[][] between;
 
         Country(String code, String name, double lon, double lat, double radiusDeg, float[][] px, float[][] py, float[][] pz) {
             this.code = code;
@@ -65,10 +78,10 @@ final class GlobeView extends View {
             this.px = px;
             this.py = py;
             this.pz = pz;
-            double la = Math.toRadians(lat), lo = Math.toRadians(lon);
-            lx = Math.cos(la) * Math.cos(lo);
-            ly = Math.cos(la) * Math.sin(lo);
-            lz = Math.sin(la);
+            double[] at = unit(lon, lat);
+            lx = at[0];
+            ly = at[1];
+            lz = at[2];
             caps = caps(px, py, pz);
             ox = px;
             oy = py;
@@ -79,11 +92,49 @@ final class GlobeView extends View {
         }
     }
 
+    /** One of the time zones inside a country. */
+    static final class Zone {
+        /** A name, or its hours from UTC all year (GMT-07:00). */
+        final String id;
+        final double lx, ly, lz, radiusDeg; // where its time is written, and how large it is
+        /** Its land, drawn over the country's; none for the first zone, which the whole country is filled with. */
+        final float[][] px, py, pz;
+        final float[] caps;
+        int fill, offset;
+
+        Zone(String id, double lon, double lat, double radiusDeg, float[][][] land) {
+            this.id = id;
+            this.radiusDeg = radiusDeg;
+            double[] at = unit(lon, lat);
+            lx = at[0];
+            ly = at[1];
+            lz = at[2];
+            px = land[0];
+            py = land[1];
+            pz = land[2];
+            caps = caps(px, py, pz);
+        }
+    }
+
+    /** A place as a unit vector. */
+    private static double[] unit(double lon, double lat) {
+        double la = Math.toRadians(lat), lo = Math.toRadians(lon);
+        return new double[]{Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)};
+    }
+
     private static final int OCEAN_IN = 0xFF1B3C63, OCEAN_OUT = 0xFF0A1729, LAND = 0xFF4F7CA8,
             LAND_EMPTY = 0xFF22303F, BORDER = 0x66C9D6E3, SELECTED = Palette.ACCENT, GLOW = Palette.EDGE,
             EXPLORED = Palette.RADIO;
     /** The colours countries other than the chosen one are filled in, in the order they're drawn. */
-    private static final int[] FILLS = {LAND_EMPTY, LAND, EXPLORED};
+    private static final int[] FILLS = {LAND_EMPTY, LAND, EXPLORED,
+            // As on a map of time zones, neighbours with another time have another colour: see zoneFill().
+            0xFF4A7196, 0xFF3B8577, 0xFF75639F, 0xFF9A6072, 0xFF8C7D4C, 0xFF6B8748, 0xFFA06B45};
+    /** Where the time zones' colours start in FILLS, how many whole hours take turns, and where those in between start. */
+    private static final int ZONE_FILL = 3, ZONE_TURNS = 4, ZONE_BETWEEN = ZONE_FILL + ZONE_TURNS;
+    /** Laid over the time zones' colours in the chosen country. */
+    private static final int CHOSEN_ZONE = 0x38FFFFFF;
+    /** Every other time zone's band on the sea, and the time (and its edge) where it is prime time. */
+    private static final int BAND = 0x16FFFFFF, PRIME = Palette.RADIO;
 
     private final List<Country> countries = new ArrayList<>();
     private final Map<String, Country> byCode = new HashMap<>();
@@ -106,9 +157,62 @@ final class GlobeView extends View {
     /** Countries drawn in a highlight colour (the ones you've tuned in to, opened from Stats). */
     private final Map<String, Integer> ranks = new HashMap<>();
     private List<Map.Entry<String, Long>> ranking = java.util.Collections.emptyList();
-    private String[] labels = new String[0];
-    private float[] labelX = new float[0], labelY = new float[0];
-    private final Paint rankText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private List<Label> rankLabels = java.util.Collections.emptyList();
+    /** How times are written, or null while the globe shows none (Settings' Time zones on the globe is off, or it is Stats' globe). */
+    private SimpleDateFormat times;
+    /** Whether prime time is shown: then only where it is prime time is the time written, marked as such, and on the chosen country. */
+    private boolean markPrime;
+    private List<Label> timeLabels = java.util.Collections.emptyList();
+    /** The minute timeLabels are of. */
+    private long timesMinute = Long.MIN_VALUE;
+    /** Whether the globe is on screen, and whether a page lies over all of it: it follows the clock only while it is seen. */
+    private boolean onScreen, covered;
+    private final Runnable minuteTick = () -> {
+        tellTimes();
+        followMinutes();
+    };
+    /** The ring round a chosen country smaller than it. */
+    private static final int RING_DP = 14;
+    /** Where this frame's labels are (x, y, then the room each takes to its side and above), LABEL floats each. */
+    private float[] placed = new float[0];
+    private static final int LABEL = 4;
+    /** The times of the chosen country's time zones may reach this much over their sides: 1 not at all, less more. */
+    private static final float CHOSEN_FIT = 0.6f;
+    private final Paint labelText = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /** A country's rank or time, written on it. */
+    private static final class Label {
+        final String code, text;
+        final int ink, edge;
+        /** Text size, half its width and height, and the room it needs around its middle, in pixels. */
+        final float size, halfW, halfH, roomW, roomH;
+        /**
+         * A time is only written on a country large enough on screen for it, and while prime time is shown only where it
+         * is that, but always on the chosen one (owner, 2026-12-19); a rank always is.
+         */
+        final boolean time, prime;
+        /** The time zone inside the country that the time is of; null for the whole country. */
+        final Zone zone;
+        /** Of the country's times, the one it always has while it is chosen: the TV's own there, else most people's. */
+        final boolean main;
+
+        Label(String code, String text, int ink, int edge, float size, float halfW, float halfH, float roomW, float roomH, boolean time, boolean prime,
+              Zone zone, boolean main) {
+            this.code = code;
+            this.zone = zone;
+            this.main = main;
+            this.text = text;
+            this.ink = ink;
+            this.edge = edge;
+            this.size = size;
+            this.halfW = halfW;
+            this.halfH = halfH;
+            this.roomW = roomW;
+            this.roomH = roomH;
+            this.time = time;
+            this.prime = prime;
+        }
+    }
 
     private double viewLon, viewLat, zoom = 1;
     /** How long a hop's turn takes. A held arrow hops no faster (MainActivity.heldKeyActs), so each turn ends first. */
@@ -140,10 +244,10 @@ final class GlobeView extends View {
     private final Path path = new Path();
     /**
      * The countries (all but the chosen one) of each colour in FILLS gathered into one path a frame, then enclaves of
-     * each colour (drawn over the country around them), then all their outlines: a frame takes a handful of draws
+     * each colour (drawn over the country around them), with the time zones inside countries between the two, then all their outlines: a frame takes a handful of draws
      * rather than two per ring (over 800 zoomed out).
      */
-    private final Path[] lands = new Path[FILLS.length], enclaves = new Path[FILLS.length];
+    private final Path[] lands = new Path[FILLS.length], zones = new Path[FILLS.length], enclaves = new Path[FILLS.length];
     private final Path outlines = new Path();
     /** The graticule, gathered into one path. */
     private final Path gridPath = new Path();
@@ -155,7 +259,7 @@ final class GlobeView extends View {
             new float[]{0f, 0.89f, 1f}, Shader.TileMode.CLAMP);
     private final Matrix shaderMatrix = new Matrix();
     private float shaderR = -1, shaderCx, shaderCy;
-    private volatile boolean loaded;
+    private volatile boolean loaded, zonesLoaded;
 
     GlobeView(Context ctx) {
         super(ctx);
@@ -168,14 +272,14 @@ final class GlobeView extends View {
         grid.setColor(0x1FFFFFFF);
         marker.setStyle(Paint.Style.STROKE);
         marker.setColor(Color.WHITE);
-        rankText.setTextAlign(Paint.Align.CENTER);
-        rankText.setFakeBoldText(true);
-        rankText.setColor(Color.WHITE);
+        labelText.setTextAlign(Paint.Align.CENTER);
+        labelText.setFakeBoldText(true);
         star.setColor(0xFFFFFFFF);
         ocean.setShader(oceanShader);
         glow.setShader(glowShader);
         for (int i = 0; i < FILLS.length; i++) {
             lands[i] = new Path();
+            zones[i] = new Path();
             enclaves[i] = new Path();
         }
         Random r = new Random(7);
@@ -279,20 +383,24 @@ final class GlobeView extends View {
         super.onDetachedFromWindow();
     }
 
-    boolean isLoaded() {
-        return loaded;
+    /** @param zones with the time zones inside countries, which only a globe with times needs */
+    boolean isLoaded(boolean zones) {
+        return loaded && (zonesLoaded || !zones);
     }
 
-    /** Loads the bundled country shapes. Thread-safe and idempotent; only the first call does any work. */
-    synchronized void load() throws Exception {
-        if (loaded) return;
-        byte[] bytes;
-        try (InputStream in = getContext().getAssets().open("countries.json")) {
-            bytes = Util.readAll(in, 16 * 1024 * 1024);
-        }
+    /** Loads the bundled country shapes, and the time zones inside them if asked. Thread-safe and idempotent; only the first call of each does any work. */
+    synchronized void load(boolean zones) throws Exception {
+        if (!loaded) loadCountries();
+        if (zonesLoaded || !zones) return;
+        JSONArray zoned = asset("timezones.json");
+        for (int i = 0; i < zoned.length(); i++) setZones(byCode.get(zoned.getJSONObject(i).getString("c")), zoned.getJSONObject(i));
+        zonesLoaded = true;
+    }
+
+    private void loadCountries() throws Exception {
         List<Country> parsed = new ArrayList<>();
         Map<String, Country> map = new HashMap<>();
-        JSONArray a = new JSONArray(new String(bytes, StandardCharsets.UTF_8));
+        JSONArray a = asset("countries.json");
         for (int i = 0; i < a.length(); i++) {
             Country c = country(a.getJSONObject(i));
             parsed.add(c);
@@ -310,25 +418,89 @@ final class GlobeView extends View {
         loaded = true;
     }
 
+    private JSONArray asset(String name) throws Exception {
+        try (InputStream in = getContext().getAssets().open(name)) {
+            return new JSONArray(new String(Util.readAll(in, 16 * 1024 * 1024), StandardCharsets.UTF_8));
+        }
+    }
+
+    /** Gives a country the time zones inside it, from its entry in timezones.json. */
+    static void setZones(Country c, JSONObject o) throws org.json.JSONException {
+        JSONArray zones = o.getJSONArray("z"), lines = o.getJSONArray("l");
+        List<double[]> edges = longEdges(c);
+        c.zones = new Zone[zones.length()];
+        for (int i = 0; i < c.zones.length; i++) {
+            JSONObject z = zones.getJSONObject(i);
+            JSONArray rings = z.has("p") ? z.getJSONArray("p") : new JSONArray();
+            float[][][] land = new float[3][rings.length()][];
+            for (int r = 0; r < rings.length(); r++) {
+                JSONArray own = rings.optJSONArray(r);
+                if (own != null) {
+                    line(own, 0, land, r, edges);
+                } else { // a whole ring of the country's
+                    land[0][r] = c.px[rings.getInt(r)];
+                    land[1][r] = c.py[rings.getInt(r)];
+                    land[2][r] = c.pz[rings.getInt(r)];
+                }
+            }
+            c.zones[i] = new Zone(z.getString("z"), z.getDouble("x"), z.getDouble("y"), z.getDouble("r"), land);
+        }
+        float[][][] borders = new float[3][lines.length()][];
+        c.between = new int[lines.length()][];
+        for (int i = 0; i < lines.length(); i++) {
+            c.between[i] = new int[]{lines.getJSONArray(i).getInt(0), lines.getJSONArray(i).getInt(1)};
+            line(lines.getJSONArray(i), 2, borders, i, edges);
+        }
+        c.bx = borders[0];
+        c.by = borders[1];
+        c.bz = borders[2];
+        c.bCaps = caps(c.bx, c.by, c.bz);
+    }
+
+    /**
+     * c's edges longer than 3 degrees, such as the United States' along the 49th parallel: from x1, y1, z1 to x2, y2, z2
+     * and from lon1, lat1 to lon2, lat2.
+     */
+    private static List<double[]> longEdges(Country c) {
+        List<double[]> out = new ArrayList<>();
+        for (int r = 0; r < c.px.length; r++) {
+            float[] x = c.px[r], y = c.py[r], z = c.pz[r];
+            for (int k = 0, j = x.length - 1; k < x.length; j = k++) {
+                if (Math.hypot(Math.hypot(x[k] - x[j], y[k] - y[j]), z[k] - z[j]) < Math.toRadians(3)) continue;
+                out.add(new double[]{x[j], y[j], z[j], x[k], y[k], z[k], Math.toDegrees(Math.atan2(y[j], x[j])), Math.toDegrees(Math.asin(z[j])),
+                        Math.toDegrees(Math.atan2(y[k], x[k])), Math.toDegrees(Math.asin(z[k]))});
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Puts a line's points (hundredths of a degree, from index from on) at index at of into's x, y and z, as unit vectors;
+     * those on one of edges (see longEdges()) right on the straight line it is drawn as, or a strip would show beside it.
+     */
+    private static void line(JSONArray line, int from, float[][][] into, int at, List<double[]> edges) throws org.json.JSONException {
+        int n = (line.length() - from) / 2;
+        for (int axis = 0; axis < 3; axis++) into[axis][at] = new float[n];
+        for (int k = 0; k < n; k++) {
+            double lon = line.getInt(from + 2 * k) / 100.0, lat = line.getInt(from + 2 * k + 1) / 100.0;
+            double[] p = unit(lon, lat);
+            for (double[] e : edges) {
+                double dx = e[8] - e[6], dy = e[9] - e[7], length = Math.hypot(dx, dy);
+                double along = ((lon - e[6]) * dx + (lat - e[7]) * dy) / (length * length);
+                if (along <= 0 || along >= 1 || Math.abs((lon - e[6]) * dy - (lat - e[7]) * dx) > 0.02 * length) continue;
+                for (int axis = 0; axis < 3; axis++) p[axis] = e[axis] + along * (e[3 + axis] - e[axis]);
+            }
+            for (int axis = 0; axis < 3; axis++) into[axis][at][k] = (float) p[axis];
+        }
+    }
+
     /** A country from its entry in countries.json, with its outline as listed there (see setOutline()). */
     static Country country(JSONObject o) throws org.json.JSONException {
         JSONArray rings = o.getJSONArray("p");
-        float[][] px = new float[rings.length()][], py = new float[rings.length()][], pz = new float[rings.length()][];
-        for (int r = 0; r < rings.length(); r++) {
-            JSONArray ring = rings.getJSONArray(r);
-            int n = ring.length() / 2;
-            px[r] = new float[n];
-            py[r] = new float[n];
-            pz[r] = new float[n];
-            for (int k = 0; k < n; k++) {
-                double lo = Math.toRadians(ring.getInt(2 * k) / 100.0), la = Math.toRadians(ring.getInt(2 * k + 1) / 100.0);
-                px[r][k] = (float) (Math.cos(la) * Math.cos(lo));
-                py[r][k] = (float) (Math.cos(la) * Math.sin(lo));
-                pz[r][k] = (float) Math.sin(la);
-            }
-        }
+        float[][][] p = new float[3][rings.length()][];
+        for (int r = 0; r < rings.length(); r++) line(rings.getJSONArray(r), 0, p, r, java.util.Collections.emptyList());
         Country c = new Country(o.getString("c"), o.getString("n"), o.getDouble("x"), o.getDouble("y"),
-                o.getDouble("r"), px, py, pz);
+                o.getDouble("r"), p[0], p[1], p[2]);
         JSONArray outline = o.optJSONArray("o");
         if (outline != null) {
             int[][] lines = new int[outline.length()][];
@@ -402,20 +574,136 @@ final class GlobeView extends View {
 
     /** Links each country to its menu entry for the current mode; countries without one are dimmed and skipped. */
     void setGroups(Map<String, Group> groupsByIsoCode) {
+        setGroups(groupsByIsoCode, null, false);
+    }
+
+    /**
+     * @param times how to write the time it is in each of these countries: with it the globe looks like a map of time
+     *              zones (owner, 2026-12-19), each in its colour, with bands on the sea. Null for neither.
+     * @param markPrime whether prime time is shown: then only the times within it are written, and the chosen country's
+     */
+    void setGroups(Map<String, Group> groupsByIsoCode, SimpleDateFormat times, boolean markPrime) {
         for (Country c : countries) c.group = groupsByIsoCode.get(c.code);
         if (selected != null && selected.group == null) selected = null;
+        setTimes(times, markPrime);
         invalidate();
+    }
+
+    /** Tells the times anew, as setGroups() does: prime time, the TV's clock or the countries have changed. */
+    void setTimes(SimpleDateFormat times, boolean markPrime) {
+        if (times == null && this.times == null) return;
+        boolean comeOrGo = times == null || this.times == null;
+        this.times = times;
+        this.markPrime = markPrime;
+        timesMinute = Long.MIN_VALUE;
+        timeLabels = java.util.Collections.emptyList();
+        tellTimes();
+        followMinutes();
+        if (comeOrGo && selected != null && zonesLoaded && selected.zones != null && !aimedAt.isEmpty()) select(selected, false, false); // closer with them, see targetZoom()
+        invalidate();
+    }
+
+    /** The index in FILLS for a time zone this many minutes from UTC: whole hours take turns, then half hours, and quarters. */
+    static int zoneFill(int offset) {
+        int hour = Math.floorDiv(offset, 60), past = Math.floorMod(offset, 60);
+        return past == 0 ? ZONE_FILL + Math.floorMod(hour, ZONE_TURNS) : ZONE_BETWEEN + (past == 30 ? Math.floorMod(hour, 2) : 2);
+    }
+
+    /** The time in each country that can be chosen, and its time zone's colour; worked out once a minute. */
+    private void tellTimes() {
+        if (times == null) return;
+        long now = PrimeTime.clock.getAsLong(), minute = Math.floorDiv(now, Util.MINUTE_MS);
+        if (minute == timesMinute) return;
+        timesMinute = minute;
+        float density = getResources().getDisplayMetrics().density;
+        labelText.setTextSize(13 * density);
+        Map<Integer, String> written = new HashMap<>(); // by how far from UTC: far fewer than there are countries
+        Set<String> inPrime = markPrime ? PrimeTime.countries() : java.util.Collections.emptySet();
+        List<Label> labels = new ArrayList<>();
+        Map<Label, Double> sizes = new HashMap<>();
+        for (Country c : countries) {
+            String zone = PrimeTime.zone(c.code);
+            c.zoneFill = 1;
+            if (c.group == null || zone == null) continue;
+            int offset = offset(zone, now);
+            c.zoneFill = zoneFill(offset);
+            if (!showsZones(c)) {
+                Label label = timeLabel(c.code, offset, written, now, inPrime.contains(c.code), density, null, true);
+                labels.add(label);
+                sizes.put(label, c.radiusDeg);
+                continue;
+            }
+            Map<Integer, Zone> largest = new HashMap<>(); // of those with the same time now, such as Arizona's and Denver's in winter
+            for (Zone z : c.zones) {
+                z.offset = offset(z.id, now);
+                z.fill = zoneFill(z.offset);
+                Zone other = largest.get(z.offset);
+                if (other == null || z.radiusDeg > other.radiusDeg) largest.put(z.offset, z);
+            }
+            c.zoneFill = c.zones[0].fill;
+            Zone main = largest.get(largest.containsKey(offset) ? offset : c.zones[0].offset);
+            for (Zone z : largest.values()) {
+                Label label = timeLabel(c.code, z.offset, written, now, markPrime && PrimeTime.in(z.offset, now), density, z, z == main);
+                labels.add(label);
+                sizes.put(label, z.radiusDeg);
+            }
+        }
+        labels.sort((a, b) -> Double.compare(sizes.get(b), sizes.get(a))); // where two don't fit beside each other, the larger one's
+        timeLabels = labels;
+        invalidate();
+    }
+
+    /** A time zone's minutes from UTC now. */
+    private static int offset(String zone, long now) {
+        return Math.round(TimeZone.getTimeZone(zone).getOffset(now) / (float) Util.MINUTE_MS);
+    }
+
+    private Label timeLabel(String code, int offset, Map<Integer, String> written, long now, boolean prime, float density, Zone zone, boolean main) {
+        String text = written.get(offset);
+        if (text == null) {
+            times.setTimeZone(new java.util.SimpleTimeZone((int) (offset * Util.MINUTE_MS), "there"));
+            written.put(offset, text = times.format(new Date(now)));
+        }
+        float halfW = labelText.measureText(text) / 2 + 7 * density, halfH = 10 * density;
+        return new Label(code, text, prime ? PRIME : Color.WHITE, prime ? PRIME : BORDER, labelText.getTextSize(), halfW, halfH,
+                1.15f * halfW, 1.4f * halfH, true, prime, zone, main);
+    }
+
+    /** Looks at the clock again as the next minute starts, while the globe shows times and is on screen. */
+    private void followMinutes() {
+        removeCallbacks(minuteTick);
+        if (times != null && onScreen && !covered) postDelayed(minuteTick, Util.untilNext(PrimeTime.clock.getAsLong(), Util.MINUTE_MS));
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        onScreen = isVisible;
+        seen();
+    }
+
+    /** A page opened over all of the globe, or closed again. */
+    void setCovered(boolean covered) {
+        if (covered == this.covered) return;
+        this.covered = covered;
+        seen();
+    }
+
+    private void seen() {
+        if (onScreen && !covered) tellTimes(); // minutes may have passed
+        followMinutes();
     }
 
     void setRanking(List<Map.Entry<String, Long>> ordered) {
         ranking = ordered;
         ranks.clear();
-        labels = new String[ordered.size()];
-        labelX = new float[ordered.size()];
-        labelY = new float[ordered.size()];
+        rankLabels = new ArrayList<>(ordered.size());
+        float density = getResources().getDisplayMetrics().density, r = 13 * density;
         for (int i = 0; i < ordered.size(); i++) {
-            ranks.put(ordered.get(i).getKey(), i + 1);
-            labels[i] = Integer.toString(i + 1);
+            String code = ordered.get(i).getKey();
+            ranks.put(code, i + 1);
+            rankLabels.add(new Label(code, Integer.toString(i + 1), Color.WHITE, EXPLORED, (i >= 99 ? 10 : 13) * density,
+                    r, r, 1.15f * r, 1.15f * r, false, false, null, true));
         }
         invalidate();
     }
@@ -501,10 +789,16 @@ final class GlobeView extends View {
     /** Zooms so the country fills a comfortable part of the free area: in for Luxembourg, out for Russia. */
     private double targetZoom(Country c, Rect area) {
         double base = baseRadius(w(), h());
-        double wantPx = Math.min(area.width(), area.height()) * 0.17;
+        // Closer to one whose time zones show, so that their times have room.
+        double wantPx = Math.min(area.width(), area.height()) * (showsZones(c) ? 0.28 : 0.17);
         double r = Math.sin(Math.toRadians(Math.max(c.radiusDeg, 0.3)));
         // Zoomed out all the way (Russia, the United States), the whole globe fits in the free area too.
         return Math.max(wholeEarth(area), Math.min(7, wantPx / (base * r)));
+    }
+
+    /** Whether a country is drawn as the time zones inside it. */
+    private boolean showsZones(Country c) {
+        return times != null && zonesLoaded && c.zones != null && c.group != null;
     }
 
     /** The zoom at which the whole globe fits in the free area. */
@@ -542,13 +836,12 @@ final class GlobeView extends View {
 
     /** The available country whose centre is nearest the middle of the globe as it is turned now, or null. */
     private Country nearestToView() {
-        double lo = Math.toRadians(viewLon), la = Math.toRadians(viewLat);
-        double x = Math.cos(la) * Math.cos(lo), y = Math.cos(la) * Math.sin(lo), z = Math.sin(la);
+        double[] at = unit(viewLon, viewLat);
         Country best = null;
         double most = -2;
         for (Country c : countries) {
             if (c.group == null) continue;
-            double dot = c.lx * x + c.ly * y + c.lz * z;
+            double dot = c.lx * at[0] + c.ly * at[1] + c.lz * at[2];
             if (dot > most) {
                 most = dot;
                 best = c;
@@ -703,11 +996,13 @@ final class GlobeView extends View {
         float cl = (float) Math.cos(l0), sl = (float) Math.sin(l0), cp = (float) Math.cos(p0), sp = (float) Math.sin(p0);
 
         float density = getResources().getDisplayMetrics().density, thin = Math.max(1f, 0.6f * density);
+        if (times != null) drawBands(canvas, cx, cy, R, cl, sl, cp, sp, w, h);
         drawGraticule(canvas, cx, cy, R, cl, sl, cp, sp, thin);
 
         stroke.setStrokeWidth(thin);
         for (int i = 0; i < FILLS.length; i++) {
             lands[i].rewind();
+            zones[i].rewind();
             enclaves[i].rewind();
         }
         outlines.rewind();
@@ -716,16 +1011,32 @@ final class GlobeView extends View {
             if (c == selected || (c.host != null && c.host == selected) || farSide(c, cl, sl, cp, sp)) continue;
             Path into = (c.host == null ? lands : enclaves)[fillOf(c)];
             for (int r = 0; r < c.px.length; r++) addRing(into, c.px[r], c.py[r], c.pz[r], c.caps, r, true, cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
+            if (showsZones(c)) {
+                addZones(c, cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
+                addBorders(outlines, c, cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
+            }
             for (int r = 0; r < c.ox.length; r++) addRing(outlines, c.ox[r], c.oy[r], c.oz[r], c.oCaps, r, c.oClosed[r], cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
         }
-        fillAll(canvas, lands);
-        fillAll(canvas, enclaves);
+        fillAll(canvas, lands, 0);
+        fillAll(canvas, zones, 0);
+        fillAll(canvas, enclaves, 0);
         if (!outlines.isEmpty()) canvas.drawPath(outlines, stroke);
         if (selected != null) {
-            fill.setColor(SELECTED);
+            boolean zoned = showsZones(selected);
+            shape(selected, cx, cy, R, cl, sl, cp, sp, w, h);
+            fill.setColor(zoned ? Palette.over(CHOSEN_ZONE, FILLS[fillOf(selected)]) : SELECTED);
+            canvas.drawPath(path, fill);
             stroke.setColor(Color.WHITE);
+            if (zoned) { // its time zones' colours, lighter than the others', within its white outline
+                for (Path zone : zones) zone.rewind();
+                addZones(selected, cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
+                fillAll(canvas, zones, CHOSEN_ZONE);
+                outlines.rewind();
+                addBorders(outlines, selected, cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
+                canvas.drawPath(outlines, stroke);
+            }
             stroke.setStrokeWidth(2f * density);
-            drawCountry(canvas, selected, cx, cy, R, cl, sl, cp, sp, w, h);
+            canvas.drawPath(path, stroke);
             stroke.setColor(BORDER);
             stroke.setStrokeWidth(thin);
             for (Country c : countries) {
@@ -735,44 +1046,60 @@ final class GlobeView extends View {
             }
             // Tiny countries (Vatican, Monaco…) would be a few pixels: ring them so the selection is visible.
             float px = (float) Math.sin(Math.toRadians(selected.radiusDeg)) * R;
-            if (px < 14 * density) {
+            if (px < RING_DP * density) {
                 marker.setStrokeWidth(2.5f * density);
                 float[] p = onScreen(selected, cx, cy, R, cl, sl, cp, sp);
-                if (p[2] >= 0) canvas.drawCircle(p[0], p[1], 14 * density, marker);
+                if (p[2] >= 0) canvas.drawCircle(p[0], p[1], RING_DP * density, marker);
             }
         }
-        if (!ranking.isEmpty()) drawRanks(canvas, cx, cy, R, cl, sl, cp, sp, density);
+        drawLabels(canvas, times != null ? timeLabels : rankLabels, cx, cy, R, cl, sl, cp, sp, density);
     }
 
-    /** Reserve space for the selection first, then the most watched visible countries. */
-    private void drawRanks(Canvas canvas, float cx, float cy, float radius, float cl, float sl,
-                           float cp, float sp, float density) {
-        float r = 13 * density, gap = 2.3f * r;
-        int used = 0;
-        int selectedIndex = selected == null ? -1 : rank(selected.code) - 1;
+    /** The labels that fit beside each other: the chosen country's first, then in their order (the most watched, the largest). */
+    private void drawLabels(Canvas canvas, List<Label> labels, float cx, float cy, float radius, float cl, float sl,
+                            float cp, float sp, float density) {
+        if (labels.isEmpty()) return;
+        if (placed.length < LABEL * labels.size()) placed = new float[LABEL * labels.size()];
+        int used = 0, selectedIndex = -1;
+        if (selected != null) {
+            for (int i = 0; i < labels.size() && selectedIndex < 0; i++) if (labels.get(i).main && labels.get(i).code.equals(selected.code)) selectedIndex = i;
+        }
         marker.setStrokeWidth(1.5f * density);
-        for (int i = -1; i < ranking.size(); i++) {
+        for (int i = -1; i < labels.size(); i++) {
             int index = i < 0 ? selectedIndex : i;
             if (index < 0 || (i >= 0 && index == selectedIndex)) continue;
-            Country c = byCode.get(ranking.get(index).getKey());
+            Label label = labels.get(index);
+            Country c = byCode.get(label.code);
             if (c == null) continue;
-            float[] point = onScreen(c, cx, cy, radius, cl, sl, cp, sp);
-            float x = point[0], y = point[1];
-            if (point[2] <= 0 || x < r || x > getWidth() - r || y < r || y > getHeight() - r) continue;
+            Zone z = label.zone;
+            float[] point = z == null ? onScreen(c, cx, cy, radius, cl, sl, cp, sp) : onScreen(z.lx, z.ly, z.lz, cx, cy, radius, cl, sl, cp, sp);
+            float x = point[0], y = point[1], across = label.halfW, up = label.halfH;
+            if (point[2] <= 0) continue;
+            if (label.time) {
+                float size = (float) Math.sin(Math.toRadians(Math.min(90, z == null ? c.radiusDeg : z.radiusDeg))) * radius;
+                // The chosen country's always has the main one, and those of its other time zones large enough.
+                if (c != selected && markPrime && !label.prime || index != selectedIndex && size * point[2] < (c == selected ? CHOSEN_FIT * across : across)) continue;
+                if (c == selected && z == null && size < RING_DP * density) y += RING_DP * density + 1.5f * up; // under the ring round it
+            }
+            if (x < across || x > getWidth() - across || y < up || y > getHeight() - up) continue;
             boolean crowded = false;
-            for (int j = 0; j < used; j++) {
-                float dx = x - labelX[j], dy = y - labelY[j];
-                if (dx * dx + dy * dy < gap * gap) { crowded = true; break; }
+            for (int o = 0; o < used && !crowded; o += LABEL) {
+                float dx = (x - placed[o]) / (label.roomW + placed[o + 2]), dy = (y - placed[o + 1]) / (label.roomH + placed[o + 3]);
+                crowded = dx * dx + dy * dy < 1;
             }
             if (crowded) continue;
-            labelX[used] = x;
-            labelY[used++] = y;
+            placed[used] = x;
+            placed[used + 1] = y;
+            placed[used + 2] = label.roomW;
+            placed[used + 3] = label.roomH;
+            used += LABEL;
             fill.setColor(0xFA101927);
-            canvas.drawCircle(x, y, r, fill);
-            marker.setColor(c == selected ? Color.WHITE : EXPLORED);
-            canvas.drawCircle(x, y, r, marker);
-            rankText.setTextSize((index >= 99 ? 10 : 13) * density);
-            canvas.drawText(labels[index], x, y - (rankText.ascent() + rankText.descent()) / 2, rankText);
+            canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, fill);
+            marker.setColor(c == selected ? Color.WHITE : label.edge);
+            canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, marker);
+            labelText.setColor(label.ink);
+            labelText.setTextSize(label.size);
+            canvas.drawText(label.text, x, y - (labelText.ascent() + labelText.descent()) / 2, labelText);
         }
         marker.setColor(Color.WHITE);
     }
@@ -804,7 +1131,11 @@ final class GlobeView extends View {
 
     /** Where a country's centre is drawn: (x, y) in the view, and its depth (below 0 on the far side). */
     private float[] onScreen(Country c, float cx, float cy, float R, float cl, float sl, float cp, float sp) {
-        float[] p = project(c.lx, c.ly, c.lz, cl, sl, cp, sp);
+        return onScreen(c.lx, c.ly, c.lz, cx, cy, R, cl, sl, cp, sp);
+    }
+
+    private float[] onScreen(double x, double y, double z, float cx, float cy, float R, float cl, float sl, float cp, float sp) {
+        float[] p = project(x, y, z, cl, sl, cp, sp);
         p[0] = cx + p[0] * R;
         p[1] = cy - p[1] * R;
         return p;
@@ -867,7 +1198,7 @@ final class GlobeView extends View {
 
     /** The index in FILLS of the colour c is filled in, when it isn't the chosen one. */
     private int fillOf(Country c) {
-        return ranks.containsKey(c.code) ? 2 : c.group != null ? 1 : 0;
+        return ranks.containsKey(c.code) ? 2 : c.group == null ? 0 : times != null ? c.zoneFill : 1;
     }
 
     /** Whether the circle covers the whole view, its anti-aliased edge too. */
@@ -876,11 +1207,26 @@ final class GlobeView extends View {
         return in > 0 && dx * dx + dy * dy < in * in;
     }
 
-    /** Fills each colour's countries, one colour after the other. */
-    private void fillAll(Canvas canvas, Path[] byFill) {
+    /** Adds the land of the time zones inside c to the paths of their colours. */
+    private void addZones(Country c, float cx, float cy, float R, float cl, float sl, float cp, float sp, int w, int h, float minStep) {
+        for (Zone z : c.zones) {
+            for (int r = 0; r < z.px.length; r++) addRing(zones[z.fill], z.px[r], z.py[r], z.pz[r], z.caps, r, true, cx, cy, R, cl, sl, cp, sp, w, h, minStep);
+        }
+    }
+
+    /** Adds the borders between the time zones inside c, where the time is another on either side now, to into. */
+    private void addBorders(Path into, Country c, float cx, float cy, float R, float cl, float sl, float cp, float sp, int w, int h, float minStep) {
+        for (int r = 0; r < c.bx.length; r++) {
+            if (c.zones[c.between[r][0]].offset == c.zones[c.between[r][1]].offset) continue;
+            addRing(into, c.bx[r], c.by[r], c.bz[r], c.bCaps, r, false, cx, cy, R, cl, sl, cp, sp, w, h, minStep);
+        }
+    }
+
+    /** Fills each colour's countries, one colour after the other, with tint laid over the colours. */
+    private void fillAll(Canvas canvas, Path[] byFill, int tint) {
         for (int i = 0; i < FILLS.length; i++) {
             if (byFill[i].isEmpty()) continue;
-            fill.setColor(FILLS[i]);
+            fill.setColor(tint == 0 ? FILLS[i] : Palette.over(tint, FILLS[i]));
             canvas.drawPath(byFill[i], fill);
         }
     }
@@ -893,12 +1239,16 @@ final class GlobeView extends View {
 
     /** Fills c and outlines it (the whole of its rings), on its own, every point kept. */
     private void drawCountry(Canvas canvas, Country c, float cx, float cy, float R, float cl, float sl, float cp, float sp, int w, int h) {
-        path.rewind();
-        if (!farSide(c, cl, sl, cp, sp)) {
-            for (int r = 0; r < c.px.length; r++) addRing(path, c.px[r], c.py[r], c.pz[r], c.caps, r, true, cx, cy, R, cl, sl, cp, sp, w, h, 0);
-        }
+        shape(c, cx, cy, R, cl, sl, cp, sp, w, h);
         canvas.drawPath(path, fill);
         canvas.drawPath(path, stroke);
+    }
+
+    /** Makes path the whole of c's rings as they show now, every point kept. */
+    private void shape(Country c, float cx, float cy, float R, float cl, float sl, float cp, float sp, int w, int h) {
+        path.rewind();
+        if (farSide(c, cl, sl, cp, sp)) return;
+        for (int r = 0; r < c.px.length; r++) addRing(path, c.px[r], c.py[r], c.pz[r], c.caps, r, true, cx, cy, R, cl, sl, cp, sp, w, h, 0);
     }
 
     /**
@@ -982,7 +1332,48 @@ final class GlobeView extends View {
         return anyVisible ? n : -1;
     }
 
-    /** The graticule as unit vectors (x, y, z), a line each: meridians every 30°, then parallels, a point every 4°. */
+    /**
+     * Every other hour's 15° of longitude, in pieces of 30° of latitude as unit vectors: none is so large that its
+     * part behind the globe, pinned to the horizon, could go round it. Made once the globe first shows times.
+     */
+    private static final class Bands {
+        static final float[][] X = new float[12 * 6][], Y = new float[12 * 6][], Z = new float[12 * 6][];
+        static final float[] CAPS;
+
+        static {
+            int ring = 0;
+            for (int west = -180; west < 180; west += 30) {
+                for (int south = -90; south < 90; south += 30) fill(ring++, west + 7.5, south);
+            }
+            CAPS = caps(X, Y, Z);
+        }
+
+        /** Round one piece, a point every 5°. */
+        private static void fill(int ring, double west, int south) {
+            int n = 2 * (3 + 6);
+            float[] x = X[ring] = new float[n], y = Y[ring] = new float[n], z = Z[ring] = new float[n];
+            for (int i = 0; i < n; i++) {
+                int s = 5 * i; // along the bottom, up the east side, back along the top, down the west side
+                double[] at = unit(west + (s < 15 ? s : s < 45 ? 15 : s < 60 ? 60 - s : 0), south + (s < 15 ? 0 : s < 45 ? s - 15 : s < 60 ? 30 : 90 - s));
+                x[i] = (float) at[0];
+                y[i] = (float) at[1];
+                z[i] = (float) at[2];
+            }
+        }
+    }
+
+    /** The time zones at sea: every other one a little lighter. */
+    private void drawBands(Canvas canvas, float cx, float cy, float R, float cl, float sl, float cp, float sp, int w, int h) {
+        path.rewind();
+        for (int r = 0; r < Bands.X.length; r++) {
+            addRing(path, Bands.X[r], Bands.Y[r], Bands.Z[r], Bands.CAPS, r, true, cx, cy, R, cl, sl, cp, sp, w, h, MIN_STEP);
+        }
+        fill.setColor(BAND);
+        canvas.drawPath(path, fill);
+    }
+
+    /** The graticule as unit vectors (x, y, z), a line each: MERIDIANS every 30°, then parallels, a point every 4°. */
+    private static final int MERIDIANS = 12;
     private static final float[][] GRID = graticule();
 
     private static float[][] graticule() {
@@ -996,10 +1387,7 @@ final class GlobeView extends View {
         List<Float> p = new ArrayList<>();
         for (int s = -180; s <= 180; s += 4) {
             if (meridian && (s < -90 || s > 90)) continue;
-            double lo = Math.toRadians(meridian ? fixed : s), la = Math.toRadians(meridian ? s : fixed);
-            p.add((float) (Math.cos(la) * Math.cos(lo)));
-            p.add((float) (Math.cos(la) * Math.sin(lo)));
-            p.add((float) Math.sin(la));
+            for (double axis : unit(meridian ? fixed : s, meridian ? s : fixed)) p.add((float) axis);
         }
         float[] a = new float[p.size()];
         for (int i = 0; i < a.length; i++) a[i] = p.get(i);
@@ -1009,7 +1397,8 @@ final class GlobeView extends View {
     private void drawGraticule(Canvas canvas, float cx, float cy, float R, float cl, float sl, float cp, float sp, float thin) {
         grid.setStrokeWidth(thin);
         gridPath.rewind();
-        for (float[] line : GRID) {
+        for (int l = times != null ? MERIDIANS : 0; l < GRID.length; l++) { // the time zones' bands instead of the meridians
+            float[] line = GRID[l];
             boolean pen = false;
             for (int i = 0; i < line.length; i += 3) {
                 float[] p = project(line[i], line[i + 1], line[i + 2], cl, sl, cp, sp);

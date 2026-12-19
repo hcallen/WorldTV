@@ -120,6 +120,25 @@ public class LogoLoadingTest {
         assertFalse(Http.isUnreachable(new IOException("Too large")));
     }
 
+    /** A picture over the 3 MB limit is as good as none, however often it is asked for: given up on, as a missing one. */
+    @Test
+    public void aPictureTooLargeToDownloadIsGivenUpOn() throws Exception {
+        byte[] most = new byte[3 * 1024 * 1024], larger = new byte[most.length + 1];
+        try (ServerSocket server = TestServer.start(r -> TestServer.reply(200, "", r.path.equals("/larger.png") ? larger : most))) {
+            String base = "http://127.0.0.1:" + server.getLocalPort();
+            LogoFiles files = new LogoFiles(Fakes.tempDir());
+            assertEquals("3 MB exactly is let through", most.length, files.bytes(base + "/most.png", 160, true).length);
+            try {
+                files.bytes(base + "/larger.png", 160, true);
+                fail("downloaded whole");
+            } catch (IOException e) {
+                assertTrue("downloaded again every minute: " + e, Http.isGone(e));
+                assertFalse("its server did answer", Http.isUnreachable(e));
+            }
+        }
+        assertFalse("any other failure may be over in a minute", Http.isGone(new IOException("Connection reset")));
+    }
+
     private interface Ask {
         void ask(String url) throws IOException;
     }

@@ -372,19 +372,14 @@ public class GroupSortTest {
         assertFalse("nothing in it", MainActivity.fitsMultiView(new ArrayList<>()));
         assertFalse("one stream is no multi-view", MainActivity.fitsMultiView(group));
         Channel twice = Fakes.channel("one", "One", "https://tv.example/One", "https://tv.example/One-2");
-        assertFalse("two streams of one channel share a pane: still one", MainActivity.fitsMultiView(
+        assertTrue("two streams of one channel each have a pane (owner, 2026-12-19)", MainActivity.fitsMultiView(
                 Arrays.asList(twice.withStream("https://tv.example/One"), twice.withStream("https://tv.example/One-2"))));
         group.add(tv("Two"));
         assertTrue(MainActivity.fitsMultiView(group));
         group.add(tv("Three"));
         group.add(tv("Four"));
         assertTrue("four panes", MainActivity.fitsMultiView(group));
-        // A second stream of a channel that is there shares its pane: still four channels.
-        Channel four = Fakes.channel("four", "Four", "https://tv.example/Four", "https://tv.example/Four-2");
-        group.set(3, four.withStream("https://tv.example/Four"));
-        group.add(four.withStream("https://tv.example/Four-2"));
-        assertTrue("five entries, four channels", MainActivity.fitsMultiView(group));
-        group.add(tv("Five"));
-        assertFalse("five channels", MainActivity.fitsMultiView(group));
+        group.add(twice.withStream("https://tv.example/One-2"));
+        assertFalse("five streams, also of four channels", MainActivity.fitsMultiView(group));
     }
 }

@@ -22,6 +22,9 @@ final class RadioTrack {
     /** iHeartRadio's catalog numbers for the track: any above 0 names a real recording. */
     private static final Pattern TRACK_ID = Pattern.compile("(?:TPID|MediaBaseId|amgTrackId|itunesTrackId)=\"([1-9][0-9]*)\"");
 
+    /** iHeartRadio's ad breaks: a coded address for each ad, and a mark where the break starts or ends. No song, nothing to read. */
+    private static final Pattern AD_BREAK = Pattern.compile("^[\\s-]*(?:adContext=\"|text=\"Spot Block)");
+
     final String title;
     final String artwork;
 
@@ -47,6 +50,7 @@ final class RadioTrack {
         String artist = clean(rawArtist);
         String artwork = httpUrl(rawArtwork);
 
+        if (title != null && AD_BREAK.matcher(title).find()) return EMPTY;
         if (title != null && isRevma(title)) {
             return parseRevma(title, artwork);
         }

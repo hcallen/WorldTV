@@ -93,9 +93,20 @@ final class Reach {
         };
     }
 
-    /** Forgets where WorldTV was left (a list, the Guide), so it opens on the browse screen, not where a test before left it. */
+    /** Prime time as it is without any settings: the real clock, its own hours, no country of the TV's own. */
+    static void resetPrimeTime() {
+        PrimeTime.clock = System::currentTimeMillis;
+        PrimeTime.range(PrimeTime.DEFAULT_FROM, PrimeTime.DEFAULT_TO);
+        PrimeTime.home("", "");
+    }
+
+    /**
+     * Forgets where WorldTV was left (a list, the Guide) and Search & browse's filters, so it opens on the browse screen
+     * with every channel, also when a test before was stopped halfway.
+     */
     static void startOnTheMenu() {
-        prefs("worldtv_state").edit().remove("leftOff").commit();
+        prefs("worldtv_state").edit().remove("leftOff").putString("browseCountry", "").remove("browseCategory").commit();
+        prefs("worldtv").edit().remove("set_broadcastLang").commit();
     }
 
     // ------------------------------------------------------------------ waiting
@@ -253,6 +264,8 @@ final class Reach {
         scenario.onActivity(a -> call(a, "switchMode", false));
         assertTrue("the TV channel list never loaded",
                 waitFor(scenario, a -> ((TvRepository) field(a, "tv")).data() != null));
+        // Then WorldTV fills its menu and puts the highlight there: a test that moved it before that would lose it.
+        assertTrue("the menu was never filled", waitFor(scenario, a -> (boolean) field(a, "resumedLast") && !((List<?>) field(a, "groups")).isEmpty()));
     }
 
     /** The first n real TV channels of the catalog that pass, in its order. */

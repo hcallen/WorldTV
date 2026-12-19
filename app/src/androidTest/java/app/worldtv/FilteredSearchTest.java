@@ -52,13 +52,13 @@ public class FilteredSearchTest {
                 // A country: every search shows only its channels, which still name it.
                 for (String q : QUERIES) {
                     browse(scenario, "US", null, q);
-                    rows(scenario, false, "US", null);
+                    rows(scenario, false, "US", null, q);
                 }
                 assertTrue("searching “news” found no United States channels", listed(scenario, "news") > 10);
                 // A country and a category.
                 for (String q : QUERIES) {
                     browse(scenario, "US", "news", q);
-                    rows(scenario, false, "US", "news");
+                    rows(scenario, false, "US", "news", q);
                 }
                 // A small category with a big country: the list starts from the category's channels worldwide, and
                 // the country must still narrow it.
@@ -130,7 +130,7 @@ public class FilteredSearchTest {
                         Reach.call(a, "setPickerQuery", query);
                         Reach.call(a, "refreshSplitPickerList");
                     });
-                    rows(scenario, true, "UK", null);
+                    rows(scenario, true, "UK", null, q);
                 }
                 assertEquals("the pop-up with the United Kingdom chosen offered other countries for “fra”", 0,
                         offered(scenario, true, Group.COUNTRY));
@@ -238,8 +238,13 @@ public class FilteredSearchTest {
      * Every channel listed is from the country chosen and in the category chosen (null: any), and its row
      * names its country and categories, also when a filter does.
      */
-    @SuppressWarnings("unchecked")
     private static void rows(ActivityScenario<MainActivity> scenario, boolean pop, String country, String category) {
+        rows(scenario, pop, country, category, null);
+    }
+
+    /** @param q the search typed, for the one that may find nothing */
+    @SuppressWarnings("unchecked")
+    private static void rows(ActivityScenario<MainActivity> scenario, boolean pop, String country, String category, String q) {
         List<String> wrong = new ArrayList<>();
         int[] checked = {0, 0, 0};
         scenario.onActivity(a -> {
@@ -270,7 +275,14 @@ public class FilteredSearchTest {
             }
         });
         Log.i(TAG, (pop ? "pop-up " : "") + country + " / " + category + ": " + checked[0] + " listed, " + wrong.size() + " wrong");
-        if (checked[0] == 0) return; // a search can rightly find nothing there (no United States Al Jazeera)
+        if (checked[0] == 0 && q != null) { // rightly so when the catalog has none by that name there (no United States Al Jazeera)
+            List<Channel> missed = Reach.read(scenario, a -> Reach.channels(a, c -> country.equals(c.country)
+                    && (category == null || inCategory(c, category)) && c.name.toLowerCase(java.util.Locale.ROOT).contains(q), 1));
+            assertTrue("“" + q + "” didn't find " + (missed.isEmpty() ? "" : missed.get(0).name), missed.isEmpty());
+            assertTrue("“" + q + "” should find something there", java.util.Arrays.asList("bbc", "al jazeera", "fra").contains(q));
+            return;
+        }
+        assertTrue("nothing listed with " + country + " / " + category + (q == null ? "" : " for “" + q + "”"), checked[0] > 0);
         assertTrue("no row had a country to check", checked[1] > 0);
         assertEquals("with " + country + " / " + category, "[]", wrong.subList(0, Math.min(10, wrong.size())).toString());
     }

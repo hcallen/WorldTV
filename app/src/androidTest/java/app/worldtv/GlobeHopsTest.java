@@ -105,7 +105,7 @@ public class GlobeHopsTest {
                 for (Group g : ((TvRepository) Reach.field(a, "tv")).data().countries) {
                     if (g.type != Group.COUNTRY) continue;
                     countries++;
-                    String code = (String) Reach.call(a, "globeCode", g.id);
+                    String code = Util.isoCode(g.id);
                     if (codes.contains(code)) withTv.add(code);
                     else m.add(code);
                 }
@@ -184,7 +184,7 @@ public class GlobeHopsTest {
                 Reach.call(a, "showStats");
             });
             scenario.onActivity(a -> {
-                assertNotSame("the map is loaded already", true, ((GlobeView) Reach.field(a, "globe")).isLoaded());
+                assertNotSame("the map is loaded already", true, ((GlobeView) Reach.field(a, "globe")).isLoaded(false));
                 Reach.call(a, "showExploredGlobe");
                 assertTrue("Stats went before the globe came", (boolean) Reach.call(a, "statsShowing"));
                 assertEquals("the globe isn't Stats' yet", false, Reach.field(a, "globeFromStats"));
@@ -258,7 +258,7 @@ public class GlobeHopsTest {
     /** A globe of its own on which all these countries can be chosen. */
     private static GlobeView globe(List<String> codes) throws Exception {
         GlobeView globe = new GlobeView(InstrumentationRegistry.getInstrumentation().getTargetContext());
-        globe.load();
+        globe.load(false);
         Map<String, Group> all = new HashMap<>();
         for (String code : codes) all.put(code, new Group(Group.COUNTRY, code, code, 0));
         globe.setGroups(all);

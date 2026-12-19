@@ -132,7 +132,16 @@ final class TvRepository {
         try {
             data = arrange(update(dir, from, force, p, null));
         } catch (IOException e) {
-            if (force) throw e; // Refresh channel list says so; what is on screen stays
+            if (force) { // Refresh channel list says so; what is on screen stays
+                if (data == null) { // nothing is (WorldTV opened in Radio): the lists on disk, then
+                    try {
+                        load(dir, from, false, p);
+                    } catch (IOException none) {
+                        // the failure stands
+                    }
+                }
+                throw e;
+            }
             // No new list can be had or read (offline after a damaged download, for one): the channels merged last
             // time, from older downloads, rather than none.
             Catalog last;
@@ -670,7 +679,10 @@ final class TvRepository {
         return Util.fresh(at, System.currentTimeMillis(), maxAgeMs); // not for ever when the clock was ahead then
     }
 
-    /** @param force downloaded in full in any case (Refresh channel list), which also repairs a damaged copy */
+    /**
+     * @param force downloaded in full in any case (Refresh channel list), which also repairs a damaged copy
+     * @throws IOException when it can't be had: there is no older copy, or a list the catalog needs was forced
+     */
     static File fetch(String from, String name, File dir, boolean force, Progress p) throws IOException {
         File f = new File(dir, name);
         if (!force && fresh(f)) return f;
@@ -680,7 +692,7 @@ final class TvRepository {
             Http.download(extra ? ExtraChannels.url(from, name) : from + name, f, !force);
         } catch (IOException e) {
             if (optional(name)) Util.succeeds(() -> touch(tried(f)));
-            if (f.exists()) return f; // fall back to the stale copy
+            if (f.exists() && (!force || optional(name))) return f; // fall back to the stale copy
             throw e;
         }
         return f;

@@ -158,11 +158,79 @@ public class ReloadTest {
         assertEquals(2, count(full, countriesPath));
         assertEquals(2, count(full, dePath));
 
-        // Refresh lists now: what was kept goes too.
-        RadioRepository cleared = radio(dir, 60 * 60_000, null);
-        cleared.clear();
-        cleared.countries();
+        // Refresh lists now: what was kept is due too, also after a restart.
+        radio(dir, 60 * 60_000, null).makeDue();
+        radio(dir, 60 * 60_000, null).countries();
         assertEquals(3, count(full, countriesPath));
+    }
+
+    /** Refresh stations with no connection: every list is asked for again, and stays until there is a new one. */
+    @Test
+    public void refreshingTheStationsOfflineKeepsTheListsThere() throws Exception {
+        String countriesPath = "/json/countries", dePath = "/json/stations/bycountrycodeexact/DE", searchPath = "/json/stations/search";
+        serveRadio("DE");
+        serve(searchPath, new String[]{"[" + station("p1", "Popular One", "pop") + "]", null, null});
+        File dir = Fakes.tempDir();
+        RadioRepository r = radio(dir, 60 * 60_000, null);
+        String countries = describeGroups(r.countries()), de = describe(r.byCountry("DE", added -> true));
+        String popular = describe(r.popular());
+        assertNotNull(r.cachedCountries());
+
+        r.makeDue();
+        routes.clear(); // the directory can't be reached
+        assertNull("the countries aren't due", r.cachedCountries());
+        assertEquals(countries, describeGroups(r.countries()));
+        assertNull("the older countries were taken as new: Refresh stations wouldn't say it failed", r.cachedCountries());
+        List<List<Channel>> pages = new ArrayList<>();
+        assertEquals(de, describe(r.byCountry("DE", pages::add)));
+        assertEquals("the older list is shown in one go", 1, pages.size());
+        assertEquals(popular, describe(r.popular()));
+        for (String path : new String[]{countriesPath, dePath, searchPath}) assertEquals(path + " wasn't asked for again", 2, count(hits, path));
+
+        // After a restart nothing is in memory: the lists on disk are still there, and still due.
+        RadioRepository restarted = radio(dir, 60 * 60_000, null);
+        assertEquals(countries, describeGroups(restarted.countries()));
+        assertEquals(de, describe(restarted.byCountry("DE", added -> true)));
+        assertEquals(popular, describe(restarted.popular()));
+        for (String path : new String[]{countriesPath, dePath, searchPath}) assertEquals(path + " was taken as new", 3, count(hits, path));
+
+        // A reply without any country is no new list either.
+        serve(countriesPath, new String[]{"[]", null, null});
+        assertEquals(countries, describeGroups(r.countries()));
+
+        // The directory is back: its new lists take their place.
+        serve(countriesPath, new String[]{"[{\"name\":\"Spain\",\"iso_3166_1\":\"ES\",\"stationcount\":7}]", null, null});
+        serve(dePath, new String[]{"[" + station("n1", "Neu", "pop") + "]", null, null});
+        assertEquals("ES", r.countries().get(0).id);
+        assertNotNull("downloaded just now", r.cachedCountries());
+        assertEquals(Collections.singletonList("Neu"), Fakes.names(r.byCountry("DE", added -> true)));
+        assertEquals(Collections.singletonList("Neu"), Fakes.names(radio(dir, 60 * 60_000, null).byCountry("DE", added -> true)));
+    }
+
+    /** Older than Refresh lists, with the directory out of reach: the lists on disk show, and are asked for each time. */
+    @Test
+    public void radioListsThatAreDueStillShowWhenTheDirectoryCantBeReached() throws Exception {
+        serveRadio("DE");
+        File dir = Fakes.tempDir();
+        AtomicLong now = new AtomicLong(System.currentTimeMillis());
+        RadioRepository first = radio(dir, 60 * 60_000, now);
+        String countries = describeGroups(first.countries()), de = describe(first.byCountry("DE", added -> true));
+        now.addAndGet(2 * 60 * 60_000);
+        routes.clear();
+        RadioRepository later = radio(dir, 60 * 60_000, now); // started again: nothing in memory
+        for (int asked = 2; asked <= 3; asked++) {
+            assertEquals(countries, describeGroups(later.countries()));
+            assertNull("the older countries were taken as new", later.cachedCountries());
+            assertEquals(de, describe(later.byCountry("DE", added -> true)));
+            assertEquals(asked, count(hits, "/json/countries"));
+            assertEquals(asked, count(hits, "/json/stations/bycountrycodeexact/DE"));
+        }
+        try {
+            later.byCountry("FR", added -> true);
+            fail("a country never downloaded came from nowhere");
+        } catch (IOException expected) {
+            // couldn't be loaded
+        }
     }
 
     @Test
@@ -274,7 +342,7 @@ public class ReloadTest {
         r.search("jazz", added -> true);
         assertEquals(3, count(full, "/json/stations/search"));
         // One that was stopped halfway is never kept as if complete.
-        r.clear();
+        r.makeDue();
         try {
             r.search("jazz", added -> false);
             fail("not stopped");
@@ -490,6 +558,54 @@ public class ReloadTest {
         // What identifies the new copy is kept: next time it is asked for only when it changed.
         assertFalse(Http.download(base + "/api/countries.json", f, true));
         assertEquals("\"c1\"|null", asked.get("/api/countries.json"));
+    }
+
+    /**
+     * Refresh channel list when a list the catalog needs can't be had: it fails with that (the screen says so), and
+     * the copies on disk aren't merged again as if they were new. Only the lists that can be missing are let go.
+     */
+    @Test
+    public void refreshChannelListSaysSoWhenTheListsCantBeDownloaded() throws Exception {
+        File dir = Fakes.tempDir();
+        for (String n : TvRepository.FILES) Files.write(new File(dir, n).toPath(), "[]".getBytes(StandardCharsets.UTF_8));
+        TvRepository.Catalog last = new TvRepository.Catalog();
+        Channel one = Fakes.channel("one.fr", "Channel One", "https://example.com/one.m3u8");
+        one.country = "FR";
+        last.all.add(one);
+        last.sortedIn = I18n.sortLanguage();
+        File catalog = new File(dir, "catalog.bin");
+        TvRepository.write(last, catalog, TvRepository.signature(dir));
+        byte[] merged = Files.readAllBytes(catalog.toPath());
+        TvRepository.maxAgeMs = 24L * 60 * 60_000;
+
+        // Nothing is served. WorldTV opened in Radio, so no TV list is there yet: the one on disk shows.
+        TvRepository tv = new TvRepository();
+        for (int i = 0; i < 2; i++) { // then again, with that list on screen
+            TvRepository.Data before = tv.data();
+            try {
+                tv.load(dir, base + "/api/", true, m -> { });
+                fail("a refresh that downloaded nothing said nothing");
+            } catch (IOException e) {
+                assertTrue("not for what couldn't be downloaded: " + e, e instanceof Http.Status);
+            }
+            assertNotNull("the channels on disk don't show", tv.data());
+            assertEquals(Collections.singletonList("Channel One"), Fakes.names(tv.data().all));
+            if (before != null) assertSame("made again although nothing is new", before, tv.data());
+        }
+        assertArrayEquals("the merged catalog was written again", merged, Files.readAllBytes(catalog.toPath()));
+
+        // By itself: not forced, the older copy of any list will do; forced, only of one that can be missing.
+        File channels = new File(dir, "channels.json"), feeds = new File(dir, "feeds.json");
+        assertTrue(channels.setLastModified(1000) && feeds.setLastModified(1000));
+        assertEquals(channels, TvRepository.fetch(base + "/api/", "channels.json", dir, false, m -> { }));
+        assertEquals(feeds, TvRepository.fetch(base + "/api/", "feeds.json", dir, true, m -> { }));
+        try {
+            TvRepository.fetch(base + "/api/", "channels.json", dir, true, m -> { });
+            fail("the older copy was taken for a new one");
+        } catch (Http.Status expected) {
+            assertEquals(404, expected.code);
+        }
+        assertEquals("the older copy stays", "[]", Fakes.read(channels));
     }
 
     @Test

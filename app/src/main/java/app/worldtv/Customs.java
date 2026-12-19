@@ -236,6 +236,19 @@ final class Customs {
         return out;
     }
 
+    /**
+     * What the log calls a channel: by its name, but one of your own that was added without a name is called after its
+     * server or link, and those are never written down.
+     */
+    static String nameInLog(Channel c) {
+        if (!c.id.startsWith("custom:")) return c.name;
+        boolean address = isLink(c.name);
+        for (Channel.Source s : c.sources) {
+            address |= c.name.equalsIgnoreCase(hostName(s.url)) || c.name.equalsIgnoreCase(Util.host(s.url));
+        }
+        return !address ? c.name : c.radio ? "Own station" : "Own channel";
+    }
+
     /** The server a link is on, without "www."; the link itself when it names none. */
     static String hostName(String url) {
         String h = Util.host(url);

@@ -107,15 +107,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 
 ## Install
 
-One APK works on Google TV, Android TV and Amazon Fire TV devices running Android 7 (Fire OS 6) or newer. The latest version is always at the same link:
-
-```
-https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk
-```
-
-There's also a short link that's easier to type with a remote: **`aftv.news/4461597`**, or just the code **`4461597`** in the Downloader app.
-
-Once WorldTV is installed, later versions can be installed from inside the app (see **Updates** above).
+[Download the latest APK](https://github.com/hcallen/WorldTV/releases/latest/download/WorldTV.apk) or enter **4461597** in Downloader ([short link](https://aftv.news/4461597)). Update later in **Settings → About & updates**.
 
 ### A. Downloader app (easiest)
 

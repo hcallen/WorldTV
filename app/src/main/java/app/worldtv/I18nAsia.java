@@ -49,6 +49,7 @@ final class I18nAsia {
         a("Refresh channel list", "刷新频道列表", "チャンネル一覧を更新", "채널 목록 새로고침", "चैनल सूची रीफ़्रेश करें", "Làm mới danh sách kênh", "รีเฟรชรายการช่อง", "Segarkan daftar saluran");
         a("Refresh stations", "刷新电台", "局一覧を更新", "방송국 새로고침", "स्टेशन रीफ़्रेश करें", "Làm mới đài", "รีเฟรชสถานี", "Segarkan stasiun");
         a("Other / unsorted", "其他 / 未分类", "その他 / 未分類", "기타 / 미분류", "अन्य / बिना श्रेणी", "Khác / chưa phân loại", "อื่นๆ / ไม่ได้จัดหมวด", "Lainnya / tanpa kategori");
+        a("Program or channel…", "节目或频道…", "番組・チャンネル…", "프로그램 또는 채널…", "कार्यक्रम या चैनल…", "Chương trình, kênh…", "รายการหรือช่อง…", "Acara atau saluran…");
         a("Type a name…", "输入名称…", "名前を入力…", "이름 입력…", "नाम लिखें…", "Nhập tên…", "พิมพ์ชื่อ…", "Ketik nama…");
         a("Nothing playing", "没有在播放", "再生していません", "재생 중인 항목 없음", "कुछ नहीं चल रहा", "Không có gì đang phát", "ไม่มีอะไรกำลังเล่น", "Tidak ada yang diputar");
         a("Pick a channel", "选择一个频道", "チャンネルを選んでください", "채널을 선택하세요", "कोई चैनल चुनें", "Chọn một kênh", "เลือกช่อง", "Pilih saluran");

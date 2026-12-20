@@ -142,6 +142,25 @@ public class Channel {
         return MARKS.matcher(Normalizer.normalize(s, Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT).replace('ς', 'σ');
     }
 
+    /**
+     * Whether a text has in it what was typed, {@link #norm}ed: as norm(text).contains(typed), but without making a new
+     * text when it has only plain letters. The Guide asks it of tens of thousands of programs for each search.
+     */
+    static boolean has(String text, String typed) {
+        int n = text.length(), m = typed.length();
+        for (int i = 0; i < n; i++) if (text.charAt(i) >= 128) return norm(text).contains(typed);
+        for (int at = 0; at + m <= n; at++) {
+            int k = 0;
+            while (k < m && lower(text.charAt(at + k)) == typed.charAt(k)) k++;
+            if (k == m) return true;
+        }
+        return false;
+    }
+
+    private static char lower(char ascii) {
+        return ascii >= 'A' && ascii <= 'Z' ? (char) (ascii + 32) : ascii;
+    }
+
     public String key() {
         return key;
     }

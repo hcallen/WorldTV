@@ -80,7 +80,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 
 ### Finding things
 - **🔍 Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
-- **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions.
+- **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions. Search it by program or channel.
 - **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
 - **🕓 Time zones:** turn the globe into a time zone map, with the local time in each country and the real zones inside the big ones.
 - **🔥 Popular worldwide:** the most listened-to radio stations.

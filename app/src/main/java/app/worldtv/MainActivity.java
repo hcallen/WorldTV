@@ -136,7 +136,6 @@ public class MainActivity extends Activity {
     private BackupRestore backupRestore;
     private BroadcastReceiver installReceiver;
     private int activeInstallSessionId = -1;
-    private Runnable pendingSplitSearch;
     private List<Group> groups = new ArrayList<>();
     private List<Channel> shown = new ArrayList<>();
     // Countries listed above the channels in search results. Channel rows in channelList
@@ -244,8 +243,8 @@ public class MainActivity extends Activity {
     private TextView searchChip;
     // Search & browse: single row of 🔍 (expands to searchBox on highlight) + filter chips + Random.
     private LinearLayout browseBar, recentSearchRow, browseCountryRow;
-    /** Whether the search field is expanded on the filter row (main / pop-up). */
-    private boolean browseSearchExpanded, pickerSearchExpanded;
+    /** 🔍 and its search box on the filter rows of Search & browse, the channel pop-up and the Guide. */
+    private SearchPill browsePill, pickerPill, guidePill;
     private String browseCountry, browseCategory;
     private static final int MAX_RECENT_SEARCHES = 8;
     /** The left column's width: the menu on the browse screen and the section list in Settings line up. */
@@ -268,7 +267,6 @@ public class MainActivity extends Activity {
     private ChannelAdapter channelAdapter;
 
     private final Runnable hideInfo = () -> setInfoVisible(false);
-    private Runnable pendingSearch;
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -718,11 +716,14 @@ public class MainActivity extends Activity {
             if (was != null && iconChips.contains(was)) showName(was, false);
             if (now != null && iconChips.contains(now)) showName(now, true);
             // Each screen's keys follow the highlight inside it, not into a pop-up over it.
-            if (now == splitPickerSearchChip) {
-                focusInlineSearch(true);
-                return;
+            for (SearchPill pill : new SearchPill[]{pickerPill, guidePill}) {
+                if (pill == null) continue; // still being built
+                if (now != null && now == pill.chip) {
+                    pill.focus();
+                    return;
+                }
+                pill.foldLeft(was, now);
             }
-            foldSearchLeft(true, was, now);
             if (isInside(now, splitPickerOverlay)) {
                 if (pickerListOld && now != splitPickerList) refreshSplitPickerList();
                 showSplitPickerKeys(now);
@@ -732,10 +733,10 @@ public class MainActivity extends Activity {
             if (isInside(now, settingsOverlay)) showSettingsKeys(now);
             if (fullscreen) return;
             if (now == searchChip) {
-                focusInlineSearch(false);
+                browsePill.focus();
                 return;
             }
-            foldSearchLeft(false, was, now);
+            browsePill.foldLeft(was, now);
             if (isInside(now, midPane)) {
                 if (now != channelList) refreshPrimeLists();
                 setLeftCollapsed(true);
@@ -748,7 +749,7 @@ public class MainActivity extends Activity {
                 if (!isInside(was, statsOverlay)) showStatsKeys(now);
                 return;
             } else if (isInside(now, settingsOverlay) || isInside(now, guidePage)) {
-                if (isInside(now, guideFilters)) refreshPrimeLists();
+                if (isInside(now, guidePill.row)) refreshPrimeLists();
                 setLeftCollapsed(true); // its keys are shown above
                 return;
             } else if (isInside(now, globeOverlay)) {
@@ -854,19 +855,7 @@ public class MainActivity extends Activity {
             return true;
         });
 
-        searchBox.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                syncSearchChip(false);
-                if (currentGroup == null || currentGroup.type != Group.SEARCH) return;
-                if (pendingSearch != null) ui.removeCallbacks(pendingSearch);
-                final String q = s.toString();
-                pendingSearch = () -> runSearch(q);
-                ui.postDelayed(pendingSearch, radioMode ? 900 : 300);
-            }
-        });
+        browsePill.onTyped(this::onSearchPage, () -> radioMode ? 900 : 300, () -> runSearch(searchBox.getText().toString()));
         // A search counts once you move on to its results, not only when ✓ is pressed on the keyboard.
         searchBox.setOnFocusChangeListener((v, has) -> {
             if (has || currentGroup == null || currentGroup.type != Group.SEARCH) return;
@@ -1077,7 +1066,7 @@ public class MainActivity extends Activity {
         if (returnGroup != currentGroup || returnControl == null) return false;
         if (returnControl != channelList) {
             if (returnControl == searchBox) {
-                focusInlineSearch(false);
+                browsePill.focus();
                 return searchBox.hasFocus();
             }
             return isInside(returnControl, midPane) && returnControl.isShown() && returnControl.requestFocus();
@@ -1137,7 +1126,7 @@ public class MainActivity extends Activity {
         focusChannelsWhenLoaded = false; // stations still on their way leave the highlight in the menu
         if (pageShowing()) {
             if (statsShowing()) statsFocus = getCurrentFocus();
-            pageFilterAt = guideShowing() ? indexInside(guideFilters, getCurrentFocus())
+            pageFilterAt = guideShowing() ? guidePill.box.hasFocus() ? ON_SEARCH : indexInside(guideFilters, getCurrentFocus())
                     : globeShowing() ? indexInside(globeFilterRow, getCurrentFocus()) : -1; // ◀ from a filter
             guideToList = false; // the Guide's rows, filled again meanwhile, leave the highlight in the menu
             openMenu();
@@ -1153,6 +1142,11 @@ public class MainActivity extends Activity {
 
     /** Back to the filter of the Guide or the globe the menu was opened from (owner, 2026-12-18). @return false if it wasn't from one */
     private boolean backToFilter(ViewGroup filters) {
+        if (pageFilterAt == ON_SEARCH) {
+            pageFilterAt = -1;
+            guidePill.focus();
+            return true;
+        }
         View chip = pageFilterAt < 0 ? null : filters.getChildAt(pageFilterAt);
         pageFilterAt = -1;
         return chip != null && chip.requestFocus();
@@ -1160,12 +1154,18 @@ public class MainActivity extends Activity {
 
     /**
      * ◀ ▶ along the filters of the Guide or the globe; ◀ on the first opens the left menu, as from a list's filters
-     * (owner, 2026-12-18 and 19), unless the key is held. @return false if there is nothing that way
+     * (owner, 2026-12-18 and 19), unless the key is held. @param pill the search before the filters, or null for none
+     * @return false if there is nothing that way
      */
-    private boolean alongFilters(KeyEvent e, boolean menu) {
-        boolean right = e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT;
-        View next = besideAlongRow(getCurrentFocus(), right);
+    private boolean alongFilters(KeyEvent e, boolean menu, SearchPill pill) {
+        boolean right = e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT, search = pill != null && pill.box.hasFocus();
+        guideToList = false; // the highlight was moved: rows that arrive later leave it there
+        View next = !search ? besideAlongRow(getCurrentFocus(), right) : right ? guideFilters.getChildAt(0) : null;
         if (next != null) return next.requestFocus();
+        if (!right && pill != null && !search) {
+            pill.focus();
+            return true;
+        }
         if (right || !menu || e.getRepeatCount() > 0) return false;
         backToMenu();
         return true;
@@ -1930,7 +1930,7 @@ public class MainActivity extends Activity {
         if (pop) {
             refreshSplitPickerList();
         } else {
-            if (pendingSearch != null) ui.removeCallbacks(pendingSearch);
+            browsePill.cancel();
             runSearch(q);
         }
         if (pop) focusPickerList();
@@ -2869,8 +2869,7 @@ public class MainActivity extends Activity {
      * browse screen the menu.
      */
     private void closeBackTo(View overlay, View from) {
-        if (from == searchBox) setSearchExpanded(false, true);
-        else if (from == splitPickerSearch) setSearchExpanded(true, true);
+        for (SearchPill pill : new SearchPill[]{browsePill, pickerPill, guidePill}) if (pill != null && from == pill.box) pill.open(true);
         if (from != null) from.requestFocus();
         overlay.setVisibility(View.GONE);
         if (from != null && !from.hasFocus()) from.requestFocus();
@@ -3602,6 +3601,8 @@ public class MainActivity extends Activity {
     private final PressOrHold globeUp = new PressOrHold(); // holding ▲ on the globe goes up to the filters
     /** The filter of the Guide or the globe the menu was opened from, by its place in the row, or -1: none of them. */
     private int pageFilterAt = -1;
+    /** {@link #pageFilterAt} for the Guide's search box. */
+    private static final int ON_SEARCH = -2;
     /** The countries lit on the globe, by ISO code. */
     private Map<String, Group> globeLit = new HashMap<>();
     /** TV: channels per country with the category and language in use. */
@@ -5464,7 +5465,7 @@ public class MainActivity extends Activity {
         modeRadio.setSelected(radioMode);
         showModeButtons();
         currentGroup = null;
-        browseSearchExpanded = false;
+        browsePill.open = false;
         searchBox.setText("");
         applySearchRowVisibility(false);
         if (radioMode) buildRadioGroups();
@@ -5762,7 +5763,7 @@ public class MainActivity extends Activity {
             for (Group g : list) if (g.id != null && g.id.equals(left.optString("list")) && g.type != Group.GUIDE) preferredId = g.id;
             if ("search".equals(preferredId)) {
                 searchBox.setText(left.optString("search"));
-                ui.removeCallbacks(pendingSearch); // openGroup searches at once
+                browsePill.cancel(); // openGroup searches at once
             }
         }
         int idx = -1;
@@ -5775,6 +5776,7 @@ public class MainActivity extends Activity {
             resumedLast = true;
             resumeLastChannel();
             if (left != null && left.optBoolean("guide") && !radioMode) {
+                guidePill.set(left.optString("guideSearch"));
                 if (fullscreen) guideReturn = true;
                 else if (!reopeningSettings) showGuide();
             } else if (left != null) {
@@ -5786,63 +5788,163 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Expands or collapses the search box on the Search & browse or pop-up icon row without redundant layouts. */
-    private void setSearchExpanded(boolean pop, boolean expanded) {
-        if (pop) {
-            if (pickerSearchExpanded == expanded) return;
-            pickerSearchExpanded = expanded;
-        } else {
-            if (browseSearchExpanded == expanded) return;
-            browseSearchExpanded = expanded;
-        }
-        applySearchRowVisibility(pop);
-    }
-
-    /** The box is open only while it has the highlight: going on to a pill beside it, or out of the row, folds it. */
-    private void foldSearchLeft(boolean pop, View was, View now) {
-        if (now != null && now != filterBox(pop) && isInside(was, pop ? splitPickerSearchRow : browseBar)) setSearchExpanded(pop, false);
-    }
-
-    /** Expands the inline search field on the icon row and puts focus in it. */
-    private void focusInlineSearch(boolean pop) {
-        setSearchExpanded(pop, true);
-        filterBox(pop).requestFocus();
-    }
-
     /** Shows the single compact icon row on Search & browse / Groups without redundant visibility writes. */
     private void applySearchRowVisibility(boolean pop) {
-        LinearLayout row = pop ? splitPickerSearchRow : browseBar;
-        EditText box = pop ? splitPickerSearch : searchBox;
-        TextView chip = pop ? splitPickerSearchChip : searchChip;
-        if (row == null || box == null || chip == null) return;
-        boolean searching = onSearchTab(pop);
-        boolean groups = groupListed(pop);
-        boolean expanded = pop ? pickerSearchExpanded : browseSearchExpanded;
-        int rowVis = (searching || groups) ? View.VISIBLE : View.GONE;
-        int boxVis = (searching && expanded) ? View.VISIBLE : View.GONE;
-        int chipVis = (searching && !expanded) ? View.VISIBLE : View.GONE;
-        if (row.getVisibility() != rowVis) row.setVisibility(rowVis);
-        if (box.getVisibility() != boxVis) box.setVisibility(boxVis);
-        if (chip.getVisibility() != chipVis) chip.setVisibility(chipVis);
+        SearchPill pill = pill(pop);
+        if (pill == null) return;
+        boolean searching = onSearchTab(pop), groups = groupListed(pop);
+        setVisible(pill.row, searching || groups);
+        pill.show(searching);
         if (pop && splitPickerFilterRow != null) {
             setChipRowVisible(splitPickerFilterRow, groups || (searching && (splitPickerRadio || tv.data() != null)));
         }
-        syncSearchChip(pop);
     }
 
-    private void syncSearchChip(boolean pop) {
-        TextView chip = pop ? splitPickerSearchChip : searchChip;
-        EditText box = pop ? splitPickerSearch : searchBox;
-        if (chip == null || box == null) return;
-        boolean lit = !box.getText().toString().trim().isEmpty();
-        if (chip.isSelected() != lit) chip.setSelected(lit);
+    private SearchPill pill(boolean pop) { return pop ? pickerPill : browsePill; }
+
+    private static void setVisible(View v, boolean show) {
+        int visibility = show ? View.VISIBLE : View.GONE;
+        if (v.getVisibility() != visibility) v.setVisibility(visibility);
+    }
+
+    /**
+     * 🔍 at the start of a row of filters. Highlighted, it opens into its search box, without the keyboard (OK opens
+     * that); the box folds back to 🔍 as soon as the highlight goes to a pill beside it or leaves the row (owner,
+     * 2026-12-19). Search & browse, the Change channel / Add stream pop-up and the Guide each have one.
+     */
+    private final class SearchPill {
+        /** The whole row, and the column beside the box that its filters go in. */
+        final LinearLayout row, chips;
+        final TextView chip;
+        final EditText box;
+        /** Whether the box is open rather than 🔍; and whether the row has a search at all now (a group's row has none). */
+        private boolean open, here;
+        /** What was typed is searched for once typing pauses. */
+        private Runnable pending;
+
+        /**
+         * @param name what 🔍 is called, for a screen reader
+         * @param type OK on the box (or 🔍): to typing
+         * @param done ✓ on the keyboard
+         */
+        SearchPill(int boxWidthDp, String hint, String name, Runnable type, Runnable done) {
+            row = new LinearLayout(MainActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(42));
+            chip = browseChip(row, "search", "🔍", false, type);
+            liftable.remove(chip); // highlighting opens the box at once instead of lifting the icon
+            chip.setContentDescription("🔍  " + name);
+            chip.setVisibility(View.GONE);
+            box = formField(hint, false);
+            box.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            box.setPadding(dp(12), dp(6), dp(12), dp(6));
+            box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            box.setShowSoftInputOnFocus(false);
+            box.setOnClickListener(v -> type.run());
+            box.setOnEditorActionListener((v, actionId, event) -> {
+                done.run();
+                return true;
+            });
+            box.setVisibility(View.GONE);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(boxWidthDp), WRAP);
+            blp.rightMargin = dp(8);
+            row.addView(box, blp);
+            chips = vbox();
+            row.addView(chips, new LinearLayout.LayoutParams(0, WRAP, 1));
+        }
+
+        /** Searches a moment after the last letter typed, while {@code here}. */
+        void onTyped(java.util.function.BooleanSupplier here, java.util.function.LongSupplier waitMs, Runnable search) {
+            box.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable s) {
+                    light();
+                    if (!here.getAsBoolean()) return;
+                    cancel();
+                    pending = () -> {
+                        pending = null;
+                        if (here.getAsBoolean()) search.run();
+                    };
+                    ui.postDelayed(pending, waitMs.getAsLong());
+                }
+            });
+        }
+
+        /** No search for what was just typed: it is searched for at once, or no longer wanted. */
+        void cancel() {
+            if (pending != null) ui.removeCallbacks(pending);
+            pending = null;
+        }
+
+        String text() {
+            return box.getText().toString().trim();
+        }
+
+        /** Sets the search text without starting another search. */
+        void set(String q) {
+            box.setText(q);
+            box.setSelection(q.length());
+            cancel();
+        }
+
+        /** Shows 🔍 or its open box, or neither where there is nothing to search; only what changes is written. */
+        void show(boolean searching) {
+            here = searching;
+            setVisible(box, searching && open);
+            setVisible(chip, searching && !open);
+            light();
+        }
+
+        /** 🔍 is lit while a search is in use. */
+        private void light() {
+            boolean lit = !text().isEmpty();
+            if (chip.isSelected() != lit) chip.setSelected(lit);
+        }
+
+        void open(boolean now) {
+            if (open == now) return;
+            open = now;
+            show(here);
+        }
+
+        /** Opens the box and gives it the highlight. */
+        void focus() {
+            open(true);
+            box.requestFocus();
+        }
+
+        /**
+         * To typing, with the keyboard. A new search starts empty (TV keyboards ignore a selection, so typing appended
+         * to the old one): what was searched for before is given to dropped, which lists everything again.
+         */
+        void type(java.util.function.Consumer<String> dropped) {
+            open(true);
+            String old = text();
+            if (!old.isEmpty()) {
+                set("");
+                dropped.accept(old);
+            }
+            focusField(box);
+        }
+
+        /** The highlight went from was to now: the box is open only while it has it. */
+        void foldLeft(View was, View now) {
+            if (now != null && now != box && isInside(was, row)) open(false);
+        }
+
+        /** Whether ◀ or ▶ still moves the caret through what was typed, rather than on to what is beside the box. */
+        boolean caretMoves(boolean right) {
+            return right ? box.getSelectionEnd() < box.length() : box.getSelectionStart() > 0 || box.getSelectionEnd() > 0;
+        }
     }
 
     private void openGroup(Group g) {
         if (g != currentGroup) {
             returnGroup = null;
             returnControl = null;
-            browseSearchExpanded = false;
+            browsePill.open = false;
         }
         menuCursor = g;
         currentGroup = g;
@@ -6425,46 +6527,12 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The search box of Search & browse, or of the Change channel pop-up: they look and work alike. Moving onto it
-     * doesn't open the keyboard; OK does.
-     */
-    /**
      * The one row of 🔍, its search box (folded) and the filter chips beside them, on Search & browse and in the
      * pop-up alike. @return the column the chip rows go in
      */
     private LinearLayout searchRow(boolean pop, int boxWidthDp) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(42));
-        TextView chip = searchIconChip(row, pop);
-        EditText box = searchField(pop);
-        box.setVisibility(View.GONE);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(boxWidthDp), WRAP);
-        blp.rightMargin = dp(8);
-        row.addView(box, blp);
-        LinearLayout chips = vbox();
-        row.addView(chips, new LinearLayout.LayoutParams(0, WRAP, 1));
-        if (pop) {
-            splitPickerSearchRow = row;
-            splitPickerSearchChip = chip;
-            splitPickerSearch = box;
-        } else {
-            browseBar = row;
-            searchChip = chip;
-            searchBox = box;
-        }
-        return chips;
-    }
-
-    private EditText searchField(boolean pop) {
-        EditText box = formField(I18n.t("Type a name…"), false);
-        box.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        box.setPadding(dp(12), dp(6), dp(12), dp(6));
-        box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        box.setShowSoftInputOnFocus(false);
-        box.setOnClickListener(v -> {
-            // Typing again: results of the last search that arrive now mustn't take the highlight from the box.
+        // Typing again: results of the last search that arrive now mustn't take the highlight from the box.
+        SearchPill pill = new SearchPill(boxWidthDp, I18n.t("Type a name…"), I18n.t("Search & browse"), () -> {
             if (pop) {
                 pickerFocusWhenLoaded = false;
                 focusPickerSearch();
@@ -6472,12 +6540,19 @@ public class MainActivity extends Activity {
                 focusChannelsWhenLoaded = false;
                 focusSearchBox();
             }
-        });
-        box.setOnEditorActionListener((v, actionId, event) -> {
-            searchDone(pop);
-            return true;
-        });
-        return box;
+        }, () -> searchDone(pop));
+        if (pop) {
+            pickerPill = pill;
+            splitPickerSearchRow = pill.row;
+            splitPickerSearchChip = pill.chip;
+            splitPickerSearch = pill.box;
+        } else {
+            browsePill = pill;
+            browseBar = pill.row;
+            searchChip = pill.chip;
+            searchBox = pill.box;
+        }
+        return pill.chips;
     }
 
     private LinearLayout browseChipRow(LinearLayout parent) {
@@ -6495,25 +6570,13 @@ public class MainActivity extends Activity {
     }
 
     private static void setChipRowVisible(LinearLayout row, boolean show) {
-        ((View) row.getParent()).setVisibility(show ? View.VISIBLE : View.GONE);
+        setVisible((View) row.getParent(), show);
     }
 
     private static View selectedChip(LinearLayout row) {
         if (((View) row.getParent()).getVisibility() != View.VISIBLE) return null;
         for (int i = 0; i < row.getChildCount(); i++) if (row.getChildAt(i).isSelected()) return row.getChildAt(i);
         return null;
-    }
-
-    /** Compact 🔍 pill on the filter row: highlighting it expands the search field beside the filter icons. */
-    private TextView searchIconChip(LinearLayout parent, boolean pop) {
-        TextView b = browseChip(parent, "search", "🔍", false, () -> {
-            if (pop) focusPickerSearch();
-            else focusSearchBox();
-        });
-        liftable.remove(b); // highlighting expands the search field immediately instead of lifting the icon
-        b.setContentDescription("🔍  " + I18n.t("Search & browse"));
-        b.setVisibility(View.GONE);
-        return b;
     }
 
     /** Whether Search & browse is the page open. */
@@ -6546,7 +6609,7 @@ public class MainActivity extends Activity {
         if (chip != null) return chip;
         boolean searching = onSearchTab(pop);
         if (searching) {
-            setSearchExpanded(pop, true);
+            pill(pop).open(true);
             return filterBox(pop);
         }
         if (row != null && ((View) row.getParent()).getVisibility() == View.VISIBLE && row.getChildCount() > 0) {
@@ -6631,7 +6694,7 @@ public class MainActivity extends Activity {
                 return;
             }
         }
-        focusInlineSearch(row == splitPickerFilterRow);
+        (row == splitPickerFilterRow ? pickerPill : row == guideFilters ? guidePill : browsePill).focus();
     }
 
     /**
@@ -6670,12 +6733,7 @@ public class MainActivity extends Activity {
     }
 
     private void clearSearch(boolean pop, LinearLayout row) {
-        if (pop) setPickerQuery("");
-        else {
-            searchBox.setText("");
-            if (pendingSearch != null) ui.removeCallbacks(pendingSearch); // the box's own delayed search
-            pendingSearch = null;
-        }
+        pill(pop).set(""); // without the box's own delayed search
         if (isRadioList(pop)) {
             clearBrowseFilters(true);
             if (pop) pickLang = "any";
@@ -6691,7 +6749,7 @@ public class MainActivity extends Activity {
             runSearch("");
         }
         if (row.getChildCount() > 0) row.getChildAt(0).requestFocus();
-        else focusInlineSearch(pop);
+        else pill(pop).focus();
         row.post(() -> ((View) row.getParent()).scrollTo(0, 0));
     }
 
@@ -6784,12 +6842,12 @@ public class MainActivity extends Activity {
             }
             rememberSearch(q, pop);
             if (pop) {
-                setPickerQuery(q);
+                pickerPill.set(q);
                 refreshSplitPickerList();
                 if (splitPickerAdapter.getCount() > 0) splitPickerList.requestFocus();
                 return;
             }
-            setQuery(q);
+            browsePill.set(q);
             runSearch(q);
             if (channelAdapter.getCount() > 0) channelList.requestFocus();
         }, chip);
@@ -6823,7 +6881,7 @@ public class MainActivity extends Activity {
     }
 
     private void openBrowse(boolean focusResults) {
-        if (focusResults) setQuery("");
+        if (focusResults) browsePill.set("");
         if (currentGroup == null || currentGroup.type != Group.SEARCH) {
             for (int i = 0; i < groups.size(); i++) {
                 if (groups.get(i).type != Group.SEARCH) continue;
@@ -6842,14 +6900,6 @@ public class MainActivity extends Activity {
                 browseFilterTarget().requestFocus();
             }
         }
-    }
-
-    /** Sets the search text without starting another search. */
-    private void setQuery(String q) {
-        searchBox.setText(q);
-        searchBox.setSelection(q.length());
-        if (pendingSearch != null) ui.removeCallbacks(pendingSearch);
-        pendingSearch = null;
     }
 
     private boolean pickerFiltersChanged;
@@ -6925,7 +6975,7 @@ public class MainActivity extends Activity {
     private void fillRecentSearches(String q) {
         // TV keeps its recent searches in the filter row (a drop-down there); radio has a row of its own.
         boolean show = radioMode;
-        if (!show && recentSearchRow.findFocus() != null) focusInlineSearch(false);
+        if (!show && recentSearchRow.findFocus() != null) browsePill.focus();
         setChipRowVisible(recentSearchRow, show);
         if (!show) return;
         radioFilterChips(recentSearchRow, false);
@@ -7510,7 +7560,7 @@ public class MainActivity extends Activity {
         View chip = selectedChip(browseCountryRow);
         if (radioMode) browseFilterTarget().requestFocus();
         else if (chip != null) chip.requestFocus();
-        else if (onSearchPage()) focusInlineSearch(false); else focusLeft();
+        else if (onSearchPage()) browsePill.focus(); else focusLeft();
         if (radioMode && channelAdapter.getCount() == 0 && loadingMore) {
             focusChannelsWhenLoaded = true; // radio results arrive later
         }
@@ -7534,17 +7584,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** The previous search stays a press away in Recent searches. */
     private void focusSearchBox() {
-        setSearchExpanded(false, true);
-        // A new search starts empty (TV keyboards ignore a selection, so typing appended to the old one);
-        // the previous one stays a press away in Recent searches.
-        String old = searchBox.getText().toString().trim();
-        if (!old.isEmpty() && onSearchPage()) {
+        browsePill.type(old -> {
             rememberSearch(old);
-            setQuery("");
             runSearch("");
-        }
-        focusField(searchBox);
+        });
     }
 
     /** Search results and the globe feed the same country drop-down. */
@@ -7768,7 +7813,7 @@ public class MainActivity extends Activity {
         List<String> streams = new ArrayList<>(); // a channel can be in several panes, each with another of its streams
         for (int i = 0; multiView() && i < splitCount; i++) streams.add(panes[i].address());
         LeftOff snapshot = new LeftOff(currentGroup.id, radioMode, fullscreen, guideShowing() || guideReturn,
-                current() != null, search, selected, others, streams, multiView() ? splitActive : 0,
+                current() != null, search, guideShowing() || guideReturn ? guidePill.text() : "", selected, others, streams, multiView() ? splitActive : 0,
                 multiView() ? multiLayout.largeSlot() : -1);
         try {
             snapshot.save(statePrefs, lastSaved);
@@ -7890,6 +7935,8 @@ public class MainActivity extends Activity {
     private GuideTimeline guideTimes;
     private ListView guideList;
     private List<Channel> guideChannels = new ArrayList<>();
+    /** The last rows before it listed nothing, while something may be playing from them. */
+    private List<Channel> guideFollowed;
     /** Every channel with a guide, before the filters (keyed by {@link Channel#key()} for O(1) incremental updates). */
     private final java.util.LinkedHashMap<String, Channel> guideAll = new java.util.LinkedHashMap<>();
     /** Snapshot of what {@link #guideAll} was built from, so program arrivals can update it incrementally. */
@@ -8041,6 +8088,9 @@ public class MainActivity extends Activity {
         refreshSettingsRows();
     }
 
+    /** The Guide's search box: the title, the filters' icons and the count share its row. */
+    private static final int GUIDE_SEARCH_DP = 170;
+
     private void buildGuide() {
         guideClock = clockFormat();
         guideDate = menuFormat("EEEdMMM");
@@ -8055,12 +8105,15 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(title);
-        LinearLayout chips = vbox();
-        guideFilters = browseChipRow(chips);
+        String searchHint = I18n.t("Program or channel…");
+        guidePill = new SearchPill(GUIDE_SEARCH_DP, searchHint, searchHint, this::focusGuideSearch, this::guideSearchDone);
+        guidePill.onTyped(this::guideShowing, () -> 300, this::searchGuide);
+        guidePill.show(true);
+        guideFilters = browseChipRow(guidePill.chips);
         setChipRowVisible(guideFilters, true);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, WRAP, 1);
         hlp.leftMargin = dp(20);
-        head.addView(chips, hlp);
+        head.addView(guidePill.row, hlp);
         guideCount = countText(); // left of the preview, as in Search & browse (owner, 2026-12-19)
         head.addView(guideCount);
         info.addView(head);
@@ -8114,7 +8167,10 @@ public class MainActivity extends Activity {
         guideList.setAdapter(guideAdapter);
         guideList.setOnItemClickListener((parent, view, position, id) -> playFromGuide(position));
         guideList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { showGuideDetails(); }
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (aimAtFound()) refreshGuide(); // after a jump by letter: ▲ ▼ have done so already
+                else showGuideDetails();
+            }
             @Override public void onNothingSelected(AdapterView<?> parent) { showGuideDetails(); }
         });
         rows.addView(guideList, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.TOP));
@@ -8157,6 +8213,7 @@ public class MainActivity extends Activity {
         View row = guideList.getSelectedView();
         int top = (row != null ? row.getTop() : 0) + dir * guideRowStep();
         guideList.setSelectionFromTop(next, Math.max(0, Math.min(top, guideList.getHeight() - dp(GUIDE_ROW))));
+        if (aimAtFound()) refreshGuide();
     }
 
     /** From one Guide row to the next, in pixels. */
@@ -8215,7 +8272,7 @@ public class MainActivity extends Activity {
         // Back from full screen on the same channel: the same row, program and scroll position.
         boolean same = guideReturn && current() != null && row >= 0 && row < guideChannels.size()
                 && guideChannels.get(row).key().equals(current().key());
-        if (!same) guideCursor = guideFrom = 0; // from now
+        if (!same) guideFromNow();
         // However it was opened, BACK goes to the menu, never straight out of WorldTV; back from full screen, as it was.
         if (!guideReturn) listFromMenu = true;
         guideReturn = false;
@@ -8257,6 +8314,7 @@ public class MainActivity extends Activity {
         guideBuiltScheduleReset = -1;
         guideNextFileCursor[0] = 0;
         guideChannels = new ArrayList<>(); // not emptied: a pane may be playing from it
+        guideFollowed = null;
         pageFilterAt = -1;
         guideCount.setText(""); // none until it is listed anew
         guideAdapter.notifyDataSetChanged();
@@ -8339,6 +8397,65 @@ public class MainActivity extends Activity {
         return I18n.t(checkingGuides ? "Loading the guide…" : guideFiltered() ? "No channels match these filters" : "No channels with a guide right now.");
     }
 
+    /** What the Guide is searched for, as {@link Channel#norm} writes it; empty for nothing. */
+    private String guideQuery() {
+        return Channel.norm(guidePill.text());
+    }
+
+    /** Whether the search has found the channel: by its name, or by a program of its that isn't over. */
+    private boolean guideFinds(Channel c, String query, long now) {
+        return query.isEmpty() || c.searchName().contains(query) || guide.find(guideRefs.get(c), query, now) != null;
+    }
+
+    /** The row {@link #aimAtFound} last went by, so moving along its programs isn't undone. */
+    private String guideAimed;
+
+    /** The Guide starts from now again. */
+    private void guideFromNow() {
+        guideCursor = guideFrom = 0;
+        guideAimed = null;
+    }
+
+    /**
+     * While searching, coming to a row goes to the program found there, which can be hours ahead; to what's on now for
+     * a channel found by its name. @return whether the time highlighted changed, so that the rows are to be drawn again
+     */
+    private boolean aimAtFound() {
+        String query = guideQuery();
+        Channel c = query.isEmpty() ? null : guideChannel();
+        if (c == null || c.key().equals(guideAimed)) return false;
+        guideAimed = c.key();
+        long now = System.currentTimeMillis();
+        Guide.Program found = c.searchName().contains(query) ? null : guide.find(guideRefs.get(c), query, now);
+        long to = found == null ? now : Math.max(now, found.start);
+        if (to == guideCursor || to == now && guideCursor <= now) return false;
+        guideCursor = to;
+        return true;
+    }
+
+    /** What the Guide was last listed for, so the same search isn't made again, nor the highlight moved by it. */
+    private String guideListedFor = "";
+
+    /** Lists what the search finds, if that isn't listed already. */
+    private void searchGuide() {
+        guidePill.cancel();
+        if (!guideQuery().equals(guideListedFor)) listGuide();
+    }
+
+    /** OK on the Guide's 🔍, or the remote's Search key there. */
+    private void focusGuideSearch() {
+        guideToList = false; // rows that arrive now leave the highlight in the box
+        guidePill.type(old -> searchGuide());
+    }
+
+    /** ✓ on the keyboard: the highlight goes to what was found, also when it arrives later. */
+    private void guideSearchDone() {
+        hideKeyboard();
+        searchGuide();
+        if (!guideChannels.isEmpty()) guideList.requestFocus();
+        else guideToList = checkingGuides;
+    }
+
     private boolean matchesGuide(Channel c, boolean hideGeo, boolean hideFailed, boolean language, String lang,
                                  boolean prime, String country, String category) {
         if (!passesFilters(c, hideGeo, hideFailed, language, lang, prime, null)) return false;
@@ -8414,6 +8531,9 @@ public class MainActivity extends Activity {
         boolean hideGeo = on("hideGeo", false);
         String lang = broadcastLang();
         boolean language = !"any".equals(lang), prime = primeOnly();
+        String query = guideQuery();
+        java.util.function.Predicate<Channel> passes = c -> matchesGuide(c, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)
+                && guideFinds(c, query, now);
         java.util.LinkedHashSet<Channel> affected = new java.util.LinkedHashSet<>();
         for (String file : arrived) affected.addAll(guide.channelsInFile(d.all, file));
         boolean rowsChanged = false, visibleFilterAffected = false;
@@ -8425,7 +8545,7 @@ public class MainActivity extends Activity {
                     guideAll.remove(c.key());
                     guideRefs.remove(existing);
                     rowsChanged = true;
-                    if (matchesGuide(existing, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)) {
+                    if (passes.test(existing)) {
                         visibleFilterAffected = true;
                     }
                 }
@@ -8435,7 +8555,7 @@ public class MainActivity extends Activity {
                 if (guideRefs.get(existing) != pick.ref) {
                     guideRefs.put(existing, pick.ref);
                     rowsChanged = true;
-                    if (matchesGuide(existing, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)) {
+                    if (passes.test(existing)) {
                         visibleFilterAffected = true;
                     }
                 }
@@ -8446,9 +8566,21 @@ public class MainActivity extends Activity {
             guideAll.put(c.key(), row);
             guideRefs.put(row, pick.ref);
             rowsChanged = true;
-            if (matchesGuide(row, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)
-                    || existing != null && matchesGuide(existing, hideGeo, hideFailed, language, lang, prime, guideCountry, guideCategory)) {
+            if (passes.test(row)
+                    || existing != null && passes.test(existing)) {
                 visibleFilterAffected = true;
+            }
+        }
+        // Its programs may be what is searched for, or no longer be.
+        if (!query.isEmpty() && !visibleFilterAffected) {
+            java.util.Set<String> listed = new java.util.HashSet<>();
+            for (Channel c : guideChannels) listed.add(c.key());
+            for (Channel c : affected) {
+                Channel row = guideAll.get(c.key());
+                if (listed.contains(c.key()) != (row != null && passes.test(row))) {
+                    visibleFilterAffected = true;
+                    break;
+                }
             }
         }
         checkNextGuideFile(d, now, hideFailed, playing);
@@ -8468,6 +8600,7 @@ public class MainActivity extends Activity {
             }
             if (visibleTimelineArrived) refreshGuide();
         }
+        if (!checkingGuides) guideToList = false; // nothing more is on its way
         if (rowsChanged && guidePicker != null) updateGuidePicker();
     }
 
@@ -8482,16 +8615,18 @@ public class MainActivity extends Activity {
     }
 
     private boolean guideFiltered() {
-        return guideCountry != null || guideCategory != null || !broadcastLang().equals("any") || primeOnly();
+        return guideCountry != null || guideCategory != null || !broadcastLang().equals("any") || primeOnly() || !guideQuery().isEmpty();
     }
 
-    /** Streams Guide channels matching country/category/language without allocating temporary filtered lists. */
+    /** Streams Guide channels matching the search and country/category/language without allocating temporary filtered lists. */
     private void forEachGuideMatching(String country, String category, String lang, java.util.function.Consumer<Channel> action) {
         boolean hideGeo = on("hideGeo", false);
         boolean hideFailed = on("hideFailed", false);
         boolean language = !"any".equals(lang), prime = primeOnly();
+        String query = guideQuery();
+        long now = System.currentTimeMillis();
         for (Channel c : guideAll.values()) {
-            if (matchesGuide(c, hideGeo, hideFailed, language, lang, prime, country, category)) action.accept(c);
+            if (matchesGuide(c, hideGeo, hideFailed, language, lang, prime, country, category) && guideFinds(c, query, now)) action.accept(c);
         }
     }
 
@@ -8528,29 +8663,42 @@ public class MainActivity extends Activity {
 
     /** Lists what the filters leave. The highlight stays on its channel, or the next one that is still listed. */
     private void listGuide() {
+        String query = guideQuery();
+        boolean searched = !query.equals(guideListedFor); // a new search starts from its first row; none, from now
+        if (searched) guideFromNow();
+        guideListedFor = query;
         List<Channel> list = guideMatching(guideCountry, guideCategory, broadcastLang()), before = guideChannels;
         I18n.sortByName(list);
         int row = guideList.getSelectedItemPosition();
         View line = guideList.getSelectedView();
         int top = line != null ? line.getTop() : 0;
-        int at = preserveGuideSelection(before, row, list, current());
+        int at = searched && !query.isEmpty() ? 0 : preserveGuideSelection(before, row, list, current());
         if (at <= 0) top = 0;
         else if (before.isEmpty() || top < guideRowStep()) top = guideRowStep(); // with the one before in view
         guideChannels = list;
-        if (!list.isEmpty()) follow(before, list);
+        // What plays from the Guide changes channel through what it lists now, also after a search that found nothing.
+        if (!before.isEmpty()) guideFollowed = before;
+        if (!list.isEmpty() && guideFollowed != null) {
+            follow(guideFollowed, list);
+            guideFollowed = null;
+        }
         if (playingFrom(list)) notePrimeList(list, true);
         UiWrites.setIfChanged(guideCount, listCount(Collections.emptyList(), list));
         UiWrites.setIfChanged(guideEmpty, guideEmptyMessage());
         guideAdapter.notifyDataSetChanged();
         guideList.setSelectionFromTop(Math.max(0, at), top);
         fillGuideFilters();
-        if (!anyOverlayOverGuide() && (guideToList || !isInside(getCurrentFocus(), guideFilters) && !menuHasFocus())) {
-            if (list.isEmpty()) focusGuideFilters(); // an empty list can't have the highlight
+        boolean onFilters = isInside(getCurrentFocus(), guidePill.row);
+        if (!anyOverlayOverGuide() && (guideToList || !onFilters && !menuHasFocus())) {
+            if (list.isEmpty()) {
+                if (!onFilters) focusGuideFilters(); // an empty list can't have the highlight
+            }
             else guideList.requestFocus();
         }
-        if (!list.isEmpty()) guideToList = false;
+        if (!list.isEmpty() || !checkingGuides) guideToList = false;
         View f = getCurrentFocus();
         if (isInside(f, guidePage)) showGuideKeys(f); // with rows to go to, or none
+        aimAtFound();
         refreshGuide();
     }
 
@@ -8571,6 +8719,7 @@ public class MainActivity extends Activity {
         filterChips(guideFilters, country, guideCountry != null,
                 this::showGuideCountries, category, this::showGuideCategories,
                 lang, this::showGuideLanguages, !guideFiltered() ? null : () -> {
+                    guidePill.set("");
                     setGuideFilters(null, null);
                     setPrimeOnly(false);
                     setBroadcastLanguage("any"); // lists the Guide again
@@ -8690,7 +8839,6 @@ public class MainActivity extends Activity {
         guidePicker = this::guideLanguages;
     }
 
-    /** ▲ from the first channel: to the filter that is set, else the country. */
     private TextView guideKeys;
 
     /** The Guide's keys: of its list, or of the filters over it while one has the highlight. */
@@ -8700,14 +8848,15 @@ public class MainActivity extends Activity {
             showKeysBeside(guideKeys, KeyHints.row(h.toArray(new String[0])), true);
             return;
         }
-        boolean filter = f != null && isInside(f, guideFilters);
-        if (filter) {
-            h.add(I18n.t("OK  ·  choose"));
-            boolean first = f == guideFilters.getChildAt(0);
-            h.add(I18n.t(first ? "▶  ·  filters" : "◀ ▶  ·  other filters"));
+        if (f != null && isInside(f, guidePill.row)) {
+            boolean search = f == guidePill.box;
+            h.add(I18n.t(search ? "OK  ·  search" : "OK  ·  choose"));
+            if (search) h.add(I18n.t("Type a name, then ✓ on the keyboard"));
+            h.add(I18n.t(search ? "▶  ·  filters" : "◀ ▶  ·  other filters"));
             if (!guideChannels.isEmpty()) h.add(I18n.t("▼  ·  results"));
-            if (first && guideChannels.isEmpty()) menuHints(h); // BACK has no rows to go to
-            else if (first) h.add(I18n.t("◀  ·  show the menu"));
+            if (search && guideChannels.isEmpty()) menuHints(h); // BACK has no rows to go to
+            else if (search) h.add(I18n.t("◀  ·  show the menu"));
+            else if (guideChannels.isEmpty()) h.add(I18n.t(listFromMenu ? "BACK  ·  show the menu" : "BACK  ·  exit"));
             showKeysBeside(guideKeys, TextUtils.concat(KeyHints.row(h.toArray(new String[0])), "\n", guideNote()), false);
             return;
         }
@@ -8724,10 +8873,13 @@ public class MainActivity extends Activity {
         showKeysBeside(guideKeys, KeyHints.row(h.toArray(new String[0])), false);
     }
 
+    /** To the filter that is lit, else the search, as from Search & browse's list. */
     private void focusGuideFilters() {
         View chip = selectedChip(guideFilters);
-        if (chip == null) chip = guideFilters.getChildAt(0);
+        // Just opened, its rows still on their way: not the search, whose box would only open and fold again.
+        if (chip == null && guideToList && guidePill.text().isEmpty()) chip = guideFilters.getChildAt(0);
         if (chip != null) chip.requestFocus();
+        else guidePill.focus();
     }
 
     /** The hours the Guide shows, from now or the highlighted program: its time line and day, rows or not. */
@@ -10142,7 +10294,7 @@ public class MainActivity extends Activity {
 
     private void enterFullscreen() {
         if (current() == null) return;
-        setSearchExpanded(false, false); // ▶ at the box's end opens full screen: BACK finds the box folded
+        browsePill.open(false); // ▶ at the box's end opens full screen: BACK finds the box folded
         previewKey = null;
         fullscreen = true;
         busy.allow(false);
@@ -12397,13 +12549,13 @@ public class MainActivity extends Activity {
                 boolean right = k == KeyEvent.KEYCODE_DPAD_RIGHT;
                 View next = null;
                 if (f == searchBox) {
-                    if (!right || searchBox.getSelectionEnd() < searchBox.length()) return false;
+                    if (!right || browsePill.caretMoves(true)) return false;
                     next = firstFilterChip(false);
                 } else {
                     next = besideAlongRow(f, right);
                     if (!right && next == null && onSearchPage()
                             && (f.getParent() == browseCountryRow || f.getParent() == recentSearchRow)) {
-                        if (down) focusInlineSearch(false);
+                        if (down) browsePill.focus();
                         return true;
                     }
                 }
@@ -12443,20 +12595,7 @@ public class MainActivity extends Activity {
             if (has || !splitPickerShowing() || splitPickerChannels.isEmpty()) return;
             rememberSearch(splitPickerSearch.getText().toString(), true);
         });
-        splitPickerSearch.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable s) {
-                syncSearchChip(true);
-                if (!splitPickerShowing()) return;
-                if (pendingSplitSearch != null) ui.removeCallbacks(pendingSplitSearch);
-                pendingSplitSearch = () -> {
-                    pendingSplitSearch = null;
-                    if (splitPickerShowing()) refreshSplitPickerList();
-                };
-                ui.postDelayed(pendingSplitSearch, splitPickerRadio ? 900 : 300);
-            }
-        });
+        pickerPill.onTyped(this::splitPickerShowing, () -> splitPickerRadio ? 900 : 300, this::refreshSplitPickerList);
         splitPickerFilterRow = browseChipRow(pickerChipsWrap);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, WRAP);
         rlp.bottomMargin = dp(8);
@@ -12484,7 +12623,7 @@ public class MainActivity extends Activity {
                 rememberSearch(g.type == Group.CATEGORY ? categoryLabel(g.id, splitPickerRadio) : g.name(), true);
                 if (splitPickerRadio) {
                     radioBrowse.country(g.id);
-                    setPickerQuery("");
+                    pickerPill.set("");
                     changeRadioFilter(true);
                     focusPickerResults(); // its stations arrive a moment later: the list is empty until then
                 } else if (g.type == Group.CATEGORY) choosePickerCategory(g.id, true);
@@ -12558,8 +12697,8 @@ public class MainActivity extends Activity {
         pickLang = setting("broadcastLang", "any");
         pickGroup = pageGroup != null ? pageGroup : statePrefs.getString("group", null);
         ui.removeCallbacks(hideSplitBar);
-        pickerSearchExpanded = false;
-        setPickerQuery("");
+        pickerPill.open = false;
+        pickerPill.set("");
         selectSplitPickerTab(0);
         // Start on the channel that's playing, when it's in the list.
         if (!adding && shownCh != null) {
@@ -12582,8 +12721,7 @@ public class MainActivity extends Activity {
         placeHealth();
         pickerFocusWhenLoaded = false;
         splitPickerLoad++;
-        if (pendingSplitSearch != null) ui.removeCallbacks(pendingSplitSearch);
-        pendingSplitSearch = null;
+        pickerPill.cancel();
         splitPickerAdding = false;
         if (multiView()) showSplitBar();
         if (fullscreen) playerFocus.requestFocus();
@@ -12603,7 +12741,7 @@ public class MainActivity extends Activity {
             if (at >= 0) pickerPositions.put(splitPickerTab, new ListCursor(splitPickerCountries, splitPickerChannels, at));
         }
         splitPickerTab = tab;
-        if (tab == TAB_BROWSE) pickerSearchExpanded = false;
+        if (tab == TAB_BROWSE) pickerPill.open = false;
         openTab(splitPickerTabs, tab);
         refreshSplitPickerList();
         restorePickerPosition();
@@ -12619,24 +12757,12 @@ public class MainActivity extends Activity {
         return (from + (right ? 1 : TAB_COUNT - 1)) % TAB_COUNT;
     }
 
-    /** Typing in the pop-up starts empty, as in Search & browse; the last one stays in Recent searches. */
+    /** Typing in the pop-up, as in Search & browse. */
     private void focusPickerSearch() {
-        setSearchExpanded(true, true);
-        String old = splitPickerSearch.getText().toString().trim();
-        if (!old.isEmpty()) {
+        pickerPill.type(old -> {
             rememberSearch(old, true);
-            setPickerQuery("");
             refreshSplitPickerList();
-        }
-        focusField(splitPickerSearch);
-    }
-
-    /** Sets the search text without starting another search. */
-    private void setPickerQuery(String q) {
-        splitPickerSearch.setText(q);
-        splitPickerSearch.setSelection(q.length());
-        if (pendingSplitSearch != null) ui.removeCallbacks(pendingSplitSearch);
-        pendingSplitSearch = null;
+        });
     }
 
     private View pickerFilterTarget(View otherwise) {
@@ -12657,7 +12783,7 @@ public class MainActivity extends Activity {
 
     private void openPickerResults(boolean focusResults) {
         savePickerFilters();
-        if (focusResults) setPickerQuery("");
+        if (focusResults) pickerPill.set("");
         refreshSplitPickerList();
         if (focusResults) focusPickerResults();
     }
@@ -12707,8 +12833,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSplitPickerList() {
-        if (pendingSplitSearch != null) ui.removeCallbacks(pendingSplitSearch);
-        pendingSplitSearch = null;
+        pickerPill.cancel();
         pickerLoading = false;
         pickerListOld = false;
         splitPickerChannels.clear();
@@ -13018,7 +13143,7 @@ public class MainActivity extends Activity {
         // The menu open over the Guide has its own keys, further down, as it has over the lists.
         if (guideShowing() && !listPickerShowing() && !addCustomShowing() && !menuHasFocus() && k != KeyEvent.KEYCODE_SEARCH) {
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
-                if (isInside(getCurrentFocus(), guideFilters) && !guideChannels.isEmpty()) {
+                if (isInside(getCurrentFocus(), guidePill.row) && !guideChannels.isEmpty()) {
                     if (up) guideList.requestFocus();
                     return true;
                 }
@@ -13026,10 +13151,12 @@ public class MainActivity extends Activity {
                 if (up) backToMenu();
                 return true;
             }
-            if (isInside(getCurrentFocus(), guideFilters)) {
-                if (!isArrow(k)) return super.dispatchKeyEvent(e); // OK chooses
+            if (isInside(getCurrentFocus(), guidePill.row)) {
+                if (!isArrow(k)) return super.dispatchKeyEvent(e); // OK chooses, or types
+                if (guidePill.box.hasFocus() && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
+                        && guidePill.caretMoves(k == KeyEvent.KEYCODE_DPAD_RIGHT)) return super.dispatchKeyEvent(e);
                 if (down && k == KeyEvent.KEYCODE_DPAD_DOWN && !guideChannels.isEmpty()) guideList.requestFocus();
-                if (down && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) alongFilters(e, true);
+                if (down && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) alongFilters(e, true, guidePill);
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_UP && down && e.getRepeatCount() == 0 && guideList.getSelectedItemPosition() <= 0) {
@@ -13071,7 +13198,7 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
                     // ▶ past the last (✕): back to the globe, as ▼ (owner, 2026-12-18); a held ▶ stops at the end.
-                    if (down && !alongFilters(e, !globeFromStats) && k == KeyEvent.KEYCODE_DPAD_RIGHT
+                    if (down && !alongFilters(e, !globeFromStats, null) && k == KeyEvent.KEYCODE_DPAD_RIGHT
                             && !globeFromStats && e.getRepeatCount() == 0) focusGlobe();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_UP:
@@ -13345,7 +13472,7 @@ public class MainActivity extends Activity {
                     if (next != null) {
                         next.requestFocus();
                     } else if (!right && splitPickerTab == TAB_BROWSE) {
-                        focusInlineSearch(true);
+                        pickerPill.focus();
                     }
                 }
                 return true;
@@ -13358,12 +13485,10 @@ public class MainActivity extends Activity {
                 if (down && splitPickerAdapter.getCount() > 0) splitPickerList.requestFocus();
                 return true;
             }
-            if (f == splitPickerSearch && k == KeyEvent.KEYCODE_DPAD_LEFT
-                    && splitPickerSearch.getSelectionStart() == 0 && splitPickerSearch.getSelectionEnd() == 0) {
+            if (f == splitPickerSearch && k == KeyEvent.KEYCODE_DPAD_LEFT && !pickerPill.caretMoves(false)) {
                 return true;
             }
-            if (f == splitPickerSearch && k == KeyEvent.KEYCODE_DPAD_RIGHT
-                    && splitPickerSearch.getSelectionEnd() >= splitPickerSearch.length()) {
+            if (f == splitPickerSearch && k == KeyEvent.KEYCODE_DPAD_RIGHT && !pickerPill.caretMoves(true)) {
                 View first = firstFilterChip(true);
                 if (down && first != null) first.requestFocus();
                 return true;
@@ -13553,16 +13678,18 @@ public class MainActivity extends Activity {
         if (k == KeyEvent.KEYCODE_DPAD_LEFT && leftCollapsed && !fullscreen && getCurrentFocus() != null
                 && isInside(getCurrentFocus(), midPane)) {
             View f = getCurrentFocus();
-            boolean atStart = f != searchBox || (searchBox.getSelectionStart() == 0 && searchBox.getSelectionEnd() == 0);
+            boolean atStart = f != searchBox || !browsePill.caretMoves(false);
             View next = atStart && f != channelList ? android.view.FocusFinder.getInstance().findNextFocus(root, f, View.FOCUS_LEFT) : null;
             if (atStart && (next == null || !isInside(next, midPane))) {
                 if (down) backToMenu();
                 return true;
             }
         }
-        // A remote's Search key opens Search from anywhere in the guide.
+        // A remote's Search key opens Search from anywhere but the Guide, which has its own, as the pop-up does.
         if (k == KeyEvent.KEYCODE_SEARCH) {
-            if (down && e.getRepeatCount() == 0) {
+            if (down && e.getRepeatCount() == 0 && guideShowing()) {
+                focusGuideSearch();
+            } else if (down && e.getRepeatCount() == 0) {
                 closePage();
                 openSearch(true);
             }
@@ -13596,7 +13723,7 @@ public class MainActivity extends Activity {
         if (replayingBack) return; // nothing took it: stay
         View f = getCurrentFocus();
         boolean insidePage = statsShowing() && statsRecap || settingsShowing() && !settingsNavHasFocus()
-                || guideShowing() && isInside(f, guideFilters) && !guideChannels.isEmpty() || globeShowing() && (globeFromStats || !isInside(f, globe));
+                || guideShowing() && isInside(f, guidePill.row) && !guideChannels.isEmpty() || globeShowing() && (globeFromStats || !isInside(f, globe));
         if (!overlayOverPage() && !insidePage && !fullscreen && !menuHasFocus() && !listFromMenu) {
             super.onBackPressed();
             return;

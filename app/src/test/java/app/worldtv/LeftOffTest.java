@@ -25,12 +25,13 @@ public class LeftOffTest {
         JSONObject saved = new JSONObject(prefs.getString("leftOff", ""));
         assertEquals(1, saved.getInt("active"));
         assertEquals("second", saved.getJSONArray("panes").getJSONObject(0).getString("id"));
+        assertEquals("the Guide comes back with its search", "football", saved.getString("guideSearch"));
         assertEquals("each pane's stream, the first pane's too", "https://one.example/2", saved.getJSONArray("streams").getString(0));
         assertEquals(2, prefs.writes);
     }
 
     private LeftOff snapshot(Channel channel, int focus) {
-        return new LeftOff("news", false, true, false, true, null, null,
+        return new LeftOff("news", false, true, true, true, null, "football", null,
                 Collections.singletonList(channel), java.util.Arrays.asList("https://one.example/2", "https://two.example/1"), focus, -1);
     }
 }

@@ -337,6 +337,17 @@ final class Guide {
         return failed(r.file) ? EMPTY : null;
     }
 
+    /** The first of a stream's programs that isn't over with that in its title ({@link Channel#norm}ed); null if none is loaded. */
+    Program find(Ref ref, String title, long now) {
+        Map<String, Program[]> file = ref == null ? null : schedules.get(ref.file);
+        return file == null ? null : find(file.get(ref.id), title, now);
+    }
+
+    static Program find(Program[] p, String title, long now) {
+        if (p != null) for (Program one : p) if (one.stop > now && Channel.has(one.title, title)) return one;
+        return null;
+    }
+
     /** Known not to load lately: its channels show no guide. */
     boolean failed(String file) {
         Long at = failedAt.get(file);

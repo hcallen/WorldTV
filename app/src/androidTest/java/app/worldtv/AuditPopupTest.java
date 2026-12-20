@@ -113,7 +113,7 @@ public class AuditPopupTest {
                 assertTrue("full screen didn't open", Reach.waitFor(scenario, a -> (Boolean) Reach.field(a, "fullscreen")));
                 scenario.onActivity(a -> {
                     Reach.call(a, "showSplitPicker", false);
-                    Reach.call(a, "setPickerQuery", "Austria");
+                    Reach.call(Reach.field(a, "pickerPill"), "set", "Austria");
                     Reach.call(a, "refreshSplitPickerList");
                     ListView list = (ListView) Reach.field(a, "splitPickerList");
                     List<?> countries = (List<?>) Reach.field(a, "splitPickerCountries");
@@ -235,12 +235,12 @@ public class AuditPopupTest {
             try {
                 scenario.onActivity(a -> {
                     Reach.call(a, "showSplitPicker", false);
-                    Reach.call(a, "setPickerQuery", "qzxqzxqzx");
+                    Reach.call(Reach.field(a, "pickerPill"), "set", "qzxqzxqzx");
                     Reach.call(a, "searchDone", true);
                     assertEquals("something was found", 0, ((ListView) Reach.field(a, "splitPickerList")).getCount());
                     assertFalse("the highlight waits for results that aren't coming", (Boolean) Reach.field(a, "pickerFocusWhenLoaded"));
                     // Results there are: the highlight goes to them, as it did.
-                    Reach.call(a, "setPickerQuery", "");
+                    Reach.call(Reach.field(a, "pickerPill"), "set", "");
                     Reach.call(a, "searchDone", true);
                     ListView list = (ListView) Reach.field(a, "splitPickerList");
                     assertTrue(list.getCount() > 0);

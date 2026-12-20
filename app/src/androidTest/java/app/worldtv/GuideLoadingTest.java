@@ -357,17 +357,22 @@ public class GuideLoadingTest {
                     for (String lang : I18n.CODES) {
                         if (lang.equals("auto")) continue;
                         I18n.set(lang);
+                        android.widget.EditText box = (android.widget.EditText) Reach.field(Reach.field(a, "guidePill"), "box");
+                        float hint = box.getPaint().measureText(I18n.t("Program or channel…")), room = box.getLayoutParams().width
+                                - box.getCompoundPaddingLeft() - box.getCompoundPaddingRight();
+                        if (hint > room) tall.append(lang).append(": the search box's hint, ").append((int) hint).append(" of ").append((int) room).append("; ");
                         // The ways they show: opened from the menu, with the menu closed again (BACK then leaves, and
                         // says so), the menu's own keys while it is open over the Guide, starting beside it, and the
-                        // first filter's.
-                        for (int state = 0; state < 4; state++) {
+                        // first filter's and the search's.
+                        for (int state = 0; state < 5; state++) {
                             Reach.set(a, "listFromMenu", state != 1);
-                            Reach.call(a, "showGuideKeys", state == 2 ? menu : state == 3 ? filters(a).getChildAt(0) : null);
+                            Reach.call(a, "showGuideKeys", state == 2 ? menu : state == 3 ? filters(a).getChildAt(0)
+                                    : state == 4 ? Reach.field(Reach.field(a, "guidePill"), "box") : null);
                             keys.setMinHeight(0);
                             keys.measure(View.MeasureSpec.makeMeasureSpec(keys.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
                             int lines = keys.getLineCount();
                             if (lines > most) {
-                                tall.append(lang).append(" (").append(state == 0 ? "from the menu" : state == 1 ? "menu closed" : state == 2 ? "menu open" : "first filter")
+                                tall.append(lang).append(" (").append(state == 0 ? "from the menu" : state == 1 ? "menu closed" : state == 2 ? "menu open" : state == 3 ? "first filter" : "search")
                                         .append(") ").append(lines).append(": ");
                                 for (int i = 0; i < lines; i++) tall.append((int) keys.getLayout().getLineWidth(i)).append(' ');
                                 tall.append("of ").append(keys.getWidth()).append("; ");

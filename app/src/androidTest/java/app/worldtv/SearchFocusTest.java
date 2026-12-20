@@ -39,7 +39,7 @@ public class SearchFocusTest {
             assertTrue("the popular stations never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 0));
 
             scenario.onActivity(a -> {
-                Reach.call(a, "focusInlineSearch", false); // as ▲ or ◀ does: the box opens and takes the highlight
+                Reach.call(Reach.field(a, "browsePill"), "focus"); // as ▲ or ◀ does: the box opens and takes the highlight
                 EditText box = box(a);
                 box.setText("zqxjzqxj");
                 box.onEditorAction(EditorInfo.IME_ACTION_SEARCH); // Search on the keyboard: nothing matches
@@ -71,12 +71,12 @@ public class SearchFocusTest {
             assertTrue("the popular stations never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 0));
             scenario.onActivity(a -> {
                 Reach.call(a, "play", Reach.field(a, "shown"), 0, false); // in the preview
-                Reach.call(a, "focusInlineSearch", false);
-                assertTrue("the box didn't open", (boolean) Reach.field(a, "browseSearchExpanded"));
+                Reach.call(Reach.field(a, "browsePill"), "focus");
+                assertTrue("the box didn't open", (boolean) Reach.field(Reach.field(a, "browsePill"), "open"));
                 Reach.call(a, "previewFullscreen");
             });
             assertTrue("full screen didn't open", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
-            scenario.onActivity(a -> assertFalse("the box stayed open behind full screen", (boolean) Reach.field(a, "browseSearchExpanded")));
+            scenario.onActivity(a -> assertFalse("the box stayed open behind full screen", (boolean) Reach.field(Reach.field(a, "browsePill"), "open")));
             Reach.exitFullScreen(scenario);
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
         } finally {

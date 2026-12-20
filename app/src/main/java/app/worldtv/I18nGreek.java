@@ -51,6 +51,7 @@ final class I18nGreek {
         g("Refresh channel list", "Ανανέωση καναλιών");
         g("Refresh stations", "Ανανέωση σταθμών");
         g("Other / unsorted", "Άλλα / μη ταξινομημένα");
+        g("Program or channel…", "Εκπομπή ή κανάλι…");
         g("Type a name…", "Πληκτρολόγησε όνομα…");
         g("Nothing playing", "Δεν παίζει τίποτα");
         g("Pick a channel", "Επίλεξε κανάλι");

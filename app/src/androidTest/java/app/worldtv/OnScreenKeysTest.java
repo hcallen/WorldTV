@@ -1057,20 +1057,20 @@ public class OnScreenKeysTest {
             choose(scenario, Group.GLOBE);
             assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
             scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters"));
-            firstFilterLeadsToTheMenu(scenario, Group.GLOBE, "globeShowing", "globeFilterRow");
+            firstFilterLeadsToTheMenu(scenario, Group.GLOBE, "globeShowing", "globeFilterRow", false);
         }
     }
 
     /** Owner (2026-12-19): the same in the Guide, also while its filters leave no rows to go back to. */
     @Test
-    public void leftFromTheGuidesCountryFilterOpensTheMenu() {
+    public void leftFromTheGuidesSearchOpensTheMenu() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openMenu(scenario);
             choose(scenario, Group.GUIDE);
             assertTrue("the Guide never had its rows", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() > 2
                     && ((View) Reach.field(a, "guideList")).hasFocus(), 30_000));
-            firstFilterLeadsToTheMenu(scenario, Group.GUIDE, "guideShowing", "guideFilters");
-            assertTrue("the keys: " + keys(scenario, "guideKeys"), keys(scenario, "guideKeys").startsWith("OK choose ▶ filters ▼ results ◀ show the menu"));
+            firstFilterLeadsToTheMenu(scenario, Group.GUIDE, "guideShowing", "guideFilters", true);
+            assertTrue("the keys: " + keys(scenario, "guideKeys"), keys(scenario, "guideKeys").startsWith("OK search Type a name, then ✓ on the keyboard ▶ filters ▼ results ◀ show the menu"));
             // From the rows the menu still goes back to the rows.
             press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go to the rows", on(scenario, "guideList"));
@@ -1083,24 +1083,32 @@ public class OnScreenKeysTest {
                 Reach.call(a, "listGuide");
                 assertTrue("rows from no country", Reach.guideChannels(a).isEmpty());
             });
-            firstFilterLeadsToTheMenu(scenario, Group.GUIDE, "guideShowing", "guideFilters");
+            firstFilterLeadsToTheMenu(scenario, Group.GUIDE, "guideShowing", "guideFilters", true);
         }
     }
 
-    /** ◀ on a page's second filter goes to the first, and there opens the menu; closed, the menu goes back to that filter. */
-    private static void firstFilterLeadsToTheMenu(ActivityScenario<MainActivity> scenario, int page, String showing, String row) {
+    /**
+     * ◀ on a page's second filter goes to the first, then to the search before it (the Guide's), and there opens the
+     * menu; closed, the menu goes back to where it was opened from.
+     */
+    private static void firstFilterLeadsToTheMenu(ActivityScenario<MainActivity> scenario, int page, String showing, String row, boolean search) {
+        java.util.function.Predicate<MainActivity> country = a -> ((ViewGroup) Reach.field(a, row)).getChildAt(0).hasFocus(),
+                first = search ? a -> ((View) Reach.field(Reach.field(a, "guidePill"), "box")).hasFocus() : country;
         scenario.onActivity(a -> ((ViewGroup) Reach.field(a, row)).getChildAt(1).requestFocus()); // the category
         press(KeyEvent.KEYCODE_DPAD_LEFT);
-        assertTrue("◀ on the category should go to the country", Reach.read(scenario, a -> ((ViewGroup) Reach.field(a, row)).getChildAt(0).hasFocus()));
+        assertTrue("◀ on the category should go to the country", Reach.read(scenario, country::test));
+        if (search) {
+            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ on the country should go to the search", Reach.read(scenario, first::test));
+        }
         press(KeyEvent.KEYCODE_DPAD_LEFT);
-        assertTrue("◀ on the country should open the menu", on(scenario, "leftList"));
+        assertTrue("◀ on the first should open the menu", on(scenario, "leftList"));
         assertTrue("the page stays", Reach.read(scenario, a -> (boolean) Reach.call(a, showing)));
         assertEquals("its icon is lit", page, lit(scenario));
-        // Closed again, BACK or ▶, the menu goes back to the filter it was opened from.
+        // Closed again, BACK or ▶, the menu goes back to the one it was opened from.
         for (int key : new int[]{KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_RIGHT}) {
             press(key);
-            assertTrue("closing the menu should go back to the country filter", Reach.waitFor(scenario, a ->
-                    ((ViewGroup) Reach.field(a, row)).getChildAt(0).hasFocus(), 3_000));
+            assertTrue("closing the menu should go back to the first", Reach.waitFor(scenario, first::test, 3_000));
             if (key == KeyEvent.KEYCODE_BACK) {
                 press(KeyEvent.KEYCODE_DPAD_LEFT);
                 assertTrue("◀ should open the menu again", on(scenario, "leftList"));
@@ -1433,8 +1441,8 @@ public class OnScreenKeysTest {
             assertTrue("the list should take its place", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "midPane")).hasFocus()
                     && ((View) Reach.field(a, "browse")).isShown()));
 
-            // The remote's Search key leads to the search box from the Guide and the globe, as from Stats and Settings.
-            for (int page : new int[]{Group.GUIDE, Group.GLOBE}) {
+            // The remote's Search key leads to the search box from the globe, as from Stats and Settings (the Guide has its own).
+            for (int page : new int[]{Group.GLOBE}) {
                 scenario.onActivity(a -> Reach.call(a, "backToMenu"));
                 choose(scenario, page);
                 assertTrue("never opened: " + page, Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "pageShowing")
@@ -1641,8 +1649,8 @@ public class OnScreenKeysTest {
             assertTrue("the keys: " + keys(scenario, "guideKeys"), keys(scenario, "guideKeys").contains("▲ at the top go to the filters"));
             scenario.onActivity(a -> ((android.widget.ListView) Reach.field(a, "guideList")).setSelection(0));
             press(KeyEvent.KEYCODE_DPAD_UP);
-            assertTrue("the filters' keys: " + keys(scenario, "guideKeys"), Reach.waitFor(scenario,
-                    a -> text(a, "guideKeys").startsWith("OK choose ▶ filters ▼ results ◀ show the menu\n")));
+            assertTrue("the search's keys: " + keys(scenario, "guideKeys"), Reach.waitFor(scenario,
+                    a -> text(a, "guideKeys").startsWith("OK search Type a name, then ✓ on the keyboard ▶ filters ▼ results ◀ show the menu\n")));
             press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("the next filter's keys: " + keys(scenario, "guideKeys"), Reach.waitFor(scenario,
                     a -> text(a, "guideKeys").startsWith("OK choose ◀ ▶ other filters ▼ results\n")));

@@ -127,7 +127,7 @@ public class FilteredSearchTest {
                         Reach.set(a, "splitPickerTab", 0);
                         Reach.set(a, "pickCountry", "UK"); // iptv-org's code for the United Kingdom
                         Reach.set(a, "pickCategory", null);
-                        Reach.call(a, "setPickerQuery", query);
+                        Reach.call(Reach.field(a, "pickerPill"), "set", query);
                         Reach.call(a, "refreshSplitPickerList");
                     });
                     rows(scenario, true, "UK", null, q);
@@ -139,7 +139,7 @@ public class FilteredSearchTest {
                     Reach.set(a, "browseCountry", saved[0]);
                     Reach.set(a, "browseCategory", saved[1]);
                     Reach.call(a, "saveBrowse");
-                    Reach.call(a, "setQuery", "");
+                    Reach.call(Reach.field(a, "browsePill"), "set", "");
                 });
             }
         }
@@ -196,7 +196,7 @@ public class FilteredSearchTest {
                     r.genre("US", saved[2]);
                     r.country(saved[0]);
                     r.genre(saved[1]);
-                    Reach.call(a, "setQuery", "");
+                    Reach.call(Reach.field(a, "browsePill"), "set", "");
                 });
             }
         }
@@ -208,7 +208,7 @@ public class FilteredSearchTest {
             Reach.set(a, "browseCountry", country);
             Reach.set(a, "browseCategory", category);
             Reach.call(a, "openBrowse", false);
-            Reach.call(a, "setQuery", q);
+            Reach.call(Reach.field(a, "browsePill"), "set", q);
             Reach.call(a, "runSearch", q);
         });
         assertTrue("Search & browse never opened", Reach.waitFor(scenario,
@@ -221,7 +221,7 @@ public class FilteredSearchTest {
             r.country(country);
             r.genre(genre);
             Reach.call(a, "openBrowse", false);
-            Reach.call(a, "setQuery", q);
+            Reach.call(Reach.field(a, "browsePill"), "set", q);
             Reach.call(a, "runSearch", q);
         });
         // The directory answers in pages: wait for the list to settle.

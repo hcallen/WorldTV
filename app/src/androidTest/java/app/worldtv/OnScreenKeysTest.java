@@ -43,9 +43,9 @@ public class OnScreenKeysTest {
         Reach.startOnTheMenu();
         Runnable lang = Reach.keep(Reach.prefs("worldtv"), "set_lang");
         Reach.prefs("worldtv").edit().putString("set_lang", "en").commit();
-        Runnable plays = Reach.keepPlays(), filters = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory", "primeOnly");
+        Runnable plays = Reach.keepPlays(), filters = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory", "primeOnly", "addedOnly");
         // No filters left by whoever used the profile before: a category can leave one country, with no other to choose.
-        Reach.prefs("worldtv_state").edit().remove("browseCountry").remove("browseCategory").remove("primeOnly").commit();
+        Reach.prefs("worldtv_state").edit().remove("browseCountry").remove("browseCategory").remove("primeOnly").remove("addedOnly").commit();
         putBack = () -> {
             plays.run();
             filters.run();
@@ -109,7 +109,7 @@ public class OnScreenKeysTest {
             press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ should go to the filters", Reach.waitFor(scenario, a -> a.getCurrentFocus() != null
                     && a.getCurrentFocus().getParent() == Reach.field(a, "browseCountryRow")));
-            assertTrue("the keys: " + hints(scenario), hints(scenario).startsWith("OK choose\n◀ ▶ other filters\n▼ results"));
+            assertTrue("the keys: " + hints(scenario), hints(scenario).startsWith("OK choose\n◀ ▶ move along the row\n▼ results"));
             press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go to the results", on(scenario, "channelList"));
         }
@@ -974,14 +974,16 @@ public class OnScreenKeysTest {
             String country = Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code);
             scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters"));
             scenario.onActivity(a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).requestFocus());
-            Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertTrue("a held ▶ should stop on the last filter", Reach.read(scenario, a -> {
+            // Held longer than the row is (Recently added is there only while something is new): it stops at its end.
+            int pills = Reach.read(scenario, a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildCount());
+            Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, pills + 2);
+            assertTrue("a held ▶ should stop on the last pill (Time zones)", Reach.read(scenario, a -> {
                 ViewGroup row = (ViewGroup) Reach.field(a, "globeFilterRow");
                 return row.getChildAt(row.getChildCount() - 1).hasFocus();
             }));
-            assertEquals("OK choose ◀ other filters ▲ ▼ ▶ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
+            assertEquals((Reach.prefs("worldtv_state").contains("globeZones") ? "OK hide time zones" : "OK show time zones") + " ◀ move along the row ▲ ▼ ▶ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
             press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertTrue("▶ on the last filter should go back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
+            assertTrue("▶ on the last pill should go back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
             assertEquals("the country stays", country, Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code));
             // ▲ on a filter goes back to the globe too; holding ▲ on the globe to come up to the filters stays there.
             Reach.hold(KeyEvent.KEYCODE_DPAD_UP);
@@ -1310,9 +1312,9 @@ public class OnScreenKeysTest {
             Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 3_000);
             android.graphics.Rect aimed = aim(scenario);
             scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters")); // Hold ▲
-            String filters = "OK choose ◀ ▶ other filters ▲ ▼ back to the globe";
+            String filters = "OK choose ◀ ▶ move along the row ▲ ▼ back to the globe";
             // On the country, the first, ◀ opens the menu (owner, 2026-12-18).
-            assertEquals("OK choose ▶ filters ◀ show the menu ▲ ▼ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
+            assertEquals("OK choose ▶ move along the row ◀ show the menu ▲ ▼ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
             press(KeyEvent.KEYCODE_DPAD_RIGHT); // the category
             assertEquals("after ▶", filters, keys(scenario, "globeKeys").replace('\n', ' '));
             // The card grew with the filter's name and other keys: the globe stays where it was, not turned again for it.
@@ -1333,7 +1335,7 @@ public class OnScreenKeysTest {
                     && (boolean) Reach.call(a, "isInside", a.getCurrentFocus(), Reach.field(a, "globeFilterRow")), 5_000));
             assertEquals("after a choice", filters, keys(scenario, "globeKeys").replace('\n', ' '));
             press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertEquals("after ◀, on the country", "OK choose ▶ filters ◀ show the menu ▲ ▼ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
+            assertEquals("after ◀, on the country", "OK choose ▶ move along the row ◀ show the menu ▲ ▼ back to the globe", keys(scenario, "globeKeys").replace('\n', ' '));
             press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
             assertTrue("the globe's keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").startsWith("◀ ▲ ▼ ▶ next country"));
@@ -1653,7 +1655,7 @@ public class OnScreenKeysTest {
                     a -> text(a, "guideKeys").startsWith("OK search Type a name, then ✓ on the keyboard ▶ filters ▼ results ◀ show the menu\n")));
             press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("the next filter's keys: " + keys(scenario, "guideKeys"), Reach.waitFor(scenario,
-                    a -> text(a, "guideKeys").startsWith("OK choose ◀ ▶ other filters ▼ results\n")));
+                    a -> text(a, "guideKeys").startsWith("OK choose ◀ ▶ move along the row ▼ results\n")));
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             assertEquals("the keys' height", height, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "guideKeys")).getHeight()));
             press(KeyEvent.KEYCODE_DPAD_DOWN);

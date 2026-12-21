@@ -110,7 +110,7 @@ final class Stats {
      * (owner, 2026-12-18: one threshold everywhere, Stats too; it was a minute here).
      */
     static final long WATCHED = PlayCounter.COUNTS_AFTER_MS;
-    static final long DAY = 24L * 3600 * 1000;
+    static final long DAY = Util.DAY_MS;
     /** How long a stream that failed is skipped by default (Settings, Skip failed streams for). */
     static final int DEFAULT_SKIP_DAYS = 7;
     /**
@@ -447,6 +447,28 @@ final class Stats {
      */
     int hiddenChanges() {
         return hiddenChanges.get();
+    }
+
+    private java.util.Set<String> failedInCountries = java.util.Collections.emptySet();
+    private int failedInCountriesFor = -1;
+
+    /**
+     * The countries with a radio station that has ever failed, which Hide failed may leave out: the directory's
+     * number of their stations can't be the one shown then. Worked out again only when what fails changes.
+     */
+    java.util.Set<String> radioFailedIn() {
+        int now = hiddenChanges.get();
+        if (now == failedInCountriesFor) return failedInCountries;
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (Entry e : entries.values()) {
+            if (!e.radio || e.country == null) continue;
+            boolean failed = e.failStreak > 0 || e.lastFail > 0;
+            for (Stream st : e.streams.values()) failed |= st.failing;
+            if (failed) out.add(e.country);
+        }
+        failedInCountries = out;
+        failedInCountriesFor = now;
+        return out;
     }
 
     /**

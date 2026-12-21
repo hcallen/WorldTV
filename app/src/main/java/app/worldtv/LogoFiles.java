@@ -10,9 +10,9 @@ import java.io.InputStream;
  * ({@link FailedImages}), so lists show their logos without asking the network each time.
  */
 final class LogoFiles {
-    static final long MAX_DISK_BYTES = 30L * 1024 * 1024, KEEP_MS = 30L * 24 * 3600 * 1000;
+    static final long MAX_DISK_BYTES = 30L * 1024 * 1024, KEEP_MS = 30 * Util.DAY_MS;
     /** A logo that couldn't be downloaded again is shown from its older copy, and asked for again after this. */
-    static final long OLD_COPY_MS = 24L * 3600 * 1000;
+    static final long OLD_COPY_MS = Util.DAY_MS;
     static final int MAX_STORED_BYTES = 512 * 1024, MAX_DOWNLOAD_BYTES = 3 * 1024 * 1024;
     /** Logos are given up on sooner than lists: a server that doesn't answer mustn't hold up the others' logos. */
     static final int TIMEOUT_MS = 5000;

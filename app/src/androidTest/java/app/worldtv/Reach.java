@@ -250,9 +250,14 @@ final class Reach {
 
     /** Holds a key down, as a remote does: a press with a few repeats, then the release. */
     static void hold(int key) {
+        hold(key, 4);
+    }
+
+    /** A key held down for this many repeats after the first press. */
+    static void hold(int key, int repeats) {
         android.app.Instrumentation keys = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();
         long down = android.os.SystemClock.uptimeMillis();
-        for (int repeat = 0; repeat <= 4; repeat++) {
+        for (int repeat = 0; repeat <= repeats; repeat++) {
             keys.sendKeySync(new android.view.KeyEvent(down, android.os.SystemClock.uptimeMillis(), android.view.KeyEvent.ACTION_DOWN, key, repeat));
         }
         keys.sendKeySync(new android.view.KeyEvent(down, android.os.SystemClock.uptimeMillis(), android.view.KeyEvent.ACTION_UP, key, 0));
@@ -345,6 +350,16 @@ final class Reach {
         return (ListView) field(a, "leftList");
     }
 
+    /** A left menu row's name (folded, its icon). */
+    static TextView menuLabel(View row) {
+        return ((TextView[]) row.getTag())[0];
+    }
+
+    /** The note under a left menu row's name: Refresh's, when the list was last updated. */
+    static TextView menuNote(View row) {
+        return ((TextView[]) row.getTag())[2];
+    }
+
     /** Gives the channel list the highlight, on its top row. */
     static void focusTopChannel(ActivityScenario<MainActivity> scenario) {
         scenario.onActivity(a -> {
@@ -420,6 +435,35 @@ final class Reach {
         }
     }
 
+    /**
+     * A channel row's line (in a list or the Guide) as it reads on screen: its text, then each icon shown after it
+     * (🆕, prime time's: the Guide's only), with what is between kinds. Each icon shown is whole and after the text,
+     * however long that is.
+     */
+    static String rowLine(Object holder) {
+        TextView meta = (TextView) field(holder, "meta");
+        StringBuilder line = new StringBuilder(meta.getText());
+        for (String mark : new String[]{"added", "prime"}) {
+            if (!hasField(holder, mark)) continue; // a list's row: it has neither (owner, 2026-12-20)
+            TextView icon = (TextView) field(holder, mark);
+            if (icon.getVisibility() != View.VISIBLE) continue;
+            // Whole within the column that holds the line (rows at the list's edges are partly out of sight, up or down).
+            View column = (View) icon.getParent().getParent();
+            assertTrue(mark + " cut off: " + line + " (to " + place(icon).right + " of " + place(column).right + " px)",
+                    icon.getWidth() > 0 && place(icon).right <= place(column).right);
+            assertTrue(mark + " over the line: " + line, place(icon).left >= place(meta).right);
+            line.append(Channel.KINDS).append(icon.getText().toString().replace(Channel.KINDS, "")); // the list's has it in front
+        }
+        return line.toString();
+    }
+
+    private static boolean hasField(Object o, String name) {
+        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) if (f.getName().equals(name)) return true;
+        }
+        return false;
+    }
+
     /** A field of MainActivity or of one of its own parts (a pane, a Guide row). */
     static Object field(Object o, String name) {
         try {
@@ -429,6 +473,40 @@ final class Reach {
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(name, e);
         }
+    }
+
+    // ------------------------------------------------------------------ filter chips and lists of choices
+
+    /** The tags of the chips in a row, in order. */
+    static List<String> chipTags(android.view.ViewGroup row) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < row.getChildCount(); i++) out.add(String.valueOf(row.getChildAt(i).getTag()));
+        return out;
+    }
+
+    /** The chip with this tag in the row the field holds (such as "globeFilterRow"), or null. */
+    static View chip(Object activity, String row, String tag) {
+        android.view.ViewGroup chips = (android.view.ViewGroup) field(activity, row);
+        int at = chipTags(chips).indexOf(tag);
+        return at < 0 ? null : chips.getChildAt(at);
+    }
+
+    /** The rows of the list of choices that is open: {value, label, name}. */
+    @SuppressWarnings("unchecked")
+    static List<String[]> choices(Object activity) {
+        return (List<String[]>) field(activity, "listPickerItems");
+    }
+
+    /** Chooses the row with this value in the list of choices that is open, as OK on it does. */
+    static void choose(Object activity, String value) {
+        assertTrue("no list of choices is open", (boolean) call(activity, "listPickerShowing"));
+        List<String[]> items = choices(activity);
+        for (int i = 0; i < items.size(); i++) {
+            if (!items.get(i)[0].equals(value)) continue;
+            ((ListView) field(activity, "listPickerList")).performItemClick(null, i, i);
+            return;
+        }
+        throw new AssertionError("no choice " + value);
     }
 
     // ------------------------------------------------------------------ drawing

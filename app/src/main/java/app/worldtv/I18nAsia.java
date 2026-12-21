@@ -294,15 +294,19 @@ final class I18nAsia {
         a("Sync & data", "同步和数据", "同期とデータ", "동기화 및 데이터", "सिंक और डेटा", "Đồng bộ & dữ liệu", "ซิงก์และข้อมูล", "Sinkronisasi & data");
         a("Hold OK  ·  remove", "长按 OK  ·  移除", "OK 長押し  ·  削除", "OK 길게  ·  삭제", "OK दबाए रखें  ·  हटाएँ", "Giữ OK  ·  xóa", "กด OK ค้าง  ·  ลบ", "Tahan OK  ·  hapus");
         a("◀ ▶  ·  other filters", "◀ ▶  ·  其他筛选", "◀ ▶  ·  他の絞り込み", "◀ ▶  ·  다른 필터", "◀ ▶  ·  अन्य फ़िल्टर", "◀ ▶  ·  bộ lọc khác", "◀ ▶  ·  ตัวกรองอื่น", "◀ ▶  ·  filter lain");
-        a("◀  ·  other filters", "◀  ·  其他筛选", "◀  ·  他の絞り込み", "◀  ·  다른 필터", "◀  ·  अन्य फ़िल्टर", "◀  ·  bộ lọc khác", "◀  ·  ตัวกรองอื่น", "◀  ·  filter lain");
         a("◀ ▶  ·  more for this group", "◀ ▶  ·  此分组的更多操作", "◀ ▶  ·  このグループのその他の操作", "◀ ▶  ·  이 그룹의 다른 기능", "◀ ▶  ·  इस समूह के लिए और विकल्प", "◀ ▶  ·  thêm cho nhóm này", "◀ ▶  ·  เพิ่มเติมสำหรับกลุ่มนี้", "◀ ▶  ·  lainnya untuk grup ini");
+        a("◀ ▶  ·  move along the row", "◀ ▶  ·  在这一行中移动", "◀ ▶  ·  列の中を移動", "◀ ▶  ·  줄 안에서 이동", "◀ ▶  ·  पंक्ति में आगे-पीछे जाएँ", "◀ ▶  ·  di chuyển trong hàng", "◀ ▶  ·  เลื่อนไปตามแถว", "◀ ▶  ·  geser sepanjang baris");
+        a("◀  ·  move along the row", "◀  ·  在这一行中移动", "◀  ·  列の中を移動", "◀  ·  줄 안에서 이동", "◀  ·  पंक्ति में आगे-पीछे जाएँ", "◀  ·  di chuyển trong hàng", "◀  ·  เลื่อนไปตามแถว", "◀  ·  geser sepanjang baris");
+        a("▶  ·  move along the row", "▶  ·  在这一行中移动", "▶  ·  列の中を移動", "▶  ·  줄 안에서 이동", "▶  ·  पंक्ति में आगे-पीछे जाएँ", "▶  ·  di chuyển trong hàng", "▶  ·  เลื่อนไปตามแถว", "▶  ·  geser sepanjang baris");
+        a("Hold ▲  filters and time zones", "按住 ▲  筛选和时区", "▲ 長押し  絞り込みとタイムゾーン", "▲ 길게 누르기  필터와 시간대", "▲ दबाए रखें  फ़िल्टर और समय क्षेत्र", "Giữ ▲  bộ lọc và múi giờ", "กด ▲ ค้างไว้  ตัวกรองและเขตเวลา", "Tahan ▲  filter dan zona waktu");
+        a("OK  ·  show time zones", "OK  ·  显示时区", "OK  ·  タイムゾーンを表示", "OK  ·  시간대 표시", "OK  ·  समय क्षेत्र दिखाएँ", "OK  ·  hiện múi giờ", "OK  ·  แสดงเขตเวลา", "OK  ·  tampilkan zona waktu");
+        a("OK  ·  hide time zones", "OK  ·  隐藏时区", "OK  ·  タイムゾーンを隠す", "OK  ·  시간대 숨기기", "OK  ·  समय क्षेत्र छिपाएँ", "OK  ·  ẩn múi giờ", "OK  ·  ซ่อนเขตเวลา", "OK  ·  sembunyikan zona waktu");
         a("OK  ·  choose", "OK  ·  选择", "OK  ·  選ぶ", "OK  ·  선택", "OK  ·  चुनें", "OK  ·  chọn", "OK  ·  เลือก", "OK  ·  pilih");
 
         // ---- Globe
         a("Pick a country", "选择国家/地区", "国を選んでください", "국가를 선택하세요", "कोई देश चुनें", "Chọn một quốc gia", "เลือกประเทศ", "Pilih negara");
         a("◀ ▲ ▼ ▶  next country", "◀ ▲ ▼ ▶  下一个国家/地区", "◀ ▲ ▼ ▶  次の国", "◀ ▲ ▼ ▶  다음 국가", "◀ ▲ ▼ ▶  अगला देश", "◀ ▲ ▼ ▶  quốc gia kế tiếp", "◀ ▲ ▼ ▶  ประเทศถัดไป", "◀ ▲ ▼ ▶  negara berikutnya");
         a("OK  open   ·   BACK  close", "OK  打开   ·   返回  关闭", "OK  開く   ·   戻る  閉じる", "OK  열기   ·   뒤로  닫기", "OK  खोलें   ·   BACK  बंद करें", "OK  mở   ·   QUAY LẠI  đóng", "OK  เปิด   ·   BACK  ปิด", "OK  buka   ·   KEMBALI  tutup");
-        a("Hold ▲  filters", "按住 ▲  筛选", "▲ 長押し  絞り込み", "▲ 길게 누르기  필터", "▲ दबाए रखें  फ़िल्टर", "Giữ ▲  bộ lọc", "กด ▲ ค้างไว้  ตัวกรอง", "Tahan ▲  filter");
         a("▼  back to the globe", "▼  返回地球仪", "▼  地球儀に戻る", "▼  지구본으로 돌아가기", "▼  ग्लोब पर वापस", "▼  quay lại quả địa cầu", "▼  กลับไปที่ลูกโลก", "▼  kembali ke globe");
         a("▲ ▼  back to the globe", "▲ ▼  返回地球仪", "▲ ▼  地球儀に戻る", "▲ ▼  지구본으로 돌아가기", "▲ ▼  ग्लोब पर वापस", "▲ ▼  quay lại quả địa cầu", "▲ ▼  กลับไปที่ลูกโลก", "▲ ▼  kembali ke globe");
         a("▲ ▼ ▶  back to the globe", "▲ ▼ ▶  返回地球仪", "▲ ▼ ▶  地球儀に戻る", "▲ ▼ ▶  지구본으로 돌아가기", "▲ ▼ ▶  ग्लोब पर वापस", "▲ ▼ ▶  quay lại quả địa cầu", "▲ ▼ ▶  กลับไปที่ลูกโลก", "▲ ▼ ▶  kembali ke globe");
@@ -327,13 +331,14 @@ final class I18nAsia {
         a("Hide region-locked TV channels", "隐藏有地区限制的电视频道", "地域制限のあるチャンネルを隠す", "지역 제한 TV 채널 숨기기", "क्षेत्र-प्रतिबंधित टीवी चैनल छिपाएं", "Ẩn kênh TV giới hạn khu vực", "ซ่อนช่องทีวีที่จำกัดภูมิภาค", "Sembunyikan saluran TV yang terkunci wilayah");
         a("Channels marked as working only in some countries", "仅在部分国家/地区可播放的频道", "一部の国でのみ視聴できるチャンネル", "일부 국가에서만 볼 수 있는 채널", "ऐसे चैनल जो कुछ ही देशों में चलते हैं", "Kênh chỉ xem được ở một số quốc gia", "ช่องที่ดูได้เฉพาะบางประเทศ", "Saluran yang hanya berfungsi di beberapa negara");
         a("Prime time", "黄金时段", "ゴールデンタイム", "황금 시간대", "प्राइम टाइम", "Giờ vàng", "ไพรม์ไทม์", "Jam tayang utama");
-        a("Show prime time", "显示黄金时段", "ゴールデンタイムを表示", "황금 시간대 표시", "प्राइम टाइम दिखाएं", "Hiện giờ vàng", "แสดงช่วงไพรม์ไทม์", "Tampilkan jam tayang utama");
-        a("Marks countries, channels and stations where it's prime time now, and adds a filter for them", "标出当前处于黄金时段的国家、频道和电台，并添加相应的筛选", "今ゴールデンタイムの国、チャンネル、局に印を付け、絞り込みを追加します", "지금 황금 시간대인 국가, 채널, 방송국을 표시하고 필터를 추가합니다", "जहां अभी प्राइम टाइम है, उन देशों, चैनलों और स्टेशनों को चिह्नित करता है और उनका फ़िल्टर जोड़ता है", "Đánh dấu quốc gia, kênh và đài đang trong giờ vàng, và thêm bộ lọc cho chúng", "ทำเครื่องหมายประเทศ ช่อง และสถานีที่อยู่ในช่วงไพรม์ไทม์ตอนนี้ และเพิ่มตัวกรอง", "Menandai negara, saluran, dan stasiun yang sedang dalam jam tayang utama, dan menambahkan filternya");
+        a("Recently added", "最近添加", "最近の追加", "최근 추가", "हाल ही में जोड़े गए", "Mới thêm", "เพิ่มล่าสุด", "Baru ditambahkan");
+        a("Only streams added in the last %d days", "仅显示最近 %d 天添加的直播源", "過去 %d 日間に追加された配信のみ", "최근 %d일 동안 추가된 스트림만", "केवल पिछले %d दिनों में जोड़ी गई स्ट्रीम", "Chỉ các luồng được thêm trong %d ngày qua", "เฉพาะสตรีมที่เพิ่มใน %d วันที่ผ่านมา", "Hanya stream yang ditambahkan dalam %d hari terakhir");
+        a("Mark as new for", "标记为新内容的时长", "新着として表示する期間", "새 항목 표시 기간", "नया दिखाने की अवधि", "Đánh dấu là mới trong", "ทำเครื่องหมายว่าใหม่เป็นเวลา", "Tandai sebagai baru selama");
+        a("How long what an update adds stays marked new and under Recently added", "更新添加的内容保持新标记并留在“最近添加”中的时长", "更新で追加されたものを新着として「最近の追加」に表示する期間", "업데이트로 추가된 항목이 새 항목으로 표시되고 최근 추가에 남는 기간", "अपडेट में जोड़ी गई चीज़ें कितने समय तक नई दिखें और हाल ही में जोड़े गए में रहें", "Thời gian nội dung mới cập nhật được đánh dấu là mới và nằm trong Mới thêm", "ระยะเวลาที่สิ่งที่การอัปเดตเพิ่มเข้ามาจะถูกทำเครื่องหมายว่าใหม่และอยู่ในเพิ่มล่าสุด", "Berapa lama yang ditambahkan pembaruan tetap ditandai baru dan ada di Baru ditambahkan");
         a("Prime time starts", "黄金时段开始", "ゴールデンタイムの開始", "황금 시간대 시작", "प्राइम टाइम की शुरुआत", "Giờ vàng bắt đầu", "เวลาเริ่มไพรม์ไทม์", "Jam tayang utama mulai");
         a("Prime time ends", "黄金时段结束", "ゴールデンタイムの終了", "황금 시간대 종료", "प्राइम टाइम का अंत", "Giờ vàng kết thúc", "เวลาสิ้นสุดไพรม์ไทม์", "Jam tayang utama berakhir");
         a("By the local time of each country", "按各国当地时间", "各国の現地時間", "각 나라의 현지 시간 기준", "हर देश के स्थानीय समय के अनुसार", "Theo giờ địa phương của từng quốc gia", "ตามเวลาท้องถิ่นของแต่ละประเทศ", "Menurut waktu setempat tiap negara");
-        a("Time zones on the globe", "地球仪上的时区", "地球儀のタイムゾーン", "지구본의 시간대", "ग्लोब पर समय क्षेत्र", "Múi giờ trên quả địa cầu", "เขตเวลาบนลูกโลก", "Zona waktu di globe");
-        a("Shows countries by time zone, with their local time", "按时区显示各国及其当地时间", "国をタイムゾーン別に、現地時刻とともに表示します", "나라를 시간대별로 현지 시간과 함께 표시합니다", "देशों को समय क्षेत्र के अनुसार, उनके स्थानीय समय के साथ दिखाता है", "Hiện các quốc gia theo múi giờ, kèm giờ địa phương", "แสดงประเทศตามเขตเวลา พร้อมเวลาท้องถิ่น", "Menampilkan negara menurut zona waktu, dengan waktu setempat");
+        a("Time zones", "时区", "タイムゾーン", "시간대", "समय क्षेत्र", "Múi giờ", "เขตเวลา", "Zona waktu");
         a("Playback", "播放", "再生", "재생", "प्लेबैक", "Phát", "การเล่น", "Pemutaran");
         a("Even volume", "音量均衡", "音量の均一化", "균일한 음량", "एक समान आवाज़", "Âm lượng đồng đều", "ระดับเสียงสม่ำเสมอ", "Volume merata");
         a("Evens out loud and quiet channels and stations", "让各频道和电台的音量保持一致", "チャンネルや局ごとの音量差をそろえます", "채널과 방송국 사이의 음량 차이를 맞춥니다", "चैनलों और स्टेशनों की तेज़ और धीमी आवाज़ बराबर करता है", "Cân bằng kênh và đài to hay nhỏ tiếng", "ปรับช่องและสถานีที่เสียงดังหรือเบาให้เท่ากัน", "Menyamakan saluran dan stasiun yang keras atau pelan");
@@ -359,6 +364,13 @@ final class I18nAsia {
         a("Downloading the update…", "正在下载更新…", "アップデートをダウンロード中…", "업데이트 다운로드 중…", "अपडेट डाउनलोड हो रहा है…", "Đang tải bản cập nhật…", "กำลังดาวน์โหลดการอัปเดต…", "Mengunduh pembaruan…");
         a("Couldn't update the channel list", "无法更新频道列表", "チャンネル一覧を更新できませんでした", "채널 목록을 업데이트할 수 없습니다", "चैनल सूची अपडेट नहीं हो सकी", "Không thể cập nhật danh sách kênh", "อัปเดตรายการช่องไม่ได้", "Tidak dapat memperbarui daftar saluran");
         a("Couldn't update the stations", "无法更新电台", "放送局を更新できませんでした", "방송국을 업데이트할 수 없습니다", "स्टेशन अपडेट नहीं हो सके", "Không thể cập nhật các đài", "อัปเดตสถานีไม่ได้", "Tidak dapat memperbarui stasiun");
+        a("Channel list updated", "频道列表已更新", "チャンネル一覧を更新しました", "채널 목록이 업데이트되었습니다", "चैनल सूची अपडेट हो गई", "Đã cập nhật danh sách kênh", "อัปเดตรายการช่องแล้ว", "Daftar saluran diperbarui");
+        a("Stations updated", "电台已更新", "放送局を更新しました", "방송국이 업데이트되었습니다", "स्टेशन अपडेट हो गए", "Đã cập nhật các đài", "อัปเดตสถานีแล้ว", "Stasiun diperbarui");
+        a("New channels: %d", "新频道：%d", "新しいチャンネル: %d", "새 채널: %d", "नए चैनल: %d", "Kênh mới: %d", "ช่องใหม่: %d", "Saluran baru: %d");
+        a("With new streams: %d", "有新直播源：%d", "新しい配信あり: %d", "새 스트림 추가: %d", "नई स्ट्रीम वाले: %d", "Có luồng mới: %d", "มีสตรีมใหม่: %d", "Dengan stream baru: %d");
+        a("Removed: %d", "已移除：%d", "削除: %d", "삭제됨: %d", "हटाए गए: %d", "Đã xóa: %d", "นำออก: %d", "Dihapus: %d");
+        a("Last updated: %s", "上次更新：%s", "最終更新: %s", "마지막 업데이트: %s", "पिछला अपडेट: %s", "Cập nhật lần cuối: %s", "อัปเดตล่าสุด: %s", "Terakhir diperbarui: %s");
+        a("Nothing new", "没有新内容", "新着なし", "새로운 항목 없음", "कुछ नया नहीं", "Không có gì mới", "ไม่มีรายการใหม่", "Tidak ada yang baru");
         a("Clear", "清除", "消去", "지우기", "साफ़ करें", "Xóa", "ล้าง", "Hapus");
         a("Press OK again", "再按一次 OK", "もう一度 OK を押してください", "OK를 한 번 더 누르세요", "फिर से OK दबाएं", "Nhấn OK lần nữa", "กด OK อีกครั้ง", "Tekan OK lagi");
         a("Sources", "来源", "提供元", "출처", "स्रोत", "Nguồn", "แหล่งที่มา", "Sumber");

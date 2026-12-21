@@ -305,11 +305,11 @@ public class ReloadTest {
         RadioRepository r = radio(null, 60 * 60_000, new AtomicLong(System.currentTimeMillis()));
         for (boolean prime : new boolean[]{false, true, false, true}) {
             List<Channel> got = new ArrayList<>();
-            new RadioBrowse.Query(null, null, "", "any", prime).load(r, got::addAll);
+            new RadioBrowse.Query(null, null, "", "any", prime, false).load(r, got::addAll);
             assertEquals(1, got.size());
         }
         assertEquals("one download each", 2, count(full, "/json/stations/search"));
-        new RadioBrowse.Query(null, null, "", "fr", true).load(r, added -> true);
+        new RadioBrowse.Query(null, null, "", "fr", true, false).load(r, added -> true);
         assertEquals("another language is another list", 3, count(full, "/json/stations/search"));
         assertTrue("without it: " + addresses, addresses.get(0).contains("limit=300"));
         assertTrue("its longer list: " + addresses, addresses.get(1).contains("limit=2000") && !addresses.get(1).contains("language="));
@@ -323,17 +323,17 @@ public class ReloadTest {
         AtomicLong now = new AtomicLong(System.currentTimeMillis());
         RadioRepository r = radio(null, 60 * 60_000, now);
         List<Channel> all = new ArrayList<>();
-        new RadioBrowse.Query(null, null, "jazz", "en", false).load(r, added -> all.addAll(added));
+        new RadioBrowse.Query(null, null, "jazz", "en", false, false).load(r, added -> all.addAll(added));
         assertEquals(2, all.size());
         assertEquals(1, count(full, "/json/stations/search"));
         // Rock only: the stations found are filtered again, not downloaded again.
         List<Channel> rock = new ArrayList<>();
-        new RadioBrowse.Query(null, "rock", "jazz", "en", false).load(r, added -> rock.addAll(added));
+        new RadioBrowse.Query(null, "rock", "jazz", "en", false, false).load(r, added -> rock.addAll(added));
         assertEquals(1, rock.size());
         assertEquals("Jazz Rock", rock.get(0).name);
         // A search worldwide doesn't ask the directory for a broadcast language: in another, it is the same search,
         // still in memory.
-        new RadioBrowse.Query(null, null, "jazz", "fr", false).load(r, added -> true);
+        new RadioBrowse.Query(null, null, "jazz", "fr", false, false).load(r, added -> true);
         assertEquals(1, count(full, "/json/stations/search"));
         // Another search is downloaded, and so is this one once it is older than Refresh lists.
         r.search("rock", added -> true);

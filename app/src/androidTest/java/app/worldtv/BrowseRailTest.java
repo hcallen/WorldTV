@@ -448,12 +448,8 @@ public class BrowseRailTest {
     private static List<String> labels(MainActivity a) {
         ListView menu = Reach.leftMenu(a);
         List<String> out = new ArrayList<>();
-        for (int i = 0; i < menu.getChildCount(); i++) out.add(label(menu.getChildAt(i)).getText().toString());
+        for (int i = 0; i < menu.getChildCount(); i++) out.add(Reach.menuLabel(menu.getChildAt(i)).getText().toString());
         return out;
-    }
-
-    private static TextView label(View row) {
-        return (TextView) ((ViewGroup) row).getChildAt(0);
     }
 
     /** The entries whose icon is wider than the room it has. */
@@ -461,7 +457,7 @@ public class BrowseRailTest {
         ListView menu = Reach.leftMenu(a);
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < menu.getChildCount(); i++) {
-            TextView t = label(menu.getChildAt(i));
+            TextView t = Reach.menuLabel(menu.getChildAt(i));
             float wide = t.getPaint().measureText(t.getText().toString());
             if (wide > t.getWidth() - t.getTotalPaddingLeft() - t.getTotalPaddingRight()) b.append(t.getText()).append(' ');
         }

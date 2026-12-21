@@ -61,10 +61,8 @@ public class GlobeDrawTest {
         final String name, code;
         final double lon, lat, zoom;
         final boolean ranks;
-        /** With the time in each country, as with Settings' Time zones on the globe. */
+        /** With the time in each country, as with the globe's Time zones pill. */
         boolean times;
-        /** With prime time shown. */
-        boolean prime = true;
 
         static Scene withTimes(String name, String code) {
             return new Scene(name, code, false).withTimes();
@@ -115,7 +113,7 @@ public class GlobeDrawTest {
         for (GlobeView.Country c : all) {
             if (!EMPTY.contains(c.code)) lit.put(c.code, new Group(Group.COUNTRY, c.code, c.name, 1));
         }
-        g.setGroups(lit, s.times ? new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT) : null, s.prime);
+        g.setGroups(lit, s.times ? new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT) : null);
         if (s.ranks) {
             List<Map.Entry<String, Long>> ranking = new ArrayList<>();
             for (int i = 0; i < EXPLORED.size(); i++) ranking.add(new java.util.AbstractMap.SimpleEntry<>(EXPLORED.get(i), 3_600_000L * (20 - i)));
@@ -173,7 +171,7 @@ public class GlobeDrawTest {
     }
 
     /**
-     * With Settings' Time zones on the globe it looks like a map of time zones (owner, 2026-12-19): countries with the same
+     * With the globe's Time zones pill on it looks like a map of time zones (owner, 2026-12-19): countries with the same
      * time have the same colour, an hour apart another, and the time is on them; without it, it is as it always was.
      */
     @Test
@@ -211,11 +209,6 @@ public class GlobeDrawTest {
             assertEquals("7 to 8 PM", Arrays.asList("18:30", "19:30"), times(texts(southAmerica())));
             PrimeTime.range(4 * 60, 5 * 60);
             assertEquals("4 to 5 AM: only Colombia, chosen", Arrays.asList("18:30"), times(texts(southAmerica())));
-            // The time zones have a setting of their own: without prime time shown, its hours leave nothing out.
-            Scene s = new Scene("", "CO", -60, -15, 1, false).withTimes();
-            s.prime = false;
-            List<String> all = times(texts(globe(s)));
-            assertTrue("without prime time: " + all, all.containsAll(Arrays.asList("18:30", "19:30", "20:30")));
             return null;
         });
     }
@@ -341,7 +334,7 @@ public class GlobeDrawTest {
                 if (c.zones == null || !g.selectable(c.code)) continue;
                 for (GlobeView.Zone home : c.zones) {
                     PrimeTime.home(c.code, home.id);
-                    g.setTimes(new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT), false);
+                    g.setTimes(new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT));
                     g.selectCode(c.code, false);
                     Map<String, Float> texts = texts(g);
                     android.graphics.Rect free = g.freeArea(); // not under the card beside it

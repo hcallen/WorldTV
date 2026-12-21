@@ -656,15 +656,19 @@ final class I18n {
         m("Sync & data", "Sincronización y datos", "Synchronisation et données", "Sync & Daten", "Sincronização e dados", "Sincronizzazione e dati");
         m("Hold OK  ·  remove", "Mantén OK  ·  quitar", "Maintenir OK  ·  retirer", "OK halten  ·  entfernen", "Segure OK  ·  remover", "Tieni premuto OK  ·  rimuovi");
         m("◀ ▶  ·  other filters", "◀ ▶  ·  otros filtros", "◀ ▶  ·  autres filtres", "◀ ▶  ·  andere Filter", "◀ ▶  ·  outros filtros", "◀ ▶  ·  altri filtri");
-        m("◀  ·  other filters", "◀  ·  otros filtros", "◀  ·  autres filtres", "◀  ·  andere Filter", "◀  ·  outros filtros", "◀  ·  altri filtri");
         m("◀ ▶  ·  more for this group", "◀ ▶  ·  más para este grupo", "◀ ▶  ·  plus pour ce groupe", "◀ ▶  ·  mehr für diese Gruppe", "◀ ▶  ·  mais para este grupo", "◀ ▶  ·  altro per questo gruppo");
+        m("◀ ▶  ·  move along the row", "◀ ▶  ·  moverse por la fila", "◀ ▶  ·  parcourir la rangée", "◀ ▶  ·  in der Reihe wechseln", "◀ ▶  ·  percorrer a fila", "◀ ▶  ·  scorrere la fila");
+        m("◀  ·  move along the row", "◀  ·  moverse por la fila", "◀  ·  parcourir la rangée", "◀  ·  in der Reihe wechseln", "◀  ·  percorrer a fila", "◀  ·  scorrere la fila");
+        m("▶  ·  move along the row", "▶  ·  moverse por la fila", "▶  ·  parcourir la rangée", "▶  ·  in der Reihe wechseln", "▶  ·  percorrer a fila", "▶  ·  scorrere la fila");
+        m("Hold ▲  filters and time zones", "Mantén ▲  filtros y zonas horarias", "Maintenir ▲  filtres et fuseaux horaires", "▲ halten  Filter und Zeitzonen", "Segure ▲  filtros e fusos horários", "Tieni premuto ▲  filtri e fusi orari");
+        m("OK  ·  show time zones", "OK  ·  mostrar zonas horarias", "OK  ·  afficher les fuseaux horaires", "OK  ·  Zeitzonen zeigen", "OK  ·  mostrar fusos horários", "OK  ·  mostra i fusi orari");
+        m("OK  ·  hide time zones", "OK  ·  ocultar zonas horarias", "OK  ·  masquer les fuseaux horaires", "OK  ·  Zeitzonen ausblenden", "OK  ·  ocultar fusos horários", "OK  ·  nascondi i fusi orari");
         m("OK  ·  choose", "OK  ·  elegir", "OK  ·  choisir", "OK  ·  auswählen", "OK  ·  escolher", "OK  ·  scegli");
 
         // ---- Globe
         m("Pick a country", "Elige un país", "Choisissez un pays", "Wähle ein Land", "Escolha um país", "Scegli un paese");
         m("◀ ▲ ▼ ▶  next country", "◀ ▲ ▼ ▶  país siguiente", "◀ ▲ ▼ ▶  pays suivant", "◀ ▲ ▼ ▶  nächstes Land", "◀ ▲ ▼ ▶  próximo país", "◀ ▲ ▼ ▶  paese successivo");
         m("OK  open   ·   BACK  close", "OK  abrir   ·   ATRÁS  cerrar", "OK  ouvrir   ·   RETOUR  fermer", "OK  öffnen   ·   ZURÜCK  schließen", "OK  abrir   ·   VOLTAR  fechar", "OK  apri   ·   INDIETRO  chiudi");
-        m("Hold ▲  filters", "Mantén ▲  filtros", "Maintenir ▲  filtres", "▲ halten  Filter", "Segure ▲  filtros", "Tieni premuto ▲  filtri");
         m("▼  back to the globe", "▼  volver al globo", "▼  retour au globe", "▼  zurück zum Globus", "▼  voltar ao globo", "▼  torna al globo");
         m("▲ ▼  back to the globe", "▲ ▼  volver al globo", "▲ ▼  retour au globe", "▲ ▼  zurück zum Globus", "▲ ▼  voltar ao globo", "▲ ▼  torna al globo");
         m("▲ ▼ ▶  back to the globe", "▲ ▼ ▶  volver al globo", "▲ ▼ ▶  retour au globe", "▲ ▼ ▶  zurück zum Globus", "▲ ▼ ▶  voltar ao globo", "▲ ▼ ▶  torna al globo");
@@ -689,13 +693,14 @@ final class I18n {
         m("Hide region-locked TV channels", "Ocultar canales bloqueados por región", "Masquer les chaînes bloquées par région", "Regional gesperrte Sender ausblenden", "Ocultar canais bloqueados por região", "Nascondi i canali bloccati per zona");
         m("Channels marked as working only in some countries", "Canales que solo funcionan en algunos países", "Chaînes qui ne fonctionnent que dans certains pays", "Sender, die nur in manchen Ländern funktionieren", "Canais que só funcionam em alguns países", "Canali che funzionano solo in alcuni paesi");
         m("Prime time", "Horario estelar", "Prime time", "Hauptsendezeit", "Horário nobre", "Prima serata");
-        m("Show prime time", "Mostrar el horario estelar", "Afficher le prime time", "Hauptsendezeit anzeigen", "Mostrar o horário nobre", "Mostra la prima serata");
-        m("Marks countries, channels and stations where it's prime time now, and adds a filter for them", "Marca los países, canales y emisoras donde ahora es horario estelar y añade un filtro para ellos", "Signale les pays, chaînes et stations où c'est le prime time en ce moment, et ajoute un filtre", "Markiert Länder und Sender, bei denen gerade Hauptsendezeit ist, und fügt einen Filter dafür hinzu", "Marca os países, canais e estações onde agora é horário nobre e adiciona um filtro para eles", "Segnala paesi, canali e stazioni dove ora è prima serata e aggiunge un filtro");
+        m("Recently added", "Añadidos recientemente", "Ajouts récents", "Neu hinzugefügt", "Adicionados recentemente", "Aggiunti di recente");
+        m("Only streams added in the last %d days", "Solo emisiones añadidas en los últimos %d días", "Seulement les flux ajoutés ces %d derniers jours", "Nur Streams der letzten %d Tage", "Só transmissões adicionadas nos últimos %d dias", "Solo flussi aggiunti negli ultimi %d giorni");
+        m("Mark as new for", "Marcar como nuevo durante", "Marquer comme nouveau pendant", "Als neu markieren für", "Marcar como novo durante", "Segna come nuovo per");
+        m("How long what an update adds stays marked new and under Recently added", "Cuánto tiempo lo que añade una actualización sigue marcado como nuevo y en Añadidos recientemente", "Combien de temps ce qu'une mise à jour ajoute reste marqué comme nouveau et dans Ajouts récents", "Wie lange Neues aus einer Aktualisierung als neu markiert und unter Neu hinzugefügt bleibt", "Por quanto tempo o que uma atualização adiciona fica marcado como novo e em Adicionados recentemente", "Per quanto tempo ciò che un aggiornamento aggiunge resta segnato come nuovo e tra Aggiunti di recente");
         m("Prime time starts", "Inicio del horario estelar", "Début du prime time", "Beginn der Hauptsendezeit", "Início do horário nobre", "Inizio della prima serata");
         m("Prime time ends", "Fin del horario estelar", "Fin du prime time", "Ende der Hauptsendezeit", "Fim do horário nobre", "Fine della prima serata");
         m("By the local time of each country", "Según la hora local de cada país", "Selon l'heure locale de chaque pays", "Nach der Ortszeit des jeweiligen Landes", "Pela hora local de cada país", "Secondo l'ora locale di ogni paese");
-        m("Time zones on the globe", "Zonas horarias en el globo", "Fuseaux horaires sur le globe", "Zeitzonen auf dem Globus", "Fusos horários no globo", "Fusi orari sul globo");
-        m("Shows countries by time zone, with their local time", "Muestra los países por zona horaria, con su hora local", "Affiche les pays par fuseau horaire, avec leur heure locale", "Zeigt Länder nach Zeitzone, mit ihrer Ortszeit", "Mostra os países por fuso horário, com a hora local", "Mostra i paesi per fuso orario, con l'ora locale");
+        m("Time zones", "Zonas horarias", "Fuseaux horaires", "Zeitzonen", "Fusos horários", "Fusi orari");
         m("Playback", "Reproducción", "Lecture", "Wiedergabe", "Reprodução", "Riproduzione");
         m("Even volume", "Volumen uniforme", "Volume égalisé", "Gleichmäßige Lautstärke", "Volume uniforme", "Volume uniforme");
         m("Evens out loud and quiet channels and stations", "Iguala los canales y emisoras más fuertes y más bajos", "Égalise les chaînes et stations fortes et faibles", "Gleicht laute und leise Sender an", "Iguala canais e estações mais altos e mais baixos", "Uniforma canali e stazioni forti e deboli");
@@ -721,6 +726,13 @@ final class I18n {
         m("Downloading the update…", "Descargando la actualización…", "Téléchargement de la mise à jour…", "Update wird heruntergeladen…", "Baixando a atualização…", "Download dell'aggiornamento…");
         m("Couldn't update the channel list", "No se pudo actualizar la lista de canales", "Impossible de mettre à jour la liste des chaînes", "Senderliste konnte nicht aktualisiert werden", "Não foi possível atualizar a lista de canais", "Impossibile aggiornare l'elenco dei canali");
         m("Couldn't update the stations", "No se pudieron actualizar las emisoras", "Impossible de mettre à jour les stations", "Die Sender konnten nicht aktualisiert werden", "Não foi possível atualizar as estações", "Impossibile aggiornare le stazioni");
+        m("Channel list updated", "Lista de canales actualizada", "Liste des chaînes mise à jour", "Senderliste aktualisiert", "Lista de canais atualizada", "Elenco dei canali aggiornato");
+        m("Stations updated", "Emisoras actualizadas", "Stations mises à jour", "Radiosender aktualisiert", "Estações atualizadas", "Stazioni aggiornate");
+        m("New channels: %d", "Canales nuevos: %d", "Nouvelles chaînes : %d", "Neue Sender: %d", "Canais novos: %d", "Nuovi canali: %d");
+        m("With new streams: %d", "Con nuevas emisiones: %d", "Avec de nouveaux flux : %d", "Mit neuen Streams: %d", "Com novas transmissões: %d", "Con nuovi flussi: %d");
+        m("Removed: %d", "Eliminados: %d", "Supprimées : %d", "Entfernt: %d", "Removidos: %d", "Rimossi: %d");
+        m("Nothing new", "Nada nuevo", "Rien de nouveau", "Nichts Neues", "Nada de novo", "Nessuna novità");
+        m("Last updated: %s", "Última actualización: %s", "Dernière mise à jour : %s", "Zuletzt aktualisiert: %s", "Última atualização: %s", "Ultimo aggiornamento: %s");
         // ---- Stats
         m("Stats", "Estadísticas", "Statistiques", "Statistik", "Estatísticas", "Statistiche");
         m("Time spent watching and listening on this TV", "Tiempo de TV y radio en este televisor", "Temps passé à regarder et écouter sur cette TV", "Seh- und Hörzeit auf diesem Fernseher", "Tempo assistindo e ouvindo nesta TV", "Tempo di visione e ascolto su questa TV");

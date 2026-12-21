@@ -102,6 +102,7 @@ public class MenuTextsTest {
         out.put("sampleHealth: state.label", states.toArray(new String[0]));
         out.put("buildSettings: I18n.NAMES", new String[]{I18n.NAMES[0]}); // the others are each in their own language
         out.put("buildSettings: secs", new String[0]); // translated already
+        out.put("buildSettings: newLabels", new String[0]); // translated already ("%d days")
         out.put("buildSettings: primeTimes", new String[0]); // times of day, written as in the menu language
         Set<String> orders = new java.util.TreeSet<>();
         for (String sort : GroupSort.ALL) for (boolean radio : new boolean[]{false, true}) orders.add(GroupSort.label(sort, radio));

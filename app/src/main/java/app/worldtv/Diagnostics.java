@@ -387,8 +387,8 @@ final class Diagnostics {
                     .append(info.lowMemory ? " (low)" : "").append('\n');
         }
         b.append("Free storage: ").append(mb(c.getFilesDir().getUsableSpace())).append('\n');
-        File lists = new File(c.getFilesDir(), "streams.json");
-        b.append("Channel list: ").append(lists.exists() ? "from " + time(lists.lastModified()) : "not downloaded").append('\n');
+        long listed = TvRepository.updatedAt(c.getFilesDir());
+        b.append("Channel list: ").append(listed > 0 ? "updated " + time(listed) : "not downloaded").append('\n');
         SharedPreferences prefs = c.getSharedPreferences("worldtv", Context.MODE_PRIVATE);
         b.append("Settings:");
         for (String key : new String[]{"lang", "stallSecs", "skipBrokenZap", "captions", "refreshHours", "startMode"}) {

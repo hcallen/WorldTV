@@ -156,7 +156,6 @@ public class FilteredSearchTest {
                 RadioBrowse r = (RadioBrowse) Reach.field(a, "radioBrowse");
                 saved[0] = r.country();
                 saved[1] = r.genre();
-                saved[2] = r.genreOf("US"); // each country keeps its own genre
             });
             try {
                 for (String q : new String[]{"", "radio", "fm", "news"}) {
@@ -193,7 +192,6 @@ public class FilteredSearchTest {
             } finally {
                 scenario.onActivity(a -> {
                     RadioBrowse r = (RadioBrowse) Reach.field(a, "radioBrowse");
-                    r.genre("US", saved[2]);
                     r.country(saved[0]);
                     r.genre(saved[1]);
                     Reach.call(Reach.field(a, "browsePill"), "set", "");

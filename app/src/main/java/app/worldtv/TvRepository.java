@@ -11,8 +11,10 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,7 +30,7 @@ import java.util.Set;
 final class TvRepository {
     static final String API = "https://iptv-org.github.io/api/";
     /** How old the downloaded lists may get before they are fetched again (Settings, Refresh lists). */
-    static volatile long maxAgeMs = 24L * 60 * 60 * 1000;
+    static volatile long maxAgeMs = Util.DAY_MS;
     static final String UNSORTED = "ZZ";
 
     interface Progress {
@@ -41,14 +43,53 @@ final class TvRepository {
         final Map<String, List<Channel>> byCategory;
         final List<Group> countries;
         final List<Group> categories;
+        /** Whether the Recently added filter has anything to show: not before an update has added something. */
+        final boolean anyAdded;
+        /**
+         * The channels updates added something for within the days that is marked new for ({@link Channel#added}),
+         * and the addresses of what they added.
+         */
+        final Set<String> addedIds, addedStreams;
 
         Data(List<Channel> all, Map<String, List<Channel>> byCountry, Map<String, List<Channel>> byCategory,
              List<Group> countries, List<Group> categories) {
+            this(all, byCountry, byCategory, countries, categories, Collections.emptySet());
+        }
+
+        /** What updates added, as kept ({@link #markAgain} marks by it); null without. */
+        final NewMarks marks;
+        /** When one of the channels marked new stops being new: marked again then ({@link #markAgain}). */
+        final long newUntil;
+
+        Data(List<Channel> all, Map<String, List<Channel>> byCountry, Map<String, List<Channel>> byCategory,
+             List<Group> countries, List<Group> categories, Set<String> addedStreams) {
+            this(all, byCountry, byCategory, countries, categories, addedStreams, null, Long.MAX_VALUE);
+        }
+
+        Data(List<Channel> all, Map<String, List<Channel>> byCountry, Map<String, List<Channel>> byCategory,
+             List<Group> countries, List<Group> categories, Set<String> addedStreams, NewMarks marks, long newUntil) {
+            this(all, byCountry, byCategory, countries, categories, addedStreams, null, marks, newUntil);
+        }
+
+        /** @param addedIds the channels marked new, or null: those whose {@link Channel#added} says so */
+        Data(List<Channel> all, Map<String, List<Channel>> byCountry, Map<String, List<Channel>> byCategory,
+             List<Group> countries, List<Group> categories, Set<String> addedStreams, Set<String> addedIds,
+             NewMarks marks, long newUntil) {
+            this.marks = marks;
+            this.newUntil = newUntil;
             this.all = all;
             this.byCountry = byCountry;
             this.byCategory = byCategory;
             this.countries = countries;
             this.categories = categories;
+            Set<String> ids = addedIds;
+            if (ids == null) {
+                ids = new java.util.HashSet<>();
+                for (Channel c : all) if (c.added) ids.add(c.id);
+            }
+            anyAdded = !ids.isEmpty();
+            this.addedIds = ids;
+            this.addedStreams = addedStreams;
         }
 
         // Intersect from the smaller index. Callers check both filters in catalog order.
@@ -80,9 +121,16 @@ final class TvRepository {
         return data;
     }
 
-    static final String[] FILES = {"countries.json", "categories.json", "channels.json", "logos.json", "streams.json", "feeds.json",
+    /** The streams: what an update brings most of, and what Refresh channel list is dated by ({@link #updatedAt}). */
+    private static final String STREAMS = "streams.json";
+    static final String[] FILES = {"countries.json", "categories.json", "channels.json", "logos.json", STREAMS, "feeds.json",
             "blocklist.json", ExtraChannels.FREE_TV, ExtraChannels.FAMELACK};
-    private static final String CATALOG = "catalog.bin";
+    private static final String CATALOG = "catalog.bin", ADDED = "added.bin";
+    /**
+     * 3: each new stream, by its channel, with when it came ({@link NewMarks}); 2 had those of the last update alone,
+     * its channels and their streams' addresses, still read once (dated as the file is).
+     */
+    static final int ADDED_FORMAT = 3, ADDED_FORMAT_LAST_ONLY = 2;
     /** Raise when the layout or what is merged into the catalog changes. */
     private static final int CATALOG_FORMAT = 4;
 
@@ -93,6 +141,56 @@ final class TvRepository {
         List<Channel> all = new ArrayList<>(); // A–Z
         /** The menu language {@code all} is A to Z in ({@link I18n#sortLanguage}); null when in none for sure. */
         String sortedIn;
+        /** What is different from the catalog it took the place of; null when there was none, or it wasn't merged just now. */
+        Changes changes;
+        /** The addresses of the streams added within the days they are marked new for ({@link #markAdded}). */
+        Set<String> addedStreams = java.util.Collections.emptySet();
+        /** What updates added, as kept: from the update that made this catalog, or else read ({@link #markAdded}). */
+        NewMarks marks;
+        /** When one of the channels marked new stops being new. */
+        long newUntil = Long.MAX_VALUE;
+        /** Every list was had and read: a channel missing from it is gone, not only out of a list that failed this time. */
+        boolean whole;
+    }
+
+    /** What an update of the lists changed, in channels. */
+    static final class Changes {
+        /** Channels that weren't there, those there with more streams than before, and those gone. */
+        final int added, grown, removed;
+
+        Changes(int added, int grown, int removed) {
+            this.added = added;
+            this.grown = grown;
+            this.removed = removed;
+        }
+
+        /** @param ids {@link #addedIds} of the same two lists */
+        static Changes between(List<Channel> before, List<Channel> now, Set<String> ids) {
+            Set<String> had = idsOf(before), has = idsOf(now);
+            int grown = 0, removed = 0;
+            for (String id : ids) if (had.contains(id)) grown++;
+            for (String id : addedIds(now, before)) if (!has.contains(id)) removed++; // the other way round: what is there no more
+            return new Changes(ids.size() - grown, grown, removed);
+        }
+
+        private static Set<String> idsOf(List<Channel> channels) {
+            Set<String> out = new java.util.HashSet<>();
+            for (Channel c : channels) out.add(c.id);
+            return out;
+        }
+    }
+
+    private volatile Changes changes;
+    /**
+     * Refreshes in the background changed the lists since the list on screen was made: they are only for the next
+     * start, so Refresh channel list, which shows them now, tells what changed from the list on screen, not "Nothing
+     * new" (nor what two refreshes changed one after the other, twice).
+     */
+    private boolean notShownYet;
+
+    /** What the last load that merged the lists anew changed ({@link Catalog#changes}). */
+    Changes changes() {
+        return changes;
     }
 
     /**
@@ -116,7 +214,8 @@ final class TvRepository {
             }
             if (saved != null) {
                 String inOrderFor = saved.sortedIn;
-                data = arrange(saved);
+                show(saved, dir);
+                notShownYet = false; // on screen now
                 // Put in order for another menu language just now: saved so, or every start did that over again
                 // until a list changed.
                 if (!saved.sortedIn.equals(inOrderFor)) {
@@ -130,7 +229,10 @@ final class TvRepository {
             }
         }
         try {
-            data = arrange(update(dir, from, force, p, null));
+            Catalog now = update(dir, from, force, p, null, notShownYet ? data.all : null);
+            changes = now.changes;
+            notShownYet = false;
+            show(now, dir);
         } catch (IOException e) {
             if (force) { // Refresh channel list says so; what is on screen stays
                 if (data == null) { // nothing is (WorldTV opened in Radio): the lists on disk, then
@@ -150,8 +252,21 @@ final class TvRepository {
             } catch (IOException none) {
                 throw e;
             }
-            data = arrange(last);
+            show(last, dir);
         }
+    }
+
+    /**
+     * Puts a catalog on screen, marked by the days chosen in Mark as new for. Days chosen while it was being marked
+     * were marked again on the lists before it ({@link #markAgain}), so it is marked again by them now.
+     */
+    void show(Catalog c, File dir) {
+        long forMs = newForMs;
+        Data d = arrange(markAdded(c, dir));
+        Runnable hold = beforeMarked;
+        if (hold != null) hold.run();
+        data = d;
+        if (newForMs != forMs) markAgain();
     }
 
     /**
@@ -199,7 +314,8 @@ final class TvRepository {
      *             unchanged keeps its file as it is, and when none changed the merged catalog stays as it is too.
      */
     synchronized void refresh(File dir, String from) throws IOException {
-        update(dir, from, false, m -> { }, signature(dir));
+        Catalog c = update(dir, from, false, m -> { }, signature(dir), null);
+        if (c != null && data != null) notShownYet = true;
     }
 
     /**
@@ -239,12 +355,15 @@ final class TvRepository {
         return new File(f.getPath() + ".tried");
     }
 
-    private static Catalog update(File dir, String from, boolean force, Progress p, String before) throws IOException {
+    /** @param shown the list on screen, when refreshes in the background have changed the lists since: told from it */
+    private static Catalog update(File dir, String from, boolean force, Progress p, String before, List<Channel> shown)
+            throws IOException {
+        boolean hadFreeTv = hadExtra(dir, ExtraChannels.FREE_TV), hadFamelack = hadExtra(dir, ExtraChannels.FAMELACK);
         File fCountries = fetch(from, "countries.json", dir, force, p);
         File fCategories = fetch(from, "categories.json", dir, force, p);
         File fChannels = fetch(from, "channels.json", dir, force, p);
         File fLogos = fetch(from, "logos.json", dir, force, p);
-        File fStreams = fetch(from, "streams.json", dir, force, p);
+        File fStreams = fetch(from, STREAMS, dir, force, p);
         // Optional: without feeds, broadcast languages are unknown; without the other lists, their channels are missing.
         File fFeeds = optionalFetch(from, "feeds.json", dir, force, p);
         File fBlocklist = optionalFetch(from, "blocklist.json", dir, force, p);
@@ -266,6 +385,11 @@ final class TvRepository {
         if (before != null && before.equals(signature(dir))) return null;
         p.update(I18n.t("Sorting channels…"));
         Catalog c = merge(fCountries, fCategories, fChannels, fLogos, fStreams, fFeeds, fBlocklist, fFreeTv, fFamelack);
+        // A list that is there for the first time isn't what's new in the lists: told without it.
+        boolean first = fFreeTv != null && !hadFreeTv || fFamelack != null && !hadFamelack;
+        File freeTv = fFreeTv, famelack = fFamelack;
+        noteAdded(dir, c, !first ? () -> c.all : () -> merge(fCountries, fCategories, fChannels, fLogos, fStreams, fFeeds,
+                fBlocklist, hadFreeTv ? freeTv : null, hadFamelack ? famelack : null).all, shown);
         try {
             write(c, new File(dir, CATALOG), signature(dir));
         } catch (IOException e) {
@@ -273,6 +397,315 @@ final class TvRepository {
         }
         return c;
     }
+
+    /** Whether this list could be in the catalog so far: it is only used with iptv-org's blocklist at hand. */
+    private static boolean hadExtra(File dir, String name) {
+        return new File(dir, name).exists() && new File(dir, "blocklist.json").exists();
+    }
+
+    // ------------------------------------------------------------------ what updates added
+
+    /**
+     * Keeps the streams this update brought, told from the catalog it takes the place of, with when they came, beside
+     * those of the updates before (for as long as anything is kept), and notes in {@code now} what is different. The
+     * very first catalog has nothing to be told from.
+     *
+     * @param told its channels, without those of a list that wasn't there before
+     */
+    static void noteAdded(File dir, Catalog now, List<Channel> told) throws IOException {
+        noteAdded(dir, now, () -> told, null);
+    }
+
+    /** Channels, worked out only once they are needed. */
+    interface Told {
+        List<Channel> get() throws IOException;
+    }
+
+    /**
+     * @param toldBy {@code told}, worked out only when there is a catalog before to tell it from (not at the very first)
+     * @param shown  what Refresh channel list tells the changes from, when not the catalog before; or null
+     */
+    static void noteAdded(File dir, Catalog now, Told toldBy, List<Channel> shown) throws IOException {
+        List<Channel> before;
+        try {
+            before = read(new File(dir, CATALOG), null).all;
+        } catch (IOException none) {
+            return;
+        }
+        List<Channel> told = toldBy.get();
+        long at = clock.getAsLong();
+        // Streams left out of an update only for then (a list failed, or was cut short): not new when they are back.
+        NewMarks out = readOut(dir);
+        boolean outChanged = out.prune(at);
+        Set<String> streams = new LinkedHashSet<>(), ids = addedIds(before, outUrls(out), told, streams);
+        now.changes = shown == null ? Changes.between(before, told, ids) : Changes.between(shown, told, addedIds(shown, told));
+        NewMarks marks = readMarks(dir, before);
+        boolean changed = marks.prune(at);
+        for (Channel c : told) {
+            if (!ids.contains(c.id)) continue;
+            for (Channel.Source s : c.sources) if (streams.contains(s.url)) changed |= marks.add(markKey(c, s), at);
+        }
+        changed |= keepMoved(before, told, streams, marks);
+        // A channel gone from it is new again if it comes back; not one only out of a list that failed, nor out of one
+        // read only partly (cut short), which leaves out a great many at once (Opus review, 2026-12-20).
+        boolean onlyForNow = !now.whole || before.size() - now.all.size() > Math.max(SHRINKS, before.size() / 10);
+        if (!onlyForNow) {
+            Set<String> has = Changes.idsOf(now.all);
+            changed |= marks.removeIf(key -> !has.contains(key.substring(0, key.indexOf('\n')))); // its channel's id
+        }
+        outChanged |= noteOut(before, told, onlyForNow, out, at);
+        if (outChanged) {
+            try {
+                DataFile.write(new File(dir, OUT), OUT_FORMAT, "", out::write);
+            } catch (IOException e) {
+                Diagnostics.log("What the update left out couldn't be kept: " + e);
+            }
+        }
+        now.marks = marks; // for markAdded, not read again
+        if (!changed) return; // as it is on disk
+        try {
+            DataFile.write(new File(dir, ADDED), ADDED_FORMAT, "", marks::write);
+        } catch (IOException e) {
+            Diagnostics.log("What the update added couldn't be kept: " + e);
+        }
+    }
+
+    /**
+     * A new stream that only changed address (one of its channel's that is new gone, one at another address come,
+     * which isn't new itself) stays new from when it came, at its new address; true when that changed anything.
+     */
+    private static boolean keepMoved(List<Channel> before, List<Channel> now, Set<String> newStreams, NewMarks marks) {
+        Map<String, Channel> was = new HashMap<>();
+        Set<String> had = new HashSet<>(); // every address there was: one that only moved to this channel didn't come new
+        for (Channel b : before) {
+            was.put(b.id, b);
+            for (Channel.Source s : b.sources) had.add(s.url);
+        }
+        boolean changed = false;
+        for (Channel c : now) {
+            Channel b = was.get(c.id);
+            if (b == null) continue;
+            Set<String> urls = new HashSet<>();
+            for (Channel.Source s : c.sources) urls.add(s.url);
+            List<Long> gone = new ArrayList<>();
+            for (Channel.Source s : b.sources) {
+                long t = s.url == null || urls.contains(s.url) ? 0 : marks.at(markKey(b, s));
+                if (t == 0) continue;
+                gone.add(t);
+                marks.remove(markKey(b, s));
+            }
+            if (gone.isEmpty()) continue;
+            changed = true;
+            Collections.sort(gone); // the earliest to the first that came
+            // Those that came: first the ones that only take a place (not new themselves), then, when a new one came
+            // in the same update, the new ones, which keep the earlier time (which of them moved can't be told).
+            List<Channel.Source> came = new ArrayList<>();
+            for (Channel.Source s : c.sources) if (!had.contains(s.url) && !newStreams.contains(s.url)) came.add(s);
+            for (Channel.Source s : c.sources) if (!had.contains(s.url) && newStreams.contains(s.url)) came.add(s);
+            java.util.Iterator<Long> times = gone.iterator();
+            for (Channel.Source s : came) {
+                if (!times.hasNext()) break;
+                marks.add(markKey(c, s), times.next()); // NewMarks keeps the earlier of two times
+            }
+        }
+        return changed;
+    }
+
+    /** Streams an update left out only for then, by {@link #markKey}, with when (kept as long as marks are). */
+    private static final String OUT = "left-out.bin";
+    static final int OUT_FORMAT = 1;
+
+    private static NewMarks readOut(File dir) {
+        try {
+            return DataFile.read(new File(dir, OUT), OUT_FORMAT, "", NewMarks::read);
+        } catch (IOException none) {
+            return new NewMarks();
+        }
+    }
+
+    /** The addresses of the streams left out only for then: one of those back isn't new. */
+    private static Set<String> outUrls(NewMarks out) {
+        Set<String> urls = new HashSet<>();
+        for (String key : out.keys()) urls.add(key.substring(key.indexOf('\n') + 1));
+        return urls;
+    }
+
+    /**
+     * Keeps the streams of {@code before} that {@code told} hasn't when it is only for now ({@code onlyForNow}), and
+     * lets go of those it has again; true when that changed anything.
+     */
+    private static boolean noteOut(List<Channel> before, List<Channel> told, boolean onlyForNow, NewMarks out, long at) {
+        Set<String> has = new HashSet<>();
+        for (Channel c : told) for (Channel.Source s : c.sources) has.add(markKey(c, s));
+        boolean changed = out.size() > 0 && out.removeIf(has::contains); // back
+        if (onlyForNow) for (Channel c : before) {
+            for (Channel.Source s : c.sources) {
+                String key = markKey(c, s);
+                if (!has.contains(key)) changed |= out.add(key, at);
+            }
+        }
+        return changed;
+    }
+
+    /** How many channels fewer an update can have and still be taken as whole: more, and a list was cut short. */
+    static final int SHRINKS = 100;
+
+    /** A stream as kept among what updates added: by its channel too, as one listed under another channel now isn't new. */
+    static String markKey(Channel c, Channel.Source s) {
+        return c.id + "\n" + s.url;
+    }
+
+    /**
+     * What updates added, as kept; the file of a version that kept only the last update's is read once, dated as it
+     * was written, by the channels it was told from.
+     */
+    private static NewMarks readMarks(File dir, List<Channel> channels) {
+        File f = new File(dir, ADDED);
+        try {
+            return DataFile.read(f, ADDED_FORMAT, "", NewMarks::read);
+        } catch (IOException notThisFormat) {
+            Set<String> ids = new java.util.HashSet<>(), streams = new java.util.HashSet<>();
+            try {
+                DataFile.read(f, ADDED_FORMAT_LAST_ONLY, "", in -> {
+                    for (Set<String> each : Arrays.asList(ids, streams)) for (int n = in.readInt(); n > 0; n--) each.add(DataFile.get(in, null));
+                    return null;
+                });
+            } catch (IOException none) {
+                return new NewMarks();
+            }
+            NewMarks marks = new NewMarks();
+            for (Channel c : channels) {
+                if (!ids.contains(c.id)) continue;
+                for (Channel.Source s : c.sources) if (streams.contains(s.url)) marks.add(markKey(c, s), f.lastModified());
+            }
+            return marks;
+        }
+    }
+
+    /**
+     * The channels with more new streams than they lost: no source says when a stream was added, and one that only
+     * took the place of another (its address changed) is nothing new. Nor is a list that wasn't there at all before
+     * (it couldn't be had), or a stream that is listed under another channel now.
+     */
+    static Set<String> addedIds(List<Channel> before, List<Channel> now) {
+        return addedIds(before, now, null);
+    }
+
+    /** @param streams gets the addresses of the new streams of those channels, or null */
+    static Set<String> addedIds(List<Channel> before, List<Channel> now, Set<String> streams) {
+        return addedIds(before, Collections.emptySet(), now, streams);
+    }
+
+    /** @param alsoHad addresses that were there before too, though left out of {@code before} (only for then) */
+    static Set<String> addedIds(List<Channel> before, Set<String> alsoHad, List<Channel> now, Set<String> streams) {
+        Set<String> had = new java.util.HashSet<>(alsoHad), has = new java.util.HashSet<>();
+        Map<String, Channel> known = new HashMap<>();
+        boolean freeTv = false, famelack = false;
+        for (Channel c : before) {
+            known.put(c.id, c);
+            for (Channel.Source s : c.sources) had.add(s.url);
+            freeTv |= c.id.startsWith(FREE_TV_ID);
+            famelack |= c.id.startsWith(FAMELACK_ID);
+        }
+        for (Channel c : now) for (Channel.Source s : c.sources) has.add(s.url);
+        Set<String> out = new LinkedHashSet<>();
+        for (Channel c : now) {
+            if (!freeTv && c.id.startsWith(FREE_TV_ID) || !famelack && c.id.startsWith(FAMELACK_ID)) continue;
+            int more = 0;
+            for (Channel.Source s : c.sources) if (!had.contains(s.url)) more++;
+            if (more == 0) continue;
+            Channel was = known.get(c.id);
+            if (was != null) for (Channel.Source s : was.sources) if (!has.contains(s.url)) more--;
+            if (more <= 0) continue;
+            out.add(c.id);
+            if (streams != null) for (Channel.Source s : c.sources) if (!had.contains(s.url)) streams.add(s.url);
+        }
+        return out;
+    }
+
+    /** Marks the channels updates added something for within the days that is new for ({@link Channel#added}). */
+    static Catalog markAdded(Catalog catalog, File dir) {
+        if (catalog.marks == null) catalog.marks = readMarks(dir, catalog.all);
+        long[] until = {Long.MAX_VALUE};
+        Set<Channel> added = newChannelSet();
+        catalog.addedStreams = mark(catalog.all, catalog.marks, until, added);
+        catalog.newUntil = until[0];
+        for (Channel c : catalog.all) c.added = added.contains(c); // its own channels: no one else has them yet
+        return catalog;
+    }
+
+    private static Set<Channel> newChannelSet() {
+        return java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    }
+
+    /**
+     * Which of these channels are new by what updates added; the addresses of their streams that are new. The
+     * channels themselves are left as they are: they can be in the lists on screen.
+     *
+     * @param until gets when the first of them stops being new
+     * @param added gets the channels that are new
+     */
+    private static Set<String> mark(List<Channel> all, NewMarks marks, long[] until, Set<Channel> added) {
+        long now = clock.getAsLong(), forMs = newForMs;
+        Set<String> streams = new java.util.HashSet<>();
+        boolean none = marks.size() == 0; // as at first: no stream to look up
+        if (!none) for (Channel c : all) {
+            for (Channel.Source s : c.sources) {
+                long at = marks.at(markKey(c, s));
+                until[0] = Math.min(until[0], NewMarks.changesAt(at, now, forMs)); // dated ahead of the clock too
+                if (at == 0 || !NewMarks.shows(at, now, forMs)) continue;
+                streams.add(s.url);
+                added.add(c);
+            }
+        }
+        return streams;
+    }
+
+    /** How long what an update adds is marked new (Settings, Mark as new for). */
+    static volatile long newForMs = NewMarks.DEFAULT_DAYS * Util.DAY_MS;
+    /** What time it is, for when updates added what; tests set their own. */
+    static java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    /**
+     * Marks the channels again, for another Mark as new for or once one has stopped being new: the lists as they
+     * are, not read again; true when any channel is marked otherwise. Not while lists that a refresh has just made
+     * took their place (they are marked as they should be).
+     */
+    boolean markAgain() {
+        synchronized (markLock) { // one at a time (another Mark as new for chosen at once): each marks the same channels
+            while (true) {
+                Data d = data;
+                if (d == null || d.marks == null) return false;
+                long[] until = {Long.MAX_VALUE};
+                Set<Channel> added = newChannelSet();
+                Set<String> streams = mark(d.all, d.marks, until, added), ids = new java.util.HashSet<>();
+                for (Channel c : added) ids.add(c.id);
+                if (streams.equals(d.addedStreams) && ids.equals(d.addedIds) && until[0] == d.newUntil) return false;
+                Data again = new Data(d.all, d.byCountry, d.byCategory, d.countries, d.categories, streams, ids, d.marks, until[0]);
+                Runnable hold = beforeMarked;
+                if (hold != null) hold.run();
+                if (!DATA.compareAndSet(this, d, again)) continue; // lists just made, maybe by the days chosen before
+                for (Channel c : d.all) c.added = added.contains(c);
+                return true;
+            }
+        }
+    }
+
+    private final Object markLock = new Object();
+    /** Tests only: runs between working out the marks and putting them in place. */
+    static volatile Runnable beforeMarked;
+
+    /** When one of the channels marked new stops being new; never while there are no lists. */
+    long newUntil() {
+        Data d = data;
+        return d == null ? Long.MAX_VALUE : d.newUntil;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicReferenceFieldUpdater<TvRepository, Data> DATA =
+            java.util.concurrent.atomic.AtomicReferenceFieldUpdater.newUpdater(TvRepository.class, Data.class, "data");
+
+    /** What the ids of channels that only these lists have start with. */
+    private static final String FREE_TV_ID = "freetv:", FAMELACK_ID = "famelack:";
 
     private static Catalog merge(File fCountries, File fCategories, File fChannels, File fLogos, File fStreams, File fFeeds,
                                  File fBlocklist, File fFreeTv, File fFamelack) throws IOException {
@@ -480,6 +913,8 @@ final class TvRepository {
         });
 
         List<Channel> added = mergeExtras(blocklistRead.get(), freeTv, famelack, channels, known, countries, infos, blocked);
+        // Whole with the blocklist and both lists that add channels read (one that is empty is taken as not had).
+        out.whole = blocklistRead.get() && !freeTv.isEmpty() && !famelack.isEmpty();
 
         out.all = new ArrayList<>(channels.size() + added.size());
         out.all.addAll(channels.values());
@@ -508,11 +943,11 @@ final class TvRepository {
         }
         List<Channel> added = new ArrayList<>();
         for (ExtraChannels.Entry e : freeTv) {
-            Channel c = extra.add(e, "freetv:");
+            Channel c = extra.add(e, FREE_TV_ID);
             if (c != null) added.add(c);
         }
         for (ExtraChannels.Entry e : famelack) {
-            Channel c = extra.add(e, "famelack:");
+            Channel c = extra.add(e, FAMELACK_ID);
             if (c != null) added.add(c);
         }
         return added;
@@ -621,7 +1056,7 @@ final class TvRepository {
         }
         Collections.sort(categoryGroups, (a, b) -> I18n.compare(a.label, b.label));
 
-        return new Data(all, byCountry, byCategory, countryGroups, categoryGroups);
+        return new Data(all, byCountry, byCategory, countryGroups, categoryGroups, catalog.addedStreams, catalog.marks, catalog.newUntil);
     }
 
     // ------------------------------------------------------------------ the merged catalog on disk
@@ -669,6 +1104,11 @@ final class TvRepository {
             m.put(key, l);
         }
         return l;
+    }
+
+    /** When the channel list was last updated: its streams downloaded, or found unchanged on the server; 0 when never. */
+    static long updatedAt(File dir) {
+        return Http.checkedAt(new File(dir, STREAMS));
     }
 
     /** Downloaded, or found unchanged on the server, within the Refresh lists interval. */

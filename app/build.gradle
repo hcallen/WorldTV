@@ -11,11 +11,11 @@ android {
         applicationId = 'app.worldtv'
         minSdk = 24
         targetSdk = 35
-        // versionName is what people see: one small step per published release (1.2.11 -> 1.2.12),
-        // a larger one for a big update (1.1.17 -> 1.2.0).
+        // versionName is a calendar version, YEAR.MONTH.N: N counts that month's releases from 1, no leading zeros
+        // (2026.12.1, 2026.12.2, then 2027.1.1).
         // versionCode only ever goes up by 1 per release; Android won't install a lower one over a higher one.
-        versionCode = 55
-        versionName = '1.4.10'
+        versionCode = 56
+        versionName = '2026.12.1'
         // Device tests: connectedDebugAndroidTest (timing that a unit test can't measure, such as sound starting).
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }

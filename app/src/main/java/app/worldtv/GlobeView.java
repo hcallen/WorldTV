@@ -158,10 +158,8 @@ final class GlobeView extends View {
     private final Map<String, Integer> ranks = new HashMap<>();
     private List<Map.Entry<String, Long>> ranking = java.util.Collections.emptyList();
     private List<Label> rankLabels = java.util.Collections.emptyList();
-    /** How times are written, or null while the globe shows none (Settings' Time zones on the globe is off, or it is Stats' globe). */
+    /** How times are written, or null while the globe shows none (its Time zones pill is off, or it is Stats' globe). */
     private SimpleDateFormat times;
-    /** Whether prime time is shown: then only where it is prime time is the time written, marked as such, and on the chosen country. */
-    private boolean markPrime;
     private List<Label> timeLabels = java.util.Collections.emptyList();
     /** The minute timeLabels are of. */
     private long timesMinute = Long.MIN_VALUE;
@@ -187,8 +185,8 @@ final class GlobeView extends View {
         /** Text size, half its width and height, and the room it needs around its middle, in pixels. */
         final float size, halfW, halfH, roomW, roomH;
         /**
-         * A time is only written on a country large enough on screen for it, and while prime time is shown only where it
-         * is that, but always on the chosen one (owner, 2026-12-19); a rank always is.
+         * A time is only written on a country large enough on screen for it, and only where it is prime
+         * time, but always on the chosen one (owner, 2026-12-19); a rank always is.
          */
         final boolean time, prime;
         /** The time zone inside the country that the time is of; null for the whole country. */
@@ -574,27 +572,25 @@ final class GlobeView extends View {
 
     /** Links each country to its menu entry for the current mode; countries without one are dimmed and skipped. */
     void setGroups(Map<String, Group> groupsByIsoCode) {
-        setGroups(groupsByIsoCode, null, false);
+        setGroups(groupsByIsoCode, null);
     }
 
     /**
-     * @param times how to write the time it is in each of these countries: with it the globe looks like a map of time
+     * @param times how to write the time in those of these countries where it is prime time, and in the chosen one: with it the globe looks like a map of time
      *              zones (owner, 2026-12-19), each in its colour, with bands on the sea. Null for neither.
-     * @param markPrime whether prime time is shown: then only the times within it are written, and the chosen country's
      */
-    void setGroups(Map<String, Group> groupsByIsoCode, SimpleDateFormat times, boolean markPrime) {
+    void setGroups(Map<String, Group> groupsByIsoCode, SimpleDateFormat times) {
         for (Country c : countries) c.group = groupsByIsoCode.get(c.code);
         if (selected != null && selected.group == null) selected = null;
-        setTimes(times, markPrime);
+        setTimes(times);
         invalidate();
     }
 
     /** Tells the times anew, as setGroups() does: prime time, the TV's clock or the countries have changed. */
-    void setTimes(SimpleDateFormat times, boolean markPrime) {
+    void setTimes(SimpleDateFormat times) {
         if (times == null && this.times == null) return;
         boolean comeOrGo = times == null || this.times == null;
         this.times = times;
-        this.markPrime = markPrime;
         timesMinute = Long.MIN_VALUE;
         timeLabels = java.util.Collections.emptyList();
         tellTimes();
@@ -618,7 +614,7 @@ final class GlobeView extends View {
         float density = getResources().getDisplayMetrics().density;
         labelText.setTextSize(13 * density);
         Map<Integer, String> written = new HashMap<>(); // by how far from UTC: far fewer than there are countries
-        Set<String> inPrime = markPrime ? PrimeTime.countries() : java.util.Collections.emptySet();
+        Set<String> inPrime = PrimeTime.countries();
         List<Label> labels = new ArrayList<>();
         Map<Label, Double> sizes = new HashMap<>();
         for (Country c : countries) {
@@ -643,7 +639,7 @@ final class GlobeView extends View {
             c.zoneFill = c.zones[0].fill;
             Zone main = largest.get(largest.containsKey(offset) ? offset : c.zones[0].offset);
             for (Zone z : largest.values()) {
-                Label label = timeLabel(c.code, z.offset, written, now, markPrime && PrimeTime.in(z.offset, now), density, z, z == main);
+                Label label = timeLabel(c.code, z.offset, written, now, PrimeTime.in(z.offset, now), density, z, z == main);
                 labels.add(label);
                 sizes.put(label, z.radiusDeg);
             }
@@ -1078,7 +1074,7 @@ final class GlobeView extends View {
             if (label.time) {
                 float size = (float) Math.sin(Math.toRadians(Math.min(90, z == null ? c.radiusDeg : z.radiusDeg))) * radius;
                 // The chosen country's always has the main one, and those of its other time zones large enough.
-                if (c != selected && markPrime && !label.prime || index != selectedIndex && size * point[2] < (c == selected ? CHOSEN_FIT * across : across)) continue;
+                if (c != selected && !label.prime || index != selectedIndex && size * point[2] < (c == selected ? CHOSEN_FIT * across : across)) continue;
                 if (c == selected && z == null && size < RING_DP * density) y += RING_DP * density + 1.5f * up; // under the ring round it
             }
             if (x < across || x > getWidth() - across || y < up || y > getHeight() - up) continue;

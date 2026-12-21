@@ -16,7 +16,7 @@ import java.util.Date;
  */
 final class GuideTimeline extends View {
     /** How much time is on screen. */
-    static final long SPAN = 2L * 60 * 60 * 1000;
+    static final long SPAN = 2 * Util.HOUR_MS;
 
     private static final int PANEL = Palette.PANEL, PANEL2 = Palette.PANEL2, ACCENT = Palette.ACCENT,
             TEXT = Palette.TEXT, MUTED = Palette.MUTED,

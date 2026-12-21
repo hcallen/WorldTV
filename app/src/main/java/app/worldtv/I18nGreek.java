@@ -296,15 +296,19 @@ final class I18nGreek {
         g("Sync & data", "Συγχρονισμός & δεδομένα");
         g("Hold OK  ·  remove", "Κράτα OK  ·  αφαίρεση");
         g("◀ ▶  ·  other filters", "◀ ▶  ·  άλλα φίλτρα");
-        g("◀  ·  other filters", "◀  ·  άλλα φίλτρα");
         g("◀ ▶  ·  more for this group", "◀ ▶  ·  περισσότερα για αυτή την ομάδα");
+        g("◀ ▶  ·  move along the row", "◀ ▶  ·  κίνηση στη σειρά");
+        g("◀  ·  move along the row", "◀  ·  κίνηση στη σειρά");
+        g("▶  ·  move along the row", "▶  ·  κίνηση στη σειρά");
+        g("Hold ▲  filters and time zones", "Κράτα ▲  φίλτρα και ζώνες ώρας");
+        g("OK  ·  show time zones", "OK  ·  εμφάνιση ζωνών ώρας");
+        g("OK  ·  hide time zones", "OK  ·  απόκρυψη ζωνών ώρας");
         g("OK  ·  choose", "OK  ·  επιλογή");
 
         // ---- Globe
         g("Pick a country", "Επίλεξε χώρα");
         g("◀ ▲ ▼ ▶  next country", "◀ ▲ ▼ ▶  επόμενη χώρα");
         g("OK  open   ·   BACK  close", "OK  άνοιγμα   ·   ΠΙΣΩ  κλείσιμο");
-        g("Hold ▲  filters", "Κράτα ▲  φίλτρα");
         g("▼  back to the globe", "▼  επιστροφή στην υδρόγειο");
         g("▲ ▼  back to the globe", "▲ ▼  επιστροφή στην υδρόγειο");
         g("▲ ▼ ▶  back to the globe", "▲ ▼ ▶  επιστροφή στην υδρόγειο");
@@ -329,13 +333,14 @@ final class I18nGreek {
         g("Hide region-locked TV channels", "Απόκρυψη καναλιών TV με περιορισμό περιοχής");
         g("Channels marked as working only in some countries", "Κανάλια που λειτουργούν μόνο σε ορισμένες χώρες");
         g("Prime time", "Ζώνη prime time");
-        g("Show prime time", "Εμφάνιση της ζώνης prime time");
-        g("Marks countries, channels and stations where it's prime time now, and adds a filter for them", "Επισημαίνει χώρες, κανάλια και σταθμούς όπου τώρα είναι prime time και προσθέτει ένα φίλτρο γι' αυτά");
+        g("Recently added", "Πρόσφατες προσθήκες");
+        g("Only streams added in the last %d days", "Μόνο ροές που προστέθηκαν τις τελευταίες %d ημέρες");
+        g("Mark as new for", "Σήμανση ως νέο για");
+        g("How long what an update adds stays marked new and under Recently added", "Πόσο καιρό ό,τι προσθέτει μια ενημέρωση μένει σημειωμένο ως νέο και στις Πρόσφατες προσθήκες");
         g("Prime time starts", "Έναρξη της ζώνης prime time");
         g("Prime time ends", "Λήξη της ζώνης prime time");
         g("By the local time of each country", "Με την τοπική ώρα κάθε χώρας");
-        g("Time zones on the globe", "Ζώνες ώρας στην υδρόγειο");
-        g("Shows countries by time zone, with their local time", "Δείχνει τις χώρες ανά ζώνη ώρας, με την τοπική τους ώρα");
+        g("Time zones", "Ζώνες ώρας");
         g("Playback", "Αναπαραγωγή");
         g("Even volume", "Σταθερή ένταση ήχου");
         g("Evens out loud and quiet channels and stations", "Εξισορροπεί τα δυνατά και τα σιγανά κανάλια και σταθμούς");
@@ -361,6 +366,13 @@ final class I18nGreek {
         g("Downloading the update…", "Λήψη της ενημέρωσης…");
         g("Couldn't update the channel list", "Η λίστα καναλιών δεν ανανεώθηκε");
         g("Couldn't update the stations", "Δεν ήταν δυνατή η ενημέρωση των σταθμών");
+        g("Channel list updated", "Η λίστα καναλιών ανανεώθηκε");
+        g("Stations updated", "Οι σταθμοί ενημερώθηκαν");
+        g("New channels: %d", "Νέα κανάλια: %d");
+        g("With new streams: %d", "Με νέες ροές: %d");
+        g("Removed: %d", "Αφαιρέθηκαν: %d");
+        g("Last updated: %s", "Τελευταία ενημέρωση: %s");
+        g("Nothing new", "Τίποτα νέο");
 
         // ---- Stats
         g("Stats", "Στατιστικά");

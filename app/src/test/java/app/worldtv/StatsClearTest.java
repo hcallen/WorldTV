@@ -74,4 +74,20 @@ public class StatsClearTest {
         assertEquals("the channel, once", 1, st.watched(two, null)[0]);
         assertEquals("its stream, once", 1, st.watched(two, stream)[0]);
     }
+
+    /** A radio station that failed makes its country's number from the directory untrustworthy with Hide failed on. */
+    @Test
+    public void theCountriesOfFailedStationsAreKnown() {
+        Stats st = new Stats(new Fakes.MemoryPrefs());
+        Channel jazz = new Channel(true, "r1", "Jazz FM");
+        jazz.country = "FR";
+        Channel news = new Channel(false, "t1", "News");
+        news.country = "DE";
+        assertTrue(st.radioFailedIn().isEmpty());
+        st.failed(jazz);
+        st.failed(news);
+        assertEquals("radio's only", java.util.Collections.singleton("FR"), st.radioFailedIn());
+        st.worked(jazz, 0);
+        assertTrue("once failed, it may be hidden again: no number from the directory", st.radioFailedIn().contains("FR"));
+    }
 }

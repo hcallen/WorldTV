@@ -6,7 +6,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shared by Search & browse and Change station. Keep the selected genre per country. */
+/** Shared by Search & browse and Change station: the country and the genre, one for every country, as TV's category. */
 final class RadioBrowse {
     private final SharedPreferences state;
     private String country;
@@ -15,59 +15,79 @@ final class RadioBrowse {
         this.state = state;
         country = state.getString("radioCountry", null);
         if ("".equals(country)) country = null;
+        leaveGenresPerCountry();
+    }
+
+    private static final String GENRE = "radioGenre", PER_COUNTRY = "genre.";
+
+    /**
+     * Until 1.4.10 each country kept a genre of its own, so choosing another country changed the genre too; now one
+     * goes for all, so the other filters can follow it (owner, 2026-12-20). The country's in use stays.
+     */
+    private void leaveGenresPerCountry() {
+        List<String> old = new ArrayList<>();
+        for (String key : state.getAll().keySet()) if (key.startsWith(PER_COUNTRY)) old.add(key);
+        if (old.isEmpty()) return;
+        String kept = state.getString(PER_COUNTRY + (country == null ? "*" : country), null);
+        SharedPreferences.Editor e = state.edit();
+        for (String key : old) e.remove(key);
+        if (kept != null) e.putString(GENRE, kept);
+        e.apply();
     }
 
     String country() { return country; }
-    private static String genreKey(String country) { return "genre." + (country == null ? "*" : country); }
-    String genre() { return genreOf(country); }
-    /** The genre kept for a country (null = worldwide), as the globe shows it for the highlighted one. */
-    String genreOf(String country) { return state.getString(genreKey(country), null); }
+    String genre() { return state.getString(GENRE, null); }
 
     void country(String code) {
         country = code;
         PrefWrites.putIfChanged(state, "radioCountry", code == null ? "" : code);
     }
 
-    void genre(String key) { genre(country, key); }
-
-    void genre(String country, String key) {
-        PrefWrites.putIfChanged(state, genreKey(country), key);
+    void genre(String key) {
+        PrefWrites.putIfChanged(state, GENRE, key);
     }
 
     void clear() {
-        genre(null);
         country(null);
         genre(null);
     }
 
     /** Snapshot the controls on the UI thread before starting a directory request. */
-    Query query(String search, String language, boolean prime) {
-        return new Query(country, genre(), search, language, prime);
+    Query query(String search, String language, boolean prime, boolean added) {
+        return new Query(country, genre(), search, language, prime, added);
     }
 
     static final class Query {
         final String country, genre, search, language;
         /** Only countries in prime time will be shown: more stations worldwide, so that each has some. */
         private final boolean prime;
+        /** Only the stations added last: they are one list, which the country and the search are applied to here. */
+        private final boolean added;
         private final String normalized;
 
-        Query(String country, String genre, String search, String language, boolean prime) {
+        Query(String country, String genre, String search, String language, boolean prime, boolean added) {
             this.country = country;
             this.genre = genre;
             this.search = search;
             this.language = language;
             this.prime = prime;
+            this.added = added;
             normalized = Channel.norm(search);
         }
 
         boolean matches(Channel station) {
-            if (country != null && !normalized.isEmpty() && !station.searchName().contains(normalized)) return false;
+            if (added && country != null && !country.equals(station.country)) return false;
+            if (byName() && !station.searchName().contains(normalized)) return false;
             return genre == null || RadioGenres.matches(station.genreMask, genre);
         }
 
+        /** Whether the search is applied here: the directory searches worldwide only. */
+        private boolean byName() {
+            return (country != null || added) && !normalized.isEmpty();
+        }
+
         List<Channel> filter(List<Channel> stations) {
-            boolean byName = country != null && !normalized.isEmpty();
-            if (!byName && genre == null) return stations;
+            if (!byName() && genre == null && !(added && country != null)) return stations;
             List<Channel> out = new ArrayList<>();
             for (Channel station : stations) if (matches(station)) out.add(station);
             return out;
@@ -75,12 +95,12 @@ final class RadioBrowse {
 
         /** The same search, country and language with another genre (null: all). */
         Query withGenre(String other) {
-            return new Query(country, other, search, language, prime);
+            return new Query(country, other, search, language, prime, added);
         }
 
         /** What the directory is asked for: the genre and a search within a country are applied here. */
         String source() {
-            return country != null ? "c:" + country : !search.isEmpty() ? "s:" + search : (prime ? "p:" : "l:") + language;
+            return added ? "a:" : country != null ? "c:" + country : !search.isEmpty() ? "s:" + search : (prime ? "p:" : "l:") + language;
         }
 
         void load(RadioRepository radio, RadioRepository.PageListener listener) throws IOException {
@@ -94,7 +114,8 @@ final class RadioBrowse {
                 raw.accept(added);
                 return listener.onPage(filter(added));
             };
-            if (country != null) radio.byCountry(country, page);
+            if (added) page.onPage(radio.added());
+            else if (country != null) radio.byCountry(country, page);
             else if (!search.isEmpty()) radio.search(search, page);
             else if (prime) page.onPage(radio.widely(language));
             else page.onPage(language.equals("any") ? radio.popular() : radio.byLanguage(language));

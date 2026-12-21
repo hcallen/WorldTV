@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -149,13 +150,17 @@ public class AuditPopupTest {
      * country has, not how many that would show. Like the list of countries, it then gives no number.
      */
     @Test
-    public void aRadioCountrysRowGivesNoCountWhileAGenreIsKeptForIt() {
+    public void aRadioCountrysRowGivesNoCountWhileAGenreIsSet() {
+        PrimeTime.clock = () -> java.time.Instant.parse("2026-12-20T09:00:00Z").toEpochMilli(); // 10 AM there: no prime time icon on the row
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             radioStations(scenario);
             RadioBrowse[] browse = new RadioBrowse[1];
+            String[] was = new String[1];
             try {
                 scenario.onActivity(a -> {
                     browse[0] = (RadioBrowse) Reach.field(a, "radioBrowse");
+                    was[0] = browse[0].genre();
+                    browse[0].genre(null);
                     ((EditText) Reach.field(a, "searchBox")).setText("Austria");
                     Reach.call(a, "runSearch", "Austria");
                 });
@@ -167,16 +172,54 @@ public class AuditPopupTest {
                 scenario.onActivity(a -> {
                     String with = line(a);
                     assertTrue("no station count for Austria at all: " + with, with.length() > plain.length() && with.startsWith(I18n.t("Country")));
-                    browse[0].genre("AT", "rock");
+                    browse[0].genre("rock");
                     assertEquals(plain, line(a));
                 });
             } finally {
                 scenario.onActivity(a -> {
-                    if (browse[0] != null) browse[0].genre("AT", null);
+                    if (browse[0] != null) browse[0].genre(was[0]);
                     ((EditText) Reach.field(a, "searchBox")).setText("");
                     Reach.call(a, "switchMode", false);
                 });
+                Reach.resetPrimeTime();
             }
+        }
+    }
+
+    /**
+     * With Hide failed on, a radio country's number came from the directory even where a station of it had failed,
+     * which the list then leaves out: more were said than shown. No number then until its list has been counted.
+     */
+    @Test
+    public void aRadioCountrysNumberLeavesOutNothingHideFailedHides() {
+        Runnable restore = Reach.keepPlays();
+        Runnable settings = Reach.keep(Reach.prefs("worldtv"), "set_hideFailed");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            radioStations(scenario);
+            scenario.onActivity(a -> {
+                Group country = null;
+                java.util.Map<?, ?> counted = (java.util.Map<?, ?>) Reach.field(a, "radioCounts");
+                for (Object o : (List<?>) Reach.field(a, "radioCountries")) {
+                    Group g = (Group) o;
+                    if (g.type == Group.COUNTRY && g.count > 0 && counted.keySet().stream().noneMatch(k -> k.toString().startsWith(g.id + "|"))) {
+                        country = g;
+                        break;
+                    }
+                }
+                assertNotNull("a country not counted yet", country);
+                Reach.prefs("worldtv").edit().putString("set_hideFailed", "on").commit();
+                assertEquals("nothing failed there: the directory's number", country.count, (int) Reach.call(a, "countOf", country, true));
+                Channel failing = new Channel(true, "audit-failing", "Failing FM");
+                failing.country = country.id;
+                ((Stats) Reach.field(a, "stats")).failed(failing);
+                assertEquals("one of them failed: no number", 0, (int) Reach.call(a, "countOf", country, true));
+                Reach.prefs("worldtv").edit().remove("set_hideFailed").commit();
+                assertEquals("nothing hidden: the directory's number", country.count, (int) Reach.call(a, "countOf", country, true));
+                Reach.call(a, "switchMode", false);
+            });
+        } finally {
+            settings.run();
+            restore.run();
         }
     }
 

@@ -41,7 +41,7 @@ final class Guide {
     static final String INDEX_URL = "https://iptv-org.github.io/api/guides.json";
     private static final String MJH = "https://raw.githubusercontent.com/matthuisman/i.mjh.nz/master/";
     /** A guide file is downloaded again after this long at most (see {@link #keepMs}). */
-    static final long KEEP_MS = 6L * 60 * 60 * 1000;
+    static final long KEEP_MS = 6 * Util.HOUR_MS;
     /** How far ahead programs are kept, unless Settings says otherwise. */
     static final int DEFAULT_AHEAD_HOURS = 24;
     /** A guide file that couldn't be loaded is tried again after this long. */

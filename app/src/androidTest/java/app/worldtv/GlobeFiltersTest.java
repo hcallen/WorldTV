@@ -59,15 +59,15 @@ public class GlobeFiltersTest {
                 RadioBrowse r = (RadioBrowse) Reach.field(a, "radioBrowse");
                 radio.set(r);
                 radioWas[0] = r.country();
-                radioWas[1] = r.genreOf("JP");
+                radioWas[1] = r.genre();
                 r.country("US");
             });
             try {
                 chooseOnTheGlobe(scenario, "news");
                 assertEquals("Radio: Search & browse after the globe", "JP · news",
-                        radio.get().country() + " · " + radio.get().genreOf("JP"));
+                        radio.get().country() + " · " + radio.get().genre());
             } finally {
-                radio.get().genre("JP", radioWas[1]);
+                radio.get().genre(radioWas[1]);
                 radio.get().country(radioWas[0]);
                 scenario.onActivity(a -> Reach.call(a, "switchMode", false));
             }

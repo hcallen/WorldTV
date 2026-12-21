@@ -40,6 +40,10 @@ public class WorldTVAuditTest {
         assertEquals(0, MainActivity.compareVersions("1.1.13", "1.1.13"));
         assertTrue(MainActivity.compareVersions("20261210999999999999", "1.1.13") > 0);
         assertEquals(0, MainActivity.compareVersions(null, ""));
+        // Calendar versions (YEAR.MONTH.N, from 2026.12.1): newer than the old ones, and by number, not by text.
+        assertTrue(MainActivity.compareVersions("2026.12.1", "1.4.10") > 0);
+        assertTrue(MainActivity.compareVersions("2026.12.10", "2026.12.9") > 0);
+        assertTrue(MainActivity.compareVersions("2027.1.1", "2026.12.2") > 0);
     }
 
     @Test
@@ -1451,13 +1455,13 @@ public class WorldTVAuditTest {
     }
 
     @Test
-    public void radioFiltersPersistPerCountryAndClear() {
+    public void radioFiltersPersistAndClear() {
         MemoryPrefs prefs = new MemoryPrefs();
         RadioBrowse filters = new RadioBrowse(prefs);
         filters.country("CA");
         filters.genre("jazz");
         filters.country("US");
-        assertNull(filters.genre());
+        assertEquals("one genre for every country, as TV's category (owner, 2026-12-20)", "jazz", filters.genre());
         filters.country("CA");
         RadioBrowse restored = new RadioBrowse(prefs);
         assertEquals("CA", restored.country());
@@ -1466,22 +1470,40 @@ public class WorldTVAuditTest {
         music.genreMask = RadioGenres.classify("jazz");
         Channel news = new Channel(true, "n", "Cafe News");
         news.genreMask = RadioGenres.classify("news");
-        assertEquals(Collections.singletonList(music), restored.query("cafe", "any", false).filter(java.util.Arrays.asList(music, news)));
-        assertTrue(restored.query("news", "any", false).filter(Collections.singletonList(music)).isEmpty());
+        assertEquals(Collections.singletonList(music), restored.query("cafe", "any", false, false).filter(java.util.Arrays.asList(music, news)));
+        assertTrue(restored.query("news", "any", false, false).filter(Collections.singletonList(music)).isEmpty());
         // Genre counts: the same stations, country and search, with each genre in turn.
-        RadioBrowse.Query inCanada = restored.query("cafe", "any", false);
+        RadioBrowse.Query inCanada = restored.query("cafe", "any", false, false);
         assertEquals("c:CA", inCanada.source()); // the genre and the search are applied on the device
         assertEquals(inCanada.source(), inCanada.withGenre("news").source());
         assertEquals(Collections.singletonList(news), inCanada.withGenre("news").filter(java.util.Arrays.asList(music, news)));
         assertEquals(2, inCanada.withGenre(null).filter(java.util.Arrays.asList(music, news)).size());
         restored.clear();
-        assertEquals("s:cafe", restored.query("cafe", "any", false).source());
-        assertEquals("l:fr", restored.query("", "fr", false).source());
-        assertEquals("other stations are loaded for the Prime time filter", "p:fr", restored.query("", "fr", true).source());
-        assertEquals("but a search finds every station anyway", "s:cafe", restored.query("cafe", "any", true).source());
+        assertEquals("s:cafe", restored.query("cafe", "any", false, false).source());
+        assertEquals("l:fr", restored.query("", "fr", false, false).source());
+        assertEquals("other stations are loaded for the Prime time filter", "p:fr", restored.query("", "fr", true, false).source());
+        assertEquals("but a search finds every station anyway", "s:cafe", restored.query("cafe", "any", true, false).source());
         assertNull(new RadioBrowse(prefs).country());
         restored.country("CA");
         assertNull(restored.genre());
+    }
+
+    /** Until 1.4.10 each country kept a genre of its own: the one of the country in use is kept, the others go. */
+    @Test
+    public void radiosGenresPerCountryBecomeOne() {
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("radioCountry", "CA").putString("genre.CA", "jazz").putString("genre.US", "news")
+                .putString("genre.*", "rock").commit();
+        RadioBrowse radio = new RadioBrowse(prefs);
+        assertEquals("jazz", radio.genre());
+        radio.country("US");
+        assertEquals("jazz", radio.genre());
+        for (String key : prefs.getAll().keySet()) assertFalse(key, key.startsWith("genre."));
+        prefs.edit().putString("radioCountry", "").putString("genre.*", "rock").putString("genre.CA", "jazz").commit();
+        assertEquals("worldwide, the worldwide one", "rock", new RadioBrowse(prefs).genre());
+        prefs.edit().clear().putString("radioCountry", "FR").putString("genre.CA", "jazz").commit();
+        assertNull("none kept for the country in use: none", new RadioBrowse(prefs).genre());
+        assertFalse(prefs.contains("genre.CA"));
     }
 
     @Test
@@ -4145,7 +4167,7 @@ public class WorldTVAuditTest {
         Channel excluded = new Channel(true, "3", "Rock");
         excluded.genreMask = RadioGenres.classify("rock");
         List<Channel> stations = java.util.Arrays.asList(mix, other, excluded);
-        RadioBrowse.Query q = new RadioBrowse.Query("CA", "jazz", "cafe", "any", false);
+        RadioBrowse.Query q = new RadioBrowse.Query("CA", "jazz", "cafe", "any", false, false);
         List<Channel> all = q.withGenre(null).filter(stations);
         assertEquals(2, all.size());
         int[] counts = RadioGenres.count(all);
@@ -4306,8 +4328,8 @@ public class WorldTVAuditTest {
     @Test
     public void filterChipsShowEverythingThatChangesTheirLook() {
         // Each of filterChipsShow's arguments as the chips start, and changed: one changed at a time below.
-        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false, false, false, false};
-        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true, true, true, true};
+        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false, false, false, false, false};
+        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true, true, true, true, true};
         String base = chipsShow(start);
         assertEquals(base, chipsShow(start.clone()));
         String[] changed = new String[start.length];
@@ -4320,13 +4342,13 @@ public class WorldTVAuditTest {
         all.add(base);
         assertEquals("each change makes a different signature", changed.length + 1, all.size());
         // A label can't pass for the one beside it.
-        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false, false, false, false),
-                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false, false, false, false));
+        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false, false, false, false, false),
+                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false, false, false, false, false));
     }
 
-    /** filterChipsShow with its eleven arguments in an array. */
+    /** filterChipsShow with its twelve arguments in an array. */
     private static String chipsShow(Object[] a) {
         return MainActivity.filterChipsShow((String) a[0], (boolean) a[1], (String) a[2], (boolean) a[3], (String) a[4],
-                (boolean) a[5], (boolean) a[6], (boolean) a[7], (boolean) a[8], (boolean) a[9], (boolean) a[10]);
+                (boolean) a[5], (boolean) a[6], (boolean) a[7], (boolean) a[8], (boolean) a[9], (boolean) a[10], (boolean) a[11]);
     }
 }

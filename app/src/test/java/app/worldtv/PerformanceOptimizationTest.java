@@ -210,7 +210,7 @@ public class PerformanceOptimizationTest {
         c.genreMask = RadioGenres.classify(c.tags);
         stations.addAll(Arrays.asList(a, b, c));
 
-        RadioBrowse.Query q = new RadioBrowse.Query("FR", null, "jazz", "any", false);
+        RadioBrowse.Query q = new RadioBrowse.Query("FR", null, "jazz", "any", false, false);
         int length = RadioGenres.RADIO_GENRES.length;
         int[] counted = RadioGenres.count(q.filter(stations));
         int[] actual = new int[length];

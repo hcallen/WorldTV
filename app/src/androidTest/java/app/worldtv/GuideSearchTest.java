@@ -44,9 +44,9 @@ public class GuideSearchTest {
     public void noFilters() {
         Reach.startOnTheMenu();
         Runnable plays = Reach.keepPlays(), lang = Reach.keep(Reach.prefs("worldtv"), "set_lang", "set_hideGeo", "set_hideFailed"),
-                filters = Reach.keep(Reach.prefs("worldtv_state"), "guideCountry", "guideCategory", "primeOnly");
+                filters = Reach.keep(Reach.prefs("worldtv_state"), "guideCountry", "guideCategory", "primeOnly", "addedOnly");
         Reach.prefs("worldtv").edit().putString("set_lang", "en").remove("set_hideGeo").remove("set_hideFailed").commit();
-        Reach.prefs("worldtv_state").edit().remove("guideCountry").remove("guideCategory").remove("primeOnly").commit();
+        Reach.prefs("worldtv_state").edit().remove("guideCountry").remove("guideCategory").remove("primeOnly").remove("addedOnly").commit();
         putBack = () -> {
             plays.run();
             lang.run();
@@ -81,7 +81,7 @@ public class GuideSearchTest {
             press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ should go to the country", onFilter(scenario, 0));
             assertEquals("the highlight beside it", "icon", search(scenario));
-            assertTrue("the keys: " + keys(scenario), keys(scenario).startsWith("OK choose ◀ ▶ other filters ▼ results"));
+            assertTrue("the keys: " + keys(scenario), keys(scenario).startsWith("OK choose ◀ ▶ move along the row ▼ results"));
             press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ should go back to the search", on(scenario));
             press(KeyEvent.KEYCODE_DPAD_DOWN);

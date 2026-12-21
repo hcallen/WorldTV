@@ -72,19 +72,6 @@ public class GroupSortDeviceTest {
         return null;
     }
 
-    /** Chooses the row with this value in the list of choices that is open. */
-    @SuppressWarnings("unchecked")
-    private static void choose(MainActivity a, String value) {
-        assertTrue("no list of choices is open", (boolean) Reach.call(a, "listPickerShowing"));
-        List<String[]> items = (List<String[]>) Reach.field(a, "listPickerItems");
-        for (int i = 0; i < items.size(); i++) {
-            if (!items.get(i)[0].equals(value)) continue;
-            ((ListView) Reach.field(a, "listPickerList")).performItemClick(null, i, i);
-            return;
-        }
-        throw new AssertionError("no choice " + value);
-    }
-
     /** Watches c this many times more, for this long each time, as a pane playing it would note it. */
     private static void watch(Stats stats, Channel c, int times, long msEach) {
         PlayCounter pane = new PlayCounter();
@@ -133,7 +120,7 @@ public class GroupSortDeviceTest {
                 assertFalse("a group in its own order jumps by letter", (boolean) Reach.call(a, "jumpsByLetter", Reach.channelList(a)));
                 sort.performClick();
                 assertEquals(GroupSort.ALL, choices(a));
-                choose(a, GroupSort.A_TO_Z);
+                Reach.choose(a, GroupSort.A_TO_Z);
             });
             scenario.onActivity(a -> {
                 assertEquals(Waits.names(aToZ), Waits.names(Reach.shown(a)));
@@ -164,11 +151,11 @@ public class GroupSortDeviceTest {
                 watch(stats, last, lastTimes, stats.timeWatched(first) / lastTimes + 2 * Stats.MINUTE);
                 watch(stats, middle, middleTimes, stats.timeWatched(last) / middleTimes + 2 * Stats.MINUTE);
                 chip(a, false, "sort").performClick();
-                choose(a, GroupSort.OFTEN);
+                Reach.choose(a, GroupSort.OFTEN);
                 assertEquals(Waits.names(Arrays.asList(aToZ.get(2), aToZ.get(1), aToZ.get(0))), Waits.names(Reach.shown(a)));
                 assertFalse("by times watched, it doesn't jump by letter", (boolean) Reach.call(a, "jumpsByLetter", Reach.channelList(a)));
                 chip(a, false, "sort").performClick();
-                choose(a, GroupSort.LONGEST);
+                Reach.choose(a, GroupSort.LONGEST);
                 assertEquals(Waits.names(Arrays.asList(aToZ.get(1), aToZ.get(2), aToZ.get(0))), Waits.names(Reach.shown(a)));
                 assertEquals("the first group kept its own", GroupSort.A_TO_Z, groups.sort(ONE, false));
             });
@@ -194,6 +181,38 @@ public class GroupSortDeviceTest {
                 });
                 Reach.exitFullScreen(scenario);
             }
+        }
+    }
+
+    /**
+     * A stream that stops being new (Mark as new for), in TV or Radio, while a row is being moved: it stays being
+     * moved, the group as it was (Codex, 2026-12-20: the lists used to be made again, which put the row back).
+     */
+    @Test
+    public void whatStopsBeingNewLeavesARowBeingMoved() {
+        Runnable added = Reach.keep(Reach.prefs("worldtv_state"), "addedOnly");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> three = Reach.read(scenario, a -> Reach.singleStreamChannels(a, 3));
+            scenario.onActivity(a -> {
+                Reach.call(a, "setAddedOnly", true); // Recently added is on, where it is (not in groups)
+                openGroups(a, three, ONE);
+                Reach.channelList(a).requestFocus();
+                Reach.channelList(a).setSelection(0);
+                Reach.call(a, "longPressRow", 0);
+                Reach.choose(a, "move");
+            });
+            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            scenario.onActivity(a -> {
+                assertEquals(1, (int) Reach.field(a, "movingRow"));
+                Reach.call(a, "newMarksMoved", true, true);
+                assertEquals("still being moved", 1, (int) Reach.field(a, "movingRow"));
+                assertTrue(rowName(a, 1), rowName(a, 1).startsWith(MainActivity.MOVE_ICON));
+                assertEquals(Arrays.asList(three.get(1).name, three.get(0).name, three.get(2).name), Waits.names(Reach.shown(a)));
+            });
+            press(KeyEvent.KEYCODE_BACK);
+        } finally {
+            added.run();
         }
     }
 
@@ -257,7 +276,7 @@ public class GroupSortDeviceTest {
 
                 // Moved again, and put back with BACK.
                 Reach.call(a, "longPressRow", 2);
-                choose(a, "move");
+                Reach.choose(a, "move");
             });
             press(KeyEvent.KEYCODE_DPAD_UP);
             scenario.onActivity(a -> assertEquals(Arrays.asList(a1, a0, a2), Waits.names(Reach.shown(a))));
@@ -364,7 +383,7 @@ public class GroupSortDeviceTest {
                 String ok = tag.equals("multi") ? "OK  ·  open" : tag.equals("random") ? "OK  ·  play something from this list" : "OK  ·  choose";
                 assertTrue(tag + ": " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keysSay(a, ok)
                         && keysSay(a, "◀ ▶  ·  more for this group") && keysSay(a, "▼  ·  back to the list")
-                        && !keysSay(a, "▼  ·  results") && !keysSay(a, "◀ ▶  ·  other filters")));
+                        && !keysSay(a, "▼  ·  results") && !keysSay(a, "◀ ▶  ·  move along the row")));
             }
             scenario.onActivity(a -> {
                 Reach.call(a, "longPressRow", 0);

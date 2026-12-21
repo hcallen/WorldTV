@@ -18,7 +18,7 @@ final class PrimeTime {
     static final int DEFAULT_FROM = 20 * 60, DEFAULT_TO = 23 * 60, DAY = 24 * 60;
     /** Every time zone is a whole number of quarter hours from UTC: prime time starts and ends only at one. */
     static final long STEP_MS = 15 * Util.MINUTE_MS;
-    private static final long MINUTE_MS = Util.MINUTE_MS, DAY_MS = DAY * MINUTE_MS;
+    private static final long MINUTE_MS = Util.MINUTE_MS, DAY_MS = Util.DAY_MS;
 
     /**
      * Country codes with their zone, by the names Android 7 knows too (Europe/Kiev, not Europe/Kyiv). Those that have

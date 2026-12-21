@@ -272,7 +272,7 @@ final class Util {
         }
     }
 
-    static final long MINUTE_MS = 60_000;
+    static final long MINUTE_MS = 60_000, HOUR_MS = 60 * MINUTE_MS, DAY_MS = 24 * HOUR_MS;
 
     /** Milliseconds until the clock starts its next step (a minute, a quarter of an hour); a second at least, so a timer that is early isn't late. */
     static long untilNext(long now, long step) {

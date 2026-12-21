@@ -218,15 +218,24 @@ public class LeftMenuTest {
 
     /**
      * "fits" when the menu fills its list: rows of one height reaching the bottom (less than a pixel a row to spare,
-     * from sharing the height out in whole pixels), each tall enough for its whole name.
+     * from sharing the height out in whole pixels, and room for Refresh's note while it doesn't show), each tall
+     * enough for its whole name. Refresh's row is taller by its note while that shows.
      */
     private static String fills(ListView m) {
+        int notePx = (int) Reach.field(m.getContext(), "menuNotePx"), grown = 0;
+        int[] heights = new int[m.getChildCount()];
+        for (int i = 0; i < heights.length; i++) {
+            View row = m.getChildAt(i);
+            boolean noted = Reach.menuNote(row).getVisibility() == View.VISIBLE;
+            if (noted) grown = notePx;
+            heights[i] = row.getHeight() - (noted ? notePx : 0);
+        }
         View last = m.getChildAt(m.getChildCount() - 1);
         int spare = m.getHeight() - m.getPaddingBottom() - last.getBottom();
-        if (spare >= m.getCount()) return spare + " px left empty below the menu";
+        if (notePx <= 0 || spare >= m.getCount() + notePx - grown) return spare + " px left empty below the menu (" + notePx + " kept for the note)";
         for (int i = 0; i < m.getChildCount(); i++) {
             View row = m.getChildAt(i);
-            if (row.getHeight() != last.getHeight()) return "row " + i + " is " + row.getHeight() + " px, the last " + last.getHeight();
+            if (heights[i] != heights[heights.length - 1]) return "row " + i + " is " + heights[i] + " px, the last " + heights[heights.length - 1];
             TextView t = label(row);
             int needs = t.getLayout().getHeight() + t.getTotalPaddingTop() + t.getTotalPaddingBottom();
             if (needs > row.getHeight()) return t.getText() + " needs " + needs + " px in a " + row.getHeight() + " px row";
@@ -286,7 +295,7 @@ public class LeftMenuTest {
 
     /** A menu row is the label followed by its count. */
     private static TextView label(View row) {
-        return (TextView) ((ViewGroup) row).getChildAt(0);
+        return Reach.menuLabel(row);
     }
 
     /** The name of the first channel row on screen (country rows can come first), or null before one shows. */

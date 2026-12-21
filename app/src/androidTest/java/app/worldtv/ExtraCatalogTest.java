@@ -149,4 +149,120 @@ public class ExtraCatalogTest {
         assertEquals("iptv-org's own only: " + got.keySet(), 1, got.size());
         assertNotNull(got.get("A2 CNN"));
     }
+
+    // ------------------------------------------------------------------ what an update added (owner, 2026-12-20)
+
+    /** iptv-org's list of streams, with these of its channels; a list changed is read again at the next load. */
+    private void streams(long at, String... channelsAndUrls) throws IOException {
+        StringBuilder b = new StringBuilder("[");
+        for (int i = 0; i < channelsAndUrls.length; i += 2) {
+            b.append(i > 0 ? "," : "").append("{\"channel\":\"").append(channelsAndUrls[i]).append("\",\"url\":\"https://s.example/")
+                    .append(channelsAndUrls[i + 1]).append("\"}");
+        }
+        write("streams.json", b.append("]").toString());
+        assertTrue(new File(dir, "streams.json").setLastModified(System.currentTimeMillis() - 60_000 + 1000 * at));
+    }
+
+    /** The channels marked as added by the last update, and what it changed: new, with more streams, removed. */
+    private String added() throws IOException {
+        TvRepository repo = new TvRepository();
+        repo.load(dir, NOWHERE, false, m -> { });
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        for (Channel c : repo.data().all) if (c.added) names.add(c.name);
+        assertEquals("whether there is anything to filter", !names.isEmpty(), repo.data().anyAdded);
+        TvRepository.Changes c = repo.changes();
+        return names + (c == null ? "" : " " + c.added + " " + c.grown + " " + c.removed);
+    }
+
+    @Test
+    public void theChannelsOfTheLastUpdateAreMarkedAlsoAfterARestart() throws IOException {
+        write("blocklist.json", "[]"); // iptv-org's channels alone
+        write(ExtraChannels.FREE_TV, "#EXTM3U\n");
+        write(ExtraChannels.FAMELACK, "[]");
+        streams(0, "A2CNN.al", "a");
+        assertEquals("the first list of all isn't all new", "[]", added());
+        streams(1, "A2CNN.al", "a", "TVNova.cz", "n");
+        assertEquals("[TV Nova] 1 0 0", added());
+        assertEquals("after a restart, with nothing new to read", "[TV Nova]", added());
+        // An update that only takes something away, or changes an address, leaves what there was.
+        streams(2, "TVNova.cz", "n-moved");
+        assertEquals("[TV Nova] 0 0 1", added());
+        // The next that brings something takes its place.
+        streams(3, "TVNova.cz", "n-moved", "TVNova.cz", "n2", "SkyNews.uk", "s");
+        assertEquals("[Sky News, TV Nova] 1 1 0", added());
+    }
+
+    /** Free-TV's list had never been had: its channels, some under iptv-org's own ids, aren't all new once it is. */
+    @Test
+    public void aListHadForTheFirstTimeIsntWhatIsNew() throws IOException {
+        Map<String, byte[]> served = new java.util.concurrent.ConcurrentHashMap<>();
+        for (String n : TvRepository.FILES) served.put(n, java.nio.file.Files.readAllBytes(new File(dir, n).toPath()));
+        byte[] freeTv = served.remove(ExtraChannels.FREE_TV);
+        cleanUp();
+        assertTrue(dir.mkdirs());
+        try (java.net.ServerSocket server = TestServer.start(r -> {
+            byte[] body = null;
+            for (String n : served.keySet()) if (r.path.endsWith("/" + n)) body = served.get(n);
+            return body == null ? TestServer.reply(404, "", "")
+                    : TestServer.reply(200, "Content-Type: application/json\r\n", new String(body, StandardCharsets.UTF_8));
+        })) {
+            String from = new java.net.URL("http", server.getInetAddress().getHostAddress(), server.getLocalPort(), "/").toString();
+            TvRepository repo = new TvRepository();
+            repo.load(dir, from, true, m -> { });
+            int before = repo.data().all.size();
+            served.put(ExtraChannels.FREE_TV, freeTv);
+            served.put("streams.json", new String(served.get("streams.json"), StandardCharsets.UTF_8)
+                    .replace("}]", "},{\"channel\":\"A2CNN.al\",\"url\":\"https://s.example/second\"}]").getBytes(StandardCharsets.UTF_8));
+            repo.load(dir, from, true, m -> { });
+            java.util.Set<String> ids = new java.util.TreeSet<>(), all = new java.util.TreeSet<>();
+            for (Channel c : repo.data().all) {
+                all.add(c.id);
+                if (c.added) ids.add(c.id);
+            }
+            assertTrue("Free-TV's channels came: " + all, all.contains("Kanali7.al") && all.size() > before);
+            assertEquals("only iptv-org's new stream", java.util.Collections.singleton("A2CNN.al"), ids);
+            TvRepository.Changes c = repo.changes();
+            assertEquals("0 1 0", c.added + " " + c.grown + " " + c.removed);
+        }
+    }
+
+    /**
+     * Refreshes in the background merge the lists for the next start, the list on screen staying: Refresh channel
+     * list then merged the same files and said "Nothing new", while the new channels were there.
+     */
+    @Test
+    public void refreshSaysWhatABackgroundRefreshBroughtToo() throws IOException {
+        Map<String, byte[]> served = new java.util.concurrent.ConcurrentHashMap<>();
+        for (String n : TvRepository.FILES) served.put(n, java.nio.file.Files.readAllBytes(new File(dir, n).toPath()));
+        cleanUp();
+        assertTrue(dir.mkdirs());
+        try (java.net.ServerSocket server = TestServer.start(r -> {
+            byte[] body = null;
+            for (String n : served.keySet()) if (r.path.endsWith("/" + n)) body = served.get(n);
+            return body == null ? TestServer.reply(404, "", "")
+                    : TestServer.reply(200, "Content-Type: application/json\r\n", new String(body, StandardCharsets.UTF_8));
+        })) {
+            String from = new java.net.URL("http", server.getInetAddress().getHostAddress(), server.getLocalPort(), "/").toString();
+            TvRepository repo = new TvRepository();
+            repo.load(dir, from, true, m -> { });
+            served.put("streams.json", new String(served.get("streams.json"), StandardCharsets.UTF_8)
+                    .replace("}]", "},{\"channel\":\"A2CNN.al\",\"url\":\"https://s.example/second\"}]").getBytes(StandardCharsets.UTF_8));
+            int had = streamsOf(repo, "A2CNN.al");
+            for (String n : TvRepository.FILES) new File(dir, n).setLastModified(0); // all due
+            repo.refresh(dir, from);
+            assertEquals("the screen's list stays", had, streamsOf(repo, "A2CNN.al"));
+            repo.load(dir, from, true, m -> { });
+            assertEquals(had + 1, streamsOf(repo, "A2CNN.al"));
+            TvRepository.Changes c = repo.changes();
+            assertEquals("what the refresh in the background brought", "0 1 0", c.added + " " + c.grown + " " + c.removed);
+            repo.load(dir, from, true, m -> { });
+            c = repo.changes();
+            assertEquals("said once", "0 0 0", c.added + " " + c.grown + " " + c.removed);
+        }
+    }
+
+    private static int streamsOf(TvRepository repo, String id) {
+        for (Channel c : repo.data().all) if (c.id.equals(id)) return c.sources.size();
+        return 0;
+    }
 }

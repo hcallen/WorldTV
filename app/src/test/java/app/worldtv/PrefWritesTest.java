@@ -35,8 +35,8 @@ public class PrefWritesTest {
 
         radio.clear();
         assertNull(radio.country());
-        assertNull("France's genre went", prefs.getString("genre.FR", null));
-        assertEquals("the country and France's genre: nothing for the worldwide one, none was kept", was + 2, prefs.writes);
+        assertNull("the genre went", radio.genre());
+        assertEquals("the country and the genre", was + 2, prefs.writes);
         radio.clear();
         assertEquals("cleared again: nothing to write", was + 2, prefs.writes);
     }

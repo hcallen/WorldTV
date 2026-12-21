@@ -65,6 +65,8 @@ public class Channel {
     public String[] categories = new String[0];
     public String[] languages = new String[0]; // canonical ISO 639-1 codes (e.g. "en", "es", "ja")
     public final List<Source> sources = new ArrayList<>();
+    /** It, or a stream of its, came with an update of the lists within the days chosen: what Recently added lets through. */
+    boolean added;
     /** In a group: the address of the stream that was added, when there are several. */
     private String groupStream;
 
@@ -80,6 +82,7 @@ public class Channel {
         c.categories = categories;
         c.languages = languages;
         c.sources.addAll(sources);
+        c.added = added;
         c.groupStream = url;
         return c;
     }

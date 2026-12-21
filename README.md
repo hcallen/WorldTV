@@ -67,13 +67,14 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 ### Watching and listening
 - **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), from news and sports to movies, music and local stations.
 - **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the song with its album art, the station's logo and a clock.
-- **Live preview:** watch or listen beside the list while you look for something else. It shows how many times and for how long you've watched what's playing; the Guide does too.
+- **Live preview:** watch or listen beside the list while you look for something else. It shows what's on now, and how many times and for how long you've watched it; the Guide does too.
 - **Channel surfing:** go up and down the list in full screen. Broken channels are skipped.
 - **Multi-view:** watch up to 4 channels, or different streams of one channel, at once in the layout you like, or open a whole group with one press. They keep playing in the preview when you go back to the list.
 - **Several streams per channel:** choose by name and quality, and switch anytime.
 - **Automatic recovery:** a stuck stream reloads, or WorldTV moves on to the channel's next one. Streams that fail can be hidden from the lists.
 - **Captions, quality and audio track:** change them while watching, and set how captions look.
 - **Even volume:** balances loud and quiet channels and stations.
+- **Sound on every TV:** plays broadcast MP2 sound even on TVs that can't decode it themselves.
 - **Sleep timer:** stops playback after the time you set.
 - **Stream health:** resolution, bitrate and buffer, in the corner you choose.
 - **Opens where you left off,** or always in TV or Radio.
@@ -96,7 +97,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **Jump by letter** through long lists, which are sorted A–Z.
 - **More room for the list:** the menu folds to a slim row of icons while you browse.
 - **Easy on the eyes:** clear white icons, and logos on a background that keeps them readable.
-- **Light and fast:** an app of about 1 MB that runs well on small streaming sticks.
+- **Light and fast:** an app of about 2 MB that runs well on small streaming sticks.
 
 ### Stats, languages and more
 - **📊 Stats:** time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
@@ -183,6 +184,7 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 - Country and time zone borders: [Natural Earth](https://www.naturalearthdata.com) shapes (public domain), simplified for the globe
 - Country names in other languages: Android's built-in locale data (CLDR)
 - Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3)
+- MP2 sound on TVs without a decoder for it: [FFmpeg](https://ffmpeg.org) (LGPL 2.1), built by [tools/build_ffmpeg_decoder.sh](tools/build_ffmpeg_decoder.sh)
 
 ## License
 

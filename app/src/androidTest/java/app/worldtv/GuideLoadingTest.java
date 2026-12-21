@@ -12,6 +12,7 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.test.core.app.ActivityScenario;
@@ -286,6 +287,55 @@ public class GuideLoadingTest {
             assertEquals("the preview should stay 16:9: " + both[0], Integer.parseInt(wh[0]) * 9 / 16f, Integer.parseInt(wh[1]), 2);
             assertTrue("nothing but text should sit beside the preview: " + bars.get(), bars.get().startsWith("0 "));
             assertEquals("whole channel rows under the preview", 5, rows.get().intValue());
+        }
+    }
+
+    /**
+     * Under the preview, right below the stream's info: what is on now in what plays, its title and description, whole
+     * and never scrolling (owner, 2026-12-20); cut short only where the keys under it would leave the screen. The same
+     * program the Guide has for that row now.
+     */
+    @Test
+    public void thePreviewSaysWhatIsOnNow() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            AtomicReference<String> expected = new AtomicReference<>();
+            assertTrue("no row of the Guide has a description for now", Reach.waitFor(scenario, a -> {
+                List<Channel> rows = Reach.guideChannels(a);
+                for (int i = 0; i < rows.size(); i++) {
+                    Guide.Program[] all = (Guide.Program[]) Reach.call(a, "guidePrograms", i);
+                    Guide.Program now = all == null ? null : Guide.now(all, System.currentTimeMillis());
+                    if (now == null || now.description.isEmpty() || now.stop - System.currentTimeMillis() < 120_000) continue;
+                    expected.set(now.title + "  ·  " + now.description);
+                    Reach.call(a, "playFromGuide", i); // in the preview
+                    return true;
+                }
+                return false;
+            }, 120_000));
+            scenario.onActivity(a -> Reach.call(a, "hideGuide"));
+            assertTrue("the preview never said what is on: " + expected.get(), Reach.waitFor(scenario,
+                    a -> expected.get().equals(((TextView) Reach.field(a, "nowProgram")).getText().toString()), 60_000));
+            scenario.onActivity(a -> {
+                TextView line = (TextView) Reach.field(a, "nowProgram"), meta = (TextView) Reach.field(a, "nowMeta");
+                assertTrue("shown", line.isShown());
+                ViewGroup panel = (ViewGroup) line.getParent();
+                assertEquals("right below the stream's info", panel.indexOfChild(meta) + 1, panel.indexOfChild(line));
+                assertTrue("never scrolls", line.getEllipsize() != android.text.TextUtils.TruncateAt.MARQUEE && !line.isSelected());
+                android.text.Layout text = line.getLayout();
+                int last = text.getLineCount() - 1;
+                // Told apart from the lines around it (owner, 2026-12-20: they ran together): its title in white, space above.
+                android.text.Spanned styled = (android.text.Spanned) line.getText();
+                android.text.style.ForegroundColorSpan[] white = styled.getSpans(0, styled.length(), android.text.style.ForegroundColorSpan.class);
+                assertEquals("the title is set apart", 1, white.length);
+                assertEquals("in white", Palette.TEXT, white[0].getForegroundColor());
+                assertEquals("the title, all of it", expected.get().substring(0, expected.get().indexOf("  ·  ")),
+                        styled.subSequence(styled.getSpanStart(white[0]), styled.getSpanEnd(white[0])).toString());
+                assertTrue("space above it", line.getPaddingTop() > 0);
+                View keys = (View) Reach.field(a, "hintsView");
+                assertTrue("the keys under it stay on screen", keys.getBottom() <= panel.getHeight());
+                // Cut short only when one more line would push the keys off the screen.
+                assertTrue("cut short with room for more: " + text.getLineCount() + " lines, keys end at " + keys.getBottom() + " of " + panel.getHeight(),
+                        text.getEllipsisCount(last) == 0 || keys.getBottom() + line.getLineHeight() > panel.getHeight());
+            });
         }
     }
 

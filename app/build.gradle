@@ -14,8 +14,8 @@ android {
         // versionName is a calendar version, YEAR.MONTH.N: N counts that month's releases from 1, no leading zeros
         // (2026.12.1, 2026.12.2, then 2027.1.1).
         // versionCode only ever goes up by 1 per release; Android won't install a lower one over a higher one.
-        versionCode = 56
-        versionName = '2026.12.1'
+        versionCode = 57
+        versionName = '2026.12.2'
         // Device tests: connectedDebugAndroidTest (timing that a unit test can't measure, such as sound starting).
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
@@ -72,11 +72,16 @@ android {
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // The MP2 decoder's native code for TVs' processors only (32- and 64-bit ARM); test builds keep the
+            // emulator's x86 too. Elsewhere the TV's own decoders play as before.
+            ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
             signingConfig = hasReleaseKey ? signingConfigs.release : signingConfigs.debug
         }
     }
 
     packaging {
+        // Native code compressed in the APK, so the download stays small (the MP2 decoder).
+        jniLibs { useLegacyPackaging = true }
         resources {
             // Kotlin metadata from dependencies; nothing reads it at run time.
             excludes += ['kotlin/**', 'META-INF/*.kotlin_module', 'META-INF/*.version', 'DebugProbesKt.bin']
@@ -99,6 +104,9 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer:$media3"
     implementation "androidx.media3:media3-exoplayer-hls:$media3"
     implementation "androidx.media3:media3-exoplayer-dash:$media3"
+    // Media3's FFmpeg audio decoder for $media3, with FFmpeg (LGPL 2.1) built with its MPEG audio decoder only: for
+    // MP2 sound, which some TVs can't decode themselves. Made by tools/build_ffmpeg_decoder.sh.
+    implementation files('libs/media3-decoder-ffmpeg-mp2.aar')
     implementation "androidx.core:core:1.8.0" // the icons' paths (PathParser); media3 brings this same version along
     implementation "io.nayuki:qrcodegen:1.8.0" // the companion website's address as a QR code (small, no dependencies)
 

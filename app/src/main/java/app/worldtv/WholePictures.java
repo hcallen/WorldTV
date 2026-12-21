@@ -42,6 +42,9 @@ final class WholePictures extends DefaultRenderersFactory {
         // another app paused in the background can keep one). A pane that finds none free plays on the
         // software decoder instead of failing.
         setEnableDecoderFallback(true);
+        // MP2 sound (broadcast TV) on TVs with no MP2 decoder of their own (Google TV, Fire TV): WorldTV's FFmpeg
+        // one (app/libs) comes after the TV's decoders, so it plays only what none of them can (owner, 2026-12-20).
+        setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON);
     }
 
     @Override

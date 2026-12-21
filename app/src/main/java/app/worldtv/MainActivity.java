@@ -238,7 +238,7 @@ public class MainActivity extends Activity {
     private LinearLayout leftPane, midPane, rightPane;
     private boolean leftCollapsed;
     private LinearLayout menuHeader;
-    private TextView menuTitle, modeTv, modeRadio, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, nowWatched, nowTrack, infoName, infoMeta, infoProgram, infoDescription, infoHint;
+    private TextView menuTitle, modeTv, modeRadio, globeName, globeMeta, middleTitle, emptyText, nowName, nowMeta, nowProgram, nowWatched, nowTrack, infoName, infoMeta, infoProgram, infoDescription, infoHint;
     private EditText searchBox;
     private TextView searchChip;
     // Search & browse: single row of 🔍 (expands to searchBox on highlight) + filter chips + Random.
@@ -698,7 +698,16 @@ public class MainActivity extends Activity {
         // One line each: too long, it scrolls by (three times), not onto more lines (owner, 2026-12-18).
         nowMeta = marquee(text(14, MUTED, false), true);
         right.addView(nowMeta);
+        // The program on now, under the stream's info: all of it, over as many lines as it takes, never scrolling
+        // (owner, 2026-12-20). Only if the keys under it would be pushed off the screen does it end in "…" (fitPreviewProgram).
+        nowProgram = text(14, MUTED, false);
+        nowProgram.setEllipsize(TextUtils.TruncateAt.END);
+        // Set apart from the stream's info above and the watched line below (owner, 2026-12-20: they ran together).
+        nowProgram.setPadding(0, dp(10), 0, 0);
+        nowProgram.setVisibility(View.GONE);
+        right.addView(nowProgram);
         nowWatched = marquee(text(14, MUTED, false), true);
+        nowWatched.setPadding(0, dp(8), 0, 0);
         nowWatched.setVisibility(View.INVISIBLE); // its place is kept: nothing under it moves when it has something to say
         right.addView(nowWatched);
         nowTrack = songLine(14, 0);
@@ -710,6 +719,7 @@ public class MainActivity extends Activity {
         // The data sources and disclaimer are on the Settings page; here they would run off the bottom.
         columns.addView(right, new LinearLayout.LayoutParams(dp(PREVIEW_W), MATCH));
         rightPane = right;
+        right.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitPreviewProgram());
         // The menu folds to its rail of icons while browsing a list.
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((before, now) -> {
             // When the highlight goes from a row to the page around it (Stats, scrolled on), Android names the page as
@@ -5153,7 +5163,10 @@ public class MainActivity extends Activity {
         if (!menuLast) menuLayer.setVisibility(noMenu ? View.INVISIBLE : View.VISIBLE);
         boolean wasCovered = browse.getVisibility() != View.VISIBLE;
         browse.setVisibility(cover ? View.INVISIBLE : View.VISIBLE);
-        if (wasCovered && !cover) showWatched(); // what was watched while it was out of sight
+        if (wasCovered && !cover) { // what was watched, and what is on now, while it was out of sight
+            showWatched();
+            showPreviewProgram();
+        }
         if (menuLast) menuLayer.setVisibility(noMenu ? View.INVISIBLE : View.VISIBLE);
         // A page has its own background, and one stream in full screen covers the screen with its box: the screen's
         // would be painted for nothing. Multi-view keeps it, for the gaps its grid leaves.
@@ -8508,6 +8521,7 @@ public class MainActivity extends Activity {
         if (stopped) return;
         if (guideShowing()) fillGuideSoon();
         else if (infoBar.isShown()) updateInfoProgram();
+        else showPreviewProgram();
     });
     /** Guides arrive in bursts (the rows on screen ask for theirs): the Guide is filled again at most this often. */
     private final Throttle guideFills = new Throttle(150);
@@ -10227,6 +10241,7 @@ public class MainActivity extends Activity {
         UiWrites.setIfChanged(nowName, p.channel.name);
         UiWrites.setIfChanged(nowMeta, p.channel.meta(p.sourceIndex));
         showWatched();
+        showPreviewProgram();
         showSong(nowTrack, p);
         return true;
     }
@@ -10254,6 +10269,7 @@ public class MainActivity extends Activity {
             boolean plays = p != null && p.channel != null && p.channel.key().equals(c.key());
             long[] watched = stats.watched(c, plays ? p.streamUrl() : null);
             says = watchedLine(c.radio, (int) watched[0], watched[1]);
+            if (!says.isEmpty()) says = WATCHED_MARK + says; // Recent's icon: told apart from the lines above it
         }
         UiWrites.setIfChanged(line, says);
         int show = says.isEmpty() ? unwatched : View.VISIBLE;
@@ -11004,42 +11020,98 @@ public class MainActivity extends Activity {
      * Downloads may finish after a channel change, so always look up the active pane again. */
     private void updateInfoProgram() {
         ui.removeCallbacks(programBoundary);
-        Pane pane = active();
-        Channel c = pane.channel;
-        Guide.Program shown = null;
-        if (fullscreen && !multiView() && c != null && !c.radio && !TextUtils.isEmpty(c.id)
-                && pane.sourceIndex >= 0 && pane.sourceIndex < c.sources.size()) {
-            if (!guide.hasIndex() && !infoIndexLoading && SystemClock.elapsedRealtime() >= retryInfoIndex) {
-                infoIndexLoading = true;
-                guide.loadIndex(() -> postUi(() -> {
-                    infoIndexLoading = false;
-                    if (fullscreen && !multiView() && !stopped) updateInfoProgram();
-                }), e -> postUi(() -> {
-                    infoIndexLoading = false;
-                    retryInfoIndex = SystemClock.elapsedRealtime() + 60_000;
-                }));
-            }
-            String feed = c.sources.get(pane.sourceIndex).feed;
-            long now = System.currentTimeMillis();
-            for (Guide.Ref ref : guide.refs(c.id)) {
-                if (!ref.feed.equals(feed == null ? "" : feed)) continue;
-                Guide.Program[] schedule = guide.programs(ref, guideLoaded);
-                if (schedule == null) break; // try alternate files one at a time
-                Guide.Program program = Guide.now(schedule, now);
-                if (program == null) continue;
-                shown = program;
-                if (program.stop - now <= 10_000 && infoBar.isShown()) {
-                    ui.postDelayed(programBoundary, program.stop - now + 1);
-                }
-                break;
-            }
-        }
+        Guide.Program shown = fullscreen && !multiView() ? programNow(active()) : null;
+        long now = System.currentTimeMillis();
+        if (shown != null && shown.stop - now <= 10_000 && infoBar.isShown()) ui.postDelayed(programBoundary, shown.stop - now + 1);
         String[] lines = programLines(shown);
         UiWrites.setIfChanged(infoProgram, lines[0]);
         UiWrites.setIfChanged(infoDescription, lines[1]);
         infoProgram.setVisibility(lines[0].isEmpty() ? View.GONE : View.VISIBLE);
         infoDescription.setVisibility(lines[1].isEmpty() ? View.GONE : View.VISIBLE);
         keepInfoForReading((lines[0] + " " + lines[1]).trim());
+    }
+
+    /**
+     * The program on now in what a pane plays, from its stream's own guide, by the clock (never the Guide's highlighted
+     * time); null without one, or until it has come (guideLoaded asks again then).
+     */
+    private Guide.Program programNow(Pane pane) {
+        Channel c = pane.channel;
+        if (c == null || c.radio || TextUtils.isEmpty(c.id) || pane.sourceIndex < 0 || pane.sourceIndex >= c.sources.size()) return null;
+        if (!guide.hasIndex() && !infoIndexLoading && SystemClock.elapsedRealtime() >= retryInfoIndex) {
+            infoIndexLoading = true;
+            guide.loadIndex(() -> postUi(() -> {
+                infoIndexLoading = false;
+                guideLoaded.run();
+            }), e -> postUi(() -> {
+                infoIndexLoading = false;
+                retryInfoIndex = SystemClock.elapsedRealtime() + 60_000;
+            }));
+        }
+        String feed = c.sources.get(pane.sourceIndex).feed;
+        long now = System.currentTimeMillis();
+        for (Guide.Ref ref : guide.refs(c.id)) {
+            if (!ref.feed.equals(feed == null ? "" : feed)) continue;
+            Guide.Program[] schedule = guide.programs(ref, guideLoaded);
+            if (schedule == null) return null; // try alternate files one at a time
+            Guide.Program program = Guide.now(schedule, now);
+            if (program != null) return program;
+        }
+        return null;
+    }
+
+    private final Runnable previewProgramBoundary = this::showPreviewProgram;
+
+    /**
+     * Under the preview, below the stream's info: the program on now, its title and description, whole (owner,
+     * 2026-12-20). For TV a line is kept for it while there is none; a station has its song line instead. Left alone
+     * in full screen: coverBrowse() brings it up to date when the browse screen shows again.
+     */
+    private void showPreviewProgram() {
+        ui.removeCallbacks(previewProgramBoundary);
+        Pane p = active();
+        if (nowProgram == null || stopped || fullscreen || p == null || p.channel == null) return;
+        Guide.Program program = programNow(p);
+        String line = previewProgramLine(program);
+        CharSequence says = line;
+        if (program != null && !line.isEmpty()) { // the title in the text's own white, the description as dim as the rest
+            android.text.SpannableString styled = new android.text.SpannableString(line);
+            styled.setSpan(new android.text.style.ForegroundColorSpan(TEXT), 0, program.title.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            says = styled;
+        }
+        UiWrites.setIfChanged(nowProgram, says);
+        int show = p.channel.radio ? View.GONE : line.isEmpty() ? View.INVISIBLE : View.VISIBLE;
+        if (nowProgram.getVisibility() != show) nowProgram.setVisibility(show);
+        // The next one, as this one ends: only while it is in sight.
+        if (program != null && nowName.isShown()) ui.postDelayed(previewProgramBoundary, program.stop - System.currentTimeMillis() + 1);
+    }
+
+    /**
+     * As many lines for the program as the column has room for under everything else in it, the keys included: they
+     * don't depend on it, so this settles after one more layout. A program that fits shows whole.
+     */
+    private void fitPreviewProgram() {
+        if (nowProgram.getVisibility() == View.GONE || rightPane.getHeight() <= 0) return;
+        int others = 0;
+        for (int i = 0; i < rightPane.getChildCount(); i++) {
+            View child = rightPane.getChildAt(i);
+            if (child == nowProgram || child.getVisibility() == View.GONE) continue;
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) child.getLayoutParams();
+            others += child.getHeight() + lp.topMargin + lp.bottomMargin;
+        }
+        int room = rightPane.getHeight() - rightPane.getPaddingTop() - rightPane.getPaddingBottom() - others
+                - nowProgram.getPaddingTop() - nowProgram.getPaddingBottom();
+        int lines = Math.max(1, room / Math.max(1, nowProgram.getLineHeight()));
+        if (nowProgram.getMaxLines() != lines) nowProgram.setMaxLines(lines);
+    }
+
+    /** In front of the watched line under the preview and in the Guide: Recent's icon. */
+    static final String WATCHED_MARK = "🕘  ";
+
+    /** The preview's program line: "Title · description", as full screen shows them; empty when that would show none. */
+    static String previewProgramLine(Guide.Program p) {
+        String[] lines = programLines(p);
+        return lines[0].isEmpty() ? "" : lines[0] + Channel.KINDS + lines[1];
     }
 
     /** The program's title and, on its own line below, its description; both empty without a description. */

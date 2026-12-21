@@ -34,6 +34,8 @@ import java.util.TreeMap;
  * A third: a live window too short for the usual distance from its newest end (three target durations).
  * ExoPlayer then plays from the window's oldest segment, which leaves the window before the next refill of a
  * small multi-view buffer (BehindLiveWindowException). Such playlists get a start in the middle of the window.
+ * A fourth: a list of qualities whose codecs (CODECS) name the picture's only, though its segments carry sound too.
+ * ExoPlayer believes it and leaves the sound out (owner, 2026-12-20: a channel heard nowhere). See {@link #soundUndeclared}.
  * One instance serves one stream (all of its playlists).
  */
 @androidx.media3.common.util.UnstableApi
@@ -83,7 +85,10 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
             byte[] bytes = read(in);
             String original = new String(bytes, StandardCharsets.UTF_8);
             Repaired r = repairTrack(original, timeline(master, uri));
-            if (r == null) return parser.parse(uri, new ByteArrayInputStream(bytes));
+            if (r == null) {
+                String levels = soundUndeclared(original);
+                return parser.parse(uri, new ByteArrayInputStream(levels == original ? bytes : levels.getBytes(StandardCharsets.UTF_8)));
+            }
             String text = startInsideWindow(r);
             if (text == original) return parser.parse(uri, new ByteArrayInputStream(bytes));
             if (r.stamp != null) {
@@ -97,7 +102,40 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
         };
     }
 
-    static final String START = "#EXT-X-START", TARGET = "#EXT-X-TARGETDURATION:";
+    static final String START = "#EXT-X-START", TARGET = "#EXT-X-TARGETDURATION:", LEVEL = "#EXT-X-STREAM-INF:";
+    private static final java.util.regex.Pattern CODECS = java.util.regex.Pattern.compile("(?<=[:,])CODECS=\"([^\"]*)\",?"); // not SUPPLEMENTAL-CODECS
+
+    /**
+     * A list of qualities without the codecs of the levels that name a picture's codec and no sound's, when it has
+     * no sound of its own (no EXT-X-MEDIA with TYPE=AUDIO); otherwise the same one. ExoPlayer takes such codecs as
+     * the whole of what the segments hold and drops their sound unheard. Without them it looks into the first
+     * segment instead, as it does for any playlist that names no codecs, and finds the sound there.
+     */
+    static String soundUndeclared(String playlist) {
+        if (!playlist.contains(LEVEL) || playlist.contains("TYPE=AUDIO")) return playlist;
+        String[] lines = playlist.split("\n", -1);
+        boolean changed = false;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].trim().startsWith(LEVEL)) continue;
+            java.util.regex.Matcher m = CODECS.matcher(lines[i]);
+            if (!m.find() || !pictureOnly(m.group(1))) continue;
+            String line = lines[i].substring(0, m.start()) + lines[i].substring(m.end());
+            lines[i] = line.replaceAll(",(\\s*)$", "$1"); // CODECS was the last: no comma left at the end
+            changed = true;
+        }
+        return changed ? String.join("\n", lines) : playlist;
+    }
+
+    /** Whether codecs ("avc1.640028,mp4a.40.2") name a picture's and no sound's, by Media3's reading of each. */
+    static boolean pictureOnly(String codecs) {
+        boolean picture = false;
+        for (String codec : codecs.split(",")) {
+            String mime = androidx.media3.common.MimeTypes.getMediaMimeType(codec.trim());
+            if (androidx.media3.common.MimeTypes.isAudio(mime)) return false;
+            picture |= androidx.media3.common.MimeTypes.isVideo(mime);
+        }
+        return picture;
+    }
 
     /**
      * A live media playlist with a start in the middle of its window, when the window can't hold three target

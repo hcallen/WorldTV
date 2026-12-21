@@ -4669,6 +4669,7 @@ public class MainActivity extends Activity {
     /** Lights the globe's countries, with the time in each while its Time zones pill is on (owner, 2026-12-19). */
     private void lightGlobe() {
         globeLit = globeGroups();
+        globe.setPrimeTimesOnly(primeOnly()); // with the Prime time filter on, only its times
         globe.setGroups(globeLit, globeTimes());
     }
 

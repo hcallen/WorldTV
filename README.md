@@ -14,7 +14,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe, with the United States selected and the filters above it" width="100%"><br><b>Globe:</b> hop from country to country</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-time-zones.jpg" alt="The globe with time zones and prime time on: each country in its time zone&#x27;s color, and the local time in those where it is prime time" width="100%"><br><b>Time zones and prime time:</b> where it&#x27;s prime time now, with the local time</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-time-zones.jpg" alt="The globe with time zones and the Prime time filter on: each country in its time zone&#x27;s color, and the local time where it is prime time" width="100%"><br><b>Time zones and prime time:</b> where it&#x27;s prime time now, with the local time</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/globe-us-zones.jpg" alt="The globe with the United States selected, split into its time zones with the time in each" width="100%"><br>Countries that span several time zones show each one</td>
@@ -82,7 +82,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **🔍 Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
 - **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions. Search it by program or channel.
 - **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
-- **🕒 Time zones:** turn the globe into a time zone map, with the local time wherever it's prime time and the real zones inside the big countries.
+- **🕒 Time zones:** turn the globe into a time zone map, with the local time in each country and the real zones inside the big ones.
 - **🔥 Popular worldwide:** the most listened-to radio stations.
 - **📁 Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: custom, A–Z, or by what you watch most often or longest.
 - **🕘 Recent:** the channels and stations you played last.

@@ -161,6 +161,8 @@ final class GlobeView extends View {
     /** How times are written, or null while the globe shows none (its Time zones pill is off, or it is Stats' globe). */
     private SimpleDateFormat times;
     private List<Label> timeLabels = java.util.Collections.emptyList();
+    /** See setPrimeTimesOnly(). */
+    private boolean primeTimesOnly;
     /** The minute timeLabels are of. */
     private long timesMinute = Long.MIN_VALUE;
     /** Whether the globe is on screen, and whether a page lies over all of it: it follows the clock only while it is seen. */
@@ -185,8 +187,9 @@ final class GlobeView extends View {
         /** Text size, half its width and height, and the room it needs around its middle, in pixels. */
         final float size, halfW, halfH, roomW, roomH;
         /**
-         * A time is only written on a country large enough on screen for it, and only where it is prime
-         * time, but always on the chosen one (owner, 2026-12-19); a rank always is.
+         * A time is written on every country large enough on screen for it, and always on the chosen one; with the
+         * Prime time filter on, only where it is prime time, in amber (owner, 2026-12-20; until then only where it was
+         * prime time, in amber). A rank always is.
          */
         final boolean time, prime;
         /** The time zone inside the country that the time is of; null for the whole country. */
@@ -576,13 +579,23 @@ final class GlobeView extends View {
     }
 
     /**
-     * @param times how to write the time in those of these countries where it is prime time, and in the chosen one: with it the globe looks like a map of time
+     * @param times how to write the time in these countries (see setPrimeTimesOnly()): with it the globe looks like a map of time
      *              zones (owner, 2026-12-19), each in its colour, with bands on the sea. Null for neither.
      */
     void setGroups(Map<String, Group> groupsByIsoCode, SimpleDateFormat times) {
         for (Country c : countries) c.group = groupsByIsoCode.get(c.code);
         if (selected != null && selected.group == null) selected = null;
         setTimes(times);
+        invalidate();
+    }
+
+    /**
+     * With the Prime time filter on, only prime time's times are written, in amber, and the chosen country's (owner,
+     * 2026-12-20); with it off, every country's, all in white: amber would mean nothing then.
+     */
+    void setPrimeTimesOnly(boolean only) {
+        if (only == primeTimesOnly) return;
+        primeTimesOnly = only;
         invalidate();
     }
 
@@ -1074,7 +1087,8 @@ final class GlobeView extends View {
             if (label.time) {
                 float size = (float) Math.sin(Math.toRadians(Math.min(90, z == null ? c.radiusDeg : z.radiusDeg))) * radius;
                 // The chosen country's always has the main one, and those of its other time zones large enough.
-                if (c != selected && !label.prime || index != selectedIndex && size * point[2] < (c == selected ? CHOSEN_FIT * across : across)) continue;
+                if (primeTimesOnly && c != selected && !label.prime
+                        || index != selectedIndex && size * point[2] < (c == selected ? CHOSEN_FIT * across : across)) continue;
                 if (c == selected && z == null && size < RING_DP * density) y += RING_DP * density + 1.5f * up; // under the ring round it
             }
             if (x < across || x > getWidth() - across || y < up || y > getHeight() - up) continue;
@@ -1091,9 +1105,10 @@ final class GlobeView extends View {
             used += LABEL;
             fill.setColor(0xFA101927);
             canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, fill);
-            marker.setColor(c == selected ? Color.WHITE : label.edge);
+            boolean plain = label.time && !primeTimesOnly; // prime time's amber only with its filter on
+            marker.setColor(c == selected ? Color.WHITE : plain ? BORDER : label.edge);
             canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, marker);
-            labelText.setColor(label.ink);
+            labelText.setColor(plain ? Color.WHITE : label.ink);
             labelText.setTextSize(label.size);
             canvas.drawText(label.text, x, y - (labelText.ascent() + labelText.descent()) / 2, labelText);
         }

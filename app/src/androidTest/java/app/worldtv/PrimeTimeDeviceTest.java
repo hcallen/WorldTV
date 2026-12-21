@@ -546,7 +546,7 @@ public class PrimeTimeDeviceTest {
         PrimeTime.clock = () -> from + SystemClock.elapsedRealtime() - at;
     }
 
-    /** What the globe says it is in a country (where most people live, if it has several time zones): its time, and whether it is marked as prime time; null for nothing. */
+    /** The globe's time for a country (where most people live, if it has several time zones), and whether it is prime time there (amber with that filter on); null for none. */
     private static String globeTime(MainActivity a, String code) {
         for (Object label : (List<?>) Reach.field(Reach.field(a, "globe"), "timeLabels")) {
             if (!code.equals(Reach.field(label, "code")) || !(boolean) Reach.field(label, "main")) continue;
@@ -610,6 +610,12 @@ public class PrimeTimeDeviceTest {
                 assertEquals("still the last pill", "zones", zones.getTag());
                 assertTrue("still lit", zones.isSelected());
                 assertEquals("Clear leaves the times", written(a, 21, 0) + " prime", globeTime(a, "FR"));
+                // The Prime time pill leaves only its times on the globe (owner, 2026-12-20), and gives them all back.
+                assertFalse("every country's time", (boolean) Reach.field(Reach.field(a, "globe"), "primeTimesOnly"));
+                Reach.chip(a, "globeFilterRow", "prime").performClick();
+                assertTrue("only prime time's", (boolean) Reach.field(Reach.field(a, "globe"), "primeTimesOnly"));
+                Reach.chip(a, "globeFilterRow", "prime").performClick();
+                assertFalse("every country's again", (boolean) Reach.field(Reach.field(a, "globe"), "primeTimesOnly"));
                 Reach.call(a, "hideGlobe");
             });
         }

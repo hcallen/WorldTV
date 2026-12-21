@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorSpace;
 import android.graphics.HardwareRenderer;
 import android.graphics.Paint;
@@ -160,14 +161,30 @@ public class GlobeDrawTest {
     /** The texts drawn on the globe, after how far across their middle is, with the height they stand at. */
     private static Map<String, Float> texts(GlobeView g) {
         Map<String, Float> out = new HashMap<>();
+        eachText(g, (text, x, y, paint) -> out.put(Math.round(x) + " " + text, y));
+        return out;
+    }
+
+    /** The colour each time drawn on the globe is written in. */
+    private static Map<String, Integer> inks(GlobeView g) {
+        Map<String, Integer> out = new HashMap<>();
+        eachText(g, (text, x, y, paint) -> out.put(text, paint.getColor()));
+        return out;
+    }
+
+    private interface TextSeen {
+        void seen(String text, float x, float y, Paint paint);
+    }
+
+    /** Draws the globe, telling each text it writes. */
+    private static void eachText(GlobeView g, TextSeen out) {
         g.draw(new Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)) {
             @Override
             public void drawText(String text, float x, float y, Paint paint) {
-                out.put(Math.round(x) + " " + text, y);
+                out.seen(text, x, y, paint);
                 super.drawText(text, x, y, paint);
             }
         });
-        return out;
     }
 
     /**
@@ -199,16 +216,51 @@ public class GlobeDrawTest {
         });
     }
 
-    /** Only countries within the prime time hours chosen say their time, and the one you're on, whatever its time (owner, 2026-12-19). */
+    /**
+     * Every country with room for it says its time, whatever the time there, all in white: amber, for prime time, only
+     * means something with its filter on (owner, 2026-12-20; until then only prime time's and the chosen one had a time).
+     */
     @Test
-    public void onlyTimesWithinTheHoursChosenShow() throws Exception {
-        at("2026-12-19T23:30:00Z"); // 20:30 in Brazil and Argentina, 18:30 in Colombia and the US, 17:30 in Mexico
+    public void everyCountrySaysItsTime() throws Exception {
+        at("2026-12-19T23:30:00Z"); // 20:30 in Brazil and Argentina, 19:30 in Bolivia and Venezuela, 18:30 in Colombia and Peru
         Reach.onMain(() -> {
-            assertEquals("8 to 11 PM, and Colombia, chosen", Arrays.asList("18:30", "20:30"), times(texts(southAmerica())));
-            PrimeTime.range(19 * 60, 20 * 60);
-            assertEquals("7 to 8 PM", Arrays.asList("18:30", "19:30"), times(texts(southAmerica())));
+            List<String> all = Arrays.asList("18:30", "19:30", "20:30");
+            for (int[] hours : new int[][]{{20, 23}, {19, 20}, {4, 5}}) {
+                PrimeTime.range(hours[0] * 60, hours[1] * 60);
+                Map<String, Integer> inks = inks(southAmerica());
+                assertEquals(hours[0] + " to " + hours[1], all, new ArrayList<>(new java.util.TreeSet<>(inks.keySet())));
+                for (String time : all) assertEquals(hours[0] + " to " + hours[1] + ": " + time, hex(Color.WHITE), hex(inks.get(time)));
+            }
+            return null;
+        });
+    }
+
+    /**
+     * With the Prime time filter on, only the times within its hours show, in amber, and the chosen country's whatever its
+     * time (owner, 2026-12-20).
+     */
+    @Test
+    public void withThePrimeTimeFilterOnlyItsTimesShow() throws Exception {
+        at("2026-12-19T23:30:00Z"); // 20:30 in Brazil and Argentina, 19:30 in Bolivia and Venezuela, 18:30 in Colombia and Peru
+        Reach.onMain(() -> {
+            GlobeView g = southAmerica();
+            g.setPrimeTimesOnly(true);
+            assertEquals("8 to 11 PM, and Colombia, chosen", Arrays.asList("18:30", "20:30"), times(texts(g)));
+            Map<String, Integer> inks = inks(g);
+            assertEquals("Brazil's in amber", hex(Palette.RADIO), hex(inks.get("20:30")));
+            assertEquals("Colombia's, chosen, not in prime time", hex(Color.WHITE), hex(inks.get("18:30")));
+            g.setPrimeTimesOnly(false);
+            assertEquals("off: all of them", Arrays.asList("18:30", "19:30", "20:30"), times(texts(g)));
             PrimeTime.range(4 * 60, 5 * 60);
-            assertEquals("4 to 5 AM: only Colombia, chosen", Arrays.asList("18:30"), times(texts(southAmerica())));
+            g = southAmerica();
+            g.setPrimeTimesOnly(true);
+            assertEquals("4 to 5 AM: only Colombia, chosen", Arrays.asList("18:30"), times(texts(g)));
+            // In a country with several time zones too: 8 PM in New York is 7 PM in Chicago.
+            PrimeTime.range(20 * 60, 23 * 60);
+            at("2026-12-20T01:00:00Z");
+            g = globe(new Scene("", "CU", -90, 35, 1, false).withTimes());
+            g.setPrimeTimesOnly(true);
+            assertEquals(Arrays.asList("20:00"), times(texts(g)));
             return null;
         });
     }
@@ -249,14 +301,20 @@ public class GlobeDrawTest {
         }
         at("2026-12-19T20:00:00Z");
         Reach.onMain(() -> {
-            Map<String, Float> texts = texts(globe(Scene.withTimes("", "US")));
+            GlobeView us = globe(Scene.withTimes("", "US"));
+            Map<String, Float> texts = texts(us);
             List<String> times = times(texts);
             assertTrue("the US's own: " + times, times.containsAll(Arrays.asList("12:00", "13:00", "14:00", "15:00")));
-            assertEquals("Arizona has Denver's time, told once: " + texts, 1, texts.keySet().stream().filter(t -> t.endsWith(" 13:00")).count());
-            // Only where it is prime time in another country than the chosen: 8 PM in New York is 7 PM in Chicago.
+            // Of the US's own times: Mexico's and Canada's have theirs too now (owner, 2026-12-20).
+            long told = 0;
+            for (Object label : (List<?>) Reach.field(us, "timeLabels")) {
+                if ("US".equals(Reach.field(label, "code")) && "13:00".equals(Reach.field(label, "text"))) told++;
+            }
+            assertEquals("Arizona has Denver's time, told once", 1, told);
+            // Another country than the chosen has its times too: 8 PM in New York, 7 PM in Chicago, 6 PM in Denver.
             at("2026-12-20T01:00:00Z");
             times = times(texts(globe(new Scene("", "CU", -90, 35, 1, false).withTimes())));
-            assertEquals(Arrays.asList("20:00"), times);
+            assertTrue("the US's: " + times, times.containsAll(Arrays.asList("20:00", "19:00", "18:00")));
             return null;
         });
     }

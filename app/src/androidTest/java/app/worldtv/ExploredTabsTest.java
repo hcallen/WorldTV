@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.graphics.Paint;
@@ -145,6 +146,16 @@ public class ExploredTabsTest {
                 Reach.call(a, "showExploredGlobe");
             });
             assertTrue("the globe never opened from Stats", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 30_000));
+            // Hold OK zooms in here too, as on the globe itself (owner, 2026-12-21); the keys say what it does next.
+            scenario.onActivity(a -> ((View) Reach.field(a, "globe")).requestFocus());
+            assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 10_000));
+            double far = Reach.read(scenario, a -> (double) Reach.field(Reach.field(a, "globe"), "zoom"));
+            assertTrue(Reach.read(scenario, a -> ((TextView) Reach.field(a, "exploredKeysText")).getText().toString().replace('\u00A0', ' ')).contains("zoom in"));
+            Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 10_000));
+            assertEquals("Hold OK didn't zoom in", far * 3, Reach.read(scenario, a -> (double) Reach.field(Reach.field(a, "globe"), "zoom")), 0.01);
+            assertTrue(Reach.read(scenario, a -> ((TextView) Reach.field(a, "exploredKeysText")).getText().toString().replace('\u00A0', ' ')).contains("zoom out"));
+            assertFalse("Hold OK listed what you played", Reach.read(scenario, a -> (boolean) Reach.call(a, "listPickerShowing")));
             scenario.onActivity(a -> {
                 assertEquals("the list: France", 1, ((List<?>) Reach.field(a, "explored")).size());
                 assertEquals("the open tab: TV and radio, as the list", 0, openTab(a));

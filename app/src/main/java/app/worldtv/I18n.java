@@ -663,6 +663,8 @@ final class I18n {
         m("Hold ▲  filters and time zones", "Mantén ▲  filtros y zonas horarias", "Maintenir ▲  filtres et fuseaux horaires", "▲ halten  Filter und Zeitzonen", "Segure ▲  filtros e fusos horários", "Tieni premuto ▲  filtri e fusi orari");
         m("OK  ·  show time zones", "OK  ·  mostrar zonas horarias", "OK  ·  afficher les fuseaux horaires", "OK  ·  Zeitzonen zeigen", "OK  ·  mostrar fusos horários", "OK  ·  mostra i fusi orari");
         m("OK  ·  hide time zones", "OK  ·  ocultar zonas horarias", "OK  ·  masquer les fuseaux horaires", "OK  ·  Zeitzonen ausblenden", "OK  ·  ocultar fusos horários", "OK  ·  nascondi i fusi orari");
+        m("Hold OK  ·  zoom in", "Mantén OK  ·  acercar", "Maintenir OK  ·  rapprocher", "OK halten  ·  heranzoomen", "Segure OK  ·  aproximar", "Tieni premuto OK  ·  avvicina");
+        m("Hold OK  ·  zoom out", "Mantén OK  ·  alejar", "Maintenir OK  ·  éloigner", "OK halten  ·  herauszoomen", "Segure OK  ·  afastar", "Tieni premuto OK  ·  allontana");
         m("OK  ·  choose", "OK  ·  elegir", "OK  ·  choisir", "OK  ·  auswählen", "OK  ·  escolher", "OK  ·  scegli");
 
         // ---- Globe

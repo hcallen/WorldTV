@@ -301,6 +301,8 @@ final class I18nAsia {
         a("Hold ▲  filters and time zones", "按住 ▲  筛选和时区", "▲ 長押し  絞り込みとタイムゾーン", "▲ 길게 누르기  필터와 시간대", "▲ दबाए रखें  फ़िल्टर और समय क्षेत्र", "Giữ ▲  bộ lọc và múi giờ", "กด ▲ ค้างไว้  ตัวกรองและเขตเวลา", "Tahan ▲  filter dan zona waktu");
         a("OK  ·  show time zones", "OK  ·  显示时区", "OK  ·  タイムゾーンを表示", "OK  ·  시간대 표시", "OK  ·  समय क्षेत्र दिखाएँ", "OK  ·  hiện múi giờ", "OK  ·  แสดงเขตเวลา", "OK  ·  tampilkan zona waktu");
         a("OK  ·  hide time zones", "OK  ·  隐藏时区", "OK  ·  タイムゾーンを隠す", "OK  ·  시간대 숨기기", "OK  ·  समय क्षेत्र छिपाएँ", "OK  ·  ẩn múi giờ", "OK  ·  ซ่อนเขตเวลา", "OK  ·  sembunyikan zona waktu");
+        a("Hold OK  ·  zoom in", "按住 OK  ·  拉近", "OK 長押し  ·  ズームイン", "OK 길게 누르기  ·  확대", "OK दबाए रखें  ·  ज़ूम इन", "Giữ OK  ·  phóng to", "กด OK ค้างไว้  ·  ซูมเข้า", "Tahan OK  ·  perbesar");
+        a("Hold OK  ·  zoom out", "按住 OK  ·  拉远", "OK 長押し  ·  ズームアウト", "OK 길게 누르기  ·  축소", "OK दबाए रखें  ·  ज़ूम आउट", "Giữ OK  ·  thu nhỏ", "กด OK ค้างไว้  ·  ซูมออก", "Tahan OK  ·  perkecil");
         a("OK  ·  choose", "OK  ·  选择", "OK  ·  選ぶ", "OK  ·  선택", "OK  ·  चुनें", "OK  ·  chọn", "OK  ·  เลือก", "OK  ·  pilih");
 
         // ---- Globe

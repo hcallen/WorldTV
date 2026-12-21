@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.View;
 import android.view.animation.AnimationUtils;
@@ -173,9 +174,16 @@ final class GlobeView extends View {
     };
     /** The ring round a chosen country smaller than it. */
     private static final int RING_DP = 14;
-    /** Where this frame's labels are (x, y, then the room each takes to its side and above), LABEL floats each. */
+    /** Where this frame's labels are (x, y, the room each takes to its side and above, then its half width and height), LABEL floats each. */
     private float[] placed = new float[0];
-    private static final int LABEL = 4;
+    private static final int LABEL = 6;
+    /** How many floats of placed this frame's labels fill. */
+    private int placedCount;
+    /** The chosen country as drawn this frame (with the ring round a tiny one), and the box round it; empty for none. */
+    private final android.graphics.Region chosenArea = new android.graphics.Region();
+    private final RectF chosenBounds = new RectF();
+    private final Rect ringBox = new Rect();
+    private final android.graphics.Region scratchArea = new android.graphics.Region(), clipArea = new android.graphics.Region();
     /** The times of the chosen country's time zones may reach this much over their sides: 1 not at all, less more. */
     private static final float CHOSEN_FIT = 0.6f;
     private final Paint labelText = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -795,14 +803,46 @@ final class GlobeView extends View {
         if (tell && listener != null) listener.onSelectionChanged(c);
     }
 
-    /** Zooms so the country fills a comfortable part of the free area: in for Luxembourg, out for Russia. */
+    /**
+     * Zooms so the country fills a comfortable part of the free area, with the land around it: in for Luxembourg, out
+     * for Russia, never more than {@link #MAX_ZOOM} (owner, 2026-12-21: half as far in as before, when it went up to 7).
+     */
     private double targetZoom(Country c, Rect area) {
         double base = baseRadius(w(), h());
         // Closer to one whose time zones show, so that their times have room.
-        double wantPx = Math.min(area.width(), area.height()) * (showsZones(c) ? 0.28 : 0.17);
+        double wantPx = Math.min(area.width(), area.height()) * (showsZones(c) ? 0.28 : 0.085);
         double r = Math.sin(Math.toRadians(Math.max(c.radiusDeg, 0.3)));
         // Zoomed out all the way (Russia, the United States), the whole globe fits in the free area too.
-        return Math.max(wholeEarth(area), Math.min(7, wantPx / (base * r)));
+        double want = wantPx / (base * r);
+        // Hold OK's close-up: CLOSE_UP times closer, a small country (held back by MAX_ZOOM) by up to twice as much again
+        // (owner, 2026-12-21: a bit more for small countries).
+        return Math.max(wholeEarth(area), Math.min(closeUp ? 2 * MAX_ZOOM : MAX_ZOOM, want)) * (closeUp ? CLOSE_UP : 1);
+    }
+
+    /** The closest the globe zooms in to a country, but for a small one's close-up. */
+    static final double MAX_ZOOM = 3.5;
+
+    /** How much closer Hold OK's close-up is than the usual distance (owner, 2026-12-21: 2 was too little). */
+    static final double CLOSE_UP = 3;
+
+    /** Whether Hold OK brought the chosen country close (owner, 2026-12-21): until the globe closes. */
+    private boolean closeUp;
+
+    boolean closeUp() {
+        return closeUp;
+    }
+
+    /** Hold OK: {@link #CLOSE_UP} times closer to the chosen country, or back out again; false with none chosen (All countries). */
+    boolean toggleCloseUp() {
+        if (selected == null) return false;
+        closeUp = !closeUp;
+        select(selected, true, false);
+        return true;
+    }
+
+    /** The globe opens at the usual distance again. */
+    void farView() {
+        closeUp = false;
     }
 
     /** Whether a country is drawn as the time zones inside it. */
@@ -1030,6 +1070,8 @@ final class GlobeView extends View {
         fillAll(canvas, zones, 0);
         fillAll(canvas, enclaves, 0);
         if (!outlines.isEmpty()) canvas.drawPath(outlines, stroke);
+        chosenArea.setEmpty();
+        chosenBounds.setEmpty();
         if (selected != null) {
             boolean zoned = showsZones(selected);
             shape(selected, cx, cy, R, cl, sl, cp, sp, w, h);
@@ -1046,6 +1088,7 @@ final class GlobeView extends View {
             }
             stroke.setStrokeWidth(2f * density);
             canvas.drawPath(path, stroke);
+            if (times != null) noteChosenArea(w, h);
             stroke.setColor(BORDER);
             stroke.setStrokeWidth(thin);
             for (Country c : countries) {
@@ -1058,15 +1101,55 @@ final class GlobeView extends View {
             if (px < RING_DP * density) {
                 marker.setStrokeWidth(2.5f * density);
                 float[] p = onScreen(selected, cx, cy, R, cl, sl, cp, sp);
-                if (p[2] >= 0) canvas.drawCircle(p[0], p[1], RING_DP * density, marker);
+                if (p[2] >= 0) {
+                    canvas.drawCircle(p[0], p[1], RING_DP * density, marker);
+                    if (times != null) { // the ring is the country's mark: no time over it either
+                        float ring = RING_DP * density + marker.getStrokeWidth();
+                        ringBox.set((int) (p[0] - ring), (int) (p[1] - ring), (int) Math.ceil(p[0] + ring), (int) Math.ceil(p[1] + ring));
+                        chosenArea.op(ringBox, android.graphics.Region.Op.UNION);
+                        chosenBounds.union(ringBox.left, ringBox.top, ringBox.right, ringBox.bottom);
+                    }
+                }
             }
         }
         drawLabels(canvas, times != null ? timeLabels : rankLabels, cx, cy, R, cl, sl, cp, sp, density);
     }
 
+    /** Where the chosen country lies this frame, as path has it drawn: no time goes over it (owner, 2026-12-21). */
+    private void noteChosenArea(int w, int h) {
+        path.computeBounds(chosenBounds, true);
+        clipArea.set(Math.max(0, (int) Math.floor(chosenBounds.left)), Math.max(0, (int) Math.floor(chosenBounds.top)),
+                Math.min(w, (int) Math.ceil(chosenBounds.right)), Math.min(h, (int) Math.ceil(chosenBounds.bottom)));
+        if (clipArea.isEmpty()) chosenArea.setEmpty();
+        else chosenArea.setPath(path, clipArea);
+    }
+
+    /** Whether a box on screen would cover any of the chosen country. */
+    private boolean coversChosen(float left, float top, float right, float bottom) {
+        if (chosenArea.isEmpty()) return false;
+        scratchArea.set((int) left, (int) top, (int) Math.ceil(right), (int) Math.ceil(bottom));
+        return scratchArea.op(chosenArea, android.graphics.Region.Op.INTERSECT);
+    }
+
+    /**
+     * Where the chosen country's own time goes, in at: under the country (or the ring round a tiny one), else over it,
+     * else to one side; never on it (owner, 2026-12-21). Only where none of those has room is it left on the country.
+     */
+    private void besideChosen(float[] at, float across, float up, float gap) {
+        RectF b = chosenBounds;
+        if (b.isEmpty()) return;
+        float x = at[0], y = at[1];
+        if (b.bottom + gap + 2 * up <= getHeight()) at[1] = b.bottom + gap + up;
+        else if (b.top - gap - 2 * up >= 0) at[1] = b.top - gap - up;
+        else if (b.right + gap + 2 * across <= getWidth()) at[0] = b.right + gap + across;
+        else if (b.left - gap - 2 * across >= 0) at[0] = b.left - gap - across;
+        if (at[0] != x || at[1] != y) at[0] = Math.max(across, Math.min(getWidth() - across, at[0]));
+    }
+
     /** The labels that fit beside each other: the chosen country's first, then in their order (the most watched, the largest). */
     private void drawLabels(Canvas canvas, List<Label> labels, float cx, float cy, float radius, float cl, float sl,
                             float cp, float sp, float density) {
+        placedCount = 0;
         if (labels.isEmpty()) return;
         if (placed.length < LABEL * labels.size()) placed = new float[LABEL * labels.size()];
         int used = 0, selectedIndex = -1;
@@ -1089,7 +1172,13 @@ final class GlobeView extends View {
                 // The chosen country's always has the main one, and those of its other time zones large enough.
                 if (primeTimesOnly && c != selected && !label.prime
                         || index != selectedIndex && size * point[2] < (c == selected ? CHOSEN_FIT * across : across)) continue;
-                if (c == selected && z == null && size < RING_DP * density) y += RING_DP * density + 1.5f * up; // under the ring round it
+                if (c == selected && z == null) { // beside the country, not on it
+                    spot[0] = x;
+                    spot[1] = y;
+                    besideChosen(spot, across, up, 4 * density);
+                    x = spot[0];
+                    y = spot[1];
+                } else if (c != selected && coversChosen(x - across, y - up, x + across, y + up)) continue; // another's
             }
             if (x < across || x > getWidth() - across || y < up || y > getHeight() - up) continue;
             boolean crowded = false;
@@ -1102,7 +1191,10 @@ final class GlobeView extends View {
             placed[used + 1] = y;
             placed[used + 2] = label.roomW;
             placed[used + 3] = label.roomH;
+            placed[used + 4] = across;
+            placed[used + 5] = up;
             used += LABEL;
+            placedCount = used;
             fill.setColor(0xFA101927);
             canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, fill);
             boolean plain = label.time && !primeTimesOnly; // prime time's amber only with its filter on
@@ -1115,7 +1207,7 @@ final class GlobeView extends View {
         marker.setColor(Color.WHITE);
     }
 
-    private final float[] tmp = new float[3];
+    private final float[] tmp = new float[3], spot = new float[2];
     private final double[] turned = new double[4];
 
     /**

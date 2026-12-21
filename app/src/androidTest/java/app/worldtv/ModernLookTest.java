@@ -184,7 +184,8 @@ public class ModernLookTest {
                 Layout l = keys.getLayout();
                 // What each line should start with: every key of the hints, in order (or a remark's words).
                 List<String> starts = new ArrayList<>();
-                for (String text : MainActivity.exploredKeys()) {
+                for (String text : MainActivity.exploredKeys((String) Reach.call(a, "globeZoomKey"))) {
+                    if (text == null) continue;
                     for (String[] item : KeyHints.parse(text)) starts.add(item[0] != null ? item[0] : item[1]);
                 }
                 StringBuilder lines = new StringBuilder();
@@ -192,9 +193,13 @@ public class ModernLookTest {
                     String line = keys.getText().subSequence(l.getLineStart(i), l.getLineEnd(i)).toString().trim();
                     lines.append(i < starts.size() && line.startsWith(starts.get(i)) ? "key" : "broken: " + line).append("; ");
                 }
-                seen.set(lines.toString());
+                StringBuilder all = new StringBuilder();
+                for (int i = 0; i < starts.size(); i++) all.append("key; ");
+                assertTrue("too few keys: " + starts, starts.size() >= 4);
+                seen.set(lines + "|" + all);
             });
-            assertEquals("key; key; key; key; ", seen.get());
+            String[] got = seen.get().split("\\|");
+            assertEquals(got[1], got[0]);
         }
     }
 }

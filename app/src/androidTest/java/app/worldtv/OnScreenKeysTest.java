@@ -783,7 +783,7 @@ public class OnScreenKeysTest {
             assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
             assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "globeOverlay")));
             assertEquals("the icon lit", Group.GLOBE, lit(scenario));
-            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").replace('\n', ' ').endsWith("OK open BACK show the menu"));
+            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").replace('\n', ' ').endsWith("OK open Hold OK zoom in BACK show the menu"));
             Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 3_000);
             for (int key : new int[]{KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT}) {
                 press(key);
@@ -810,7 +810,7 @@ public class OnScreenKeysTest {
             press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should close the menu", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 5_000));
             assertEquals("the card is back in its place", 0f, Reach.read(scenario, a -> ((View) Reach.field(a, "globeCard")).getTranslationX()), 0f);
-            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").replace('\n', ' ').endsWith("OK open BACK exit"));
+            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").replace('\n', ' ').endsWith("OK open Hold OK zoom in BACK exit"));
             press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should leave WorldTV now", Reach.waitUntil(() -> scenario.getState() != Lifecycle.State.RESUMED, 5000));
         }

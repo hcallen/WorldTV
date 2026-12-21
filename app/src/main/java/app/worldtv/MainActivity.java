@@ -3668,6 +3668,7 @@ public class MainActivity extends Activity {
         return heldKeyActs(e.getRepeatCount(), e.getEventTime(), actedAt, paceMs, SystemClock.uptimeMillis());
     }
     private final PressOrHold globeUp = new PressOrHold(); // holding ▲ on the globe goes up to the filters
+    private final PressOrHold globeOk = new PressOrHold(); // holding OK on the globe zooms in or out
     /** The filter of the Guide or the globe the menu was opened from, by its place in the row, or -1: none of them. */
     private int pageFilterAt = -1;
     /** {@link #pageFilterAt} for the Guide's search box. */
@@ -4346,6 +4347,7 @@ public class MainActivity extends Activity {
         exploredKeysText = text(HINT_SP, MUTED, false);
         exploredKeysText.setPadding(dp(4), dp(10), 0, 0);
         exploredKeysText.setLineSpacing(dp(2), 1f);
+        exploredKeysText.setMinLines(5); // the most its keys take (Hold OK's too): the list above never moves
         showExploredKeys(null);
         exploredPanel.addView(exploredKeysText);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(330), MATCH, Gravity.START);
@@ -4361,7 +4363,8 @@ public class MainActivity extends Activity {
      */
     private void showExploredKeys(View f) {
         String tab = tabName(f, exploredFilterRow);
-        UiWrites.setIfChanged(exploredKeysText, KeyHints.stacked(tab == null ? exploredKeys() : new String[]{tab,
+        if (tab == null) globeKeysForNone = globe.selected() == null;
+        UiWrites.setIfChanged(exploredKeysText, KeyHints.stacked(tab == null ? exploredKeys(globeZoomKey()) : new String[]{tab,
                 I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  other filters"), I18n.t("▼  back to the globe")}));
     }
 
@@ -4583,6 +4586,11 @@ public class MainActivity extends Activity {
         // The chosen country is centred beside whichever shows, clear of the card at its widest (a filter's name shown).
         globe.setCovers(dp(GLOBE_CARD_RESERVE_DP), globeCard, exploredPanel);
         globe.setListener(c -> {
+            // Hold OK zooms only with a country chosen: its key comes and goes with that, not on every hop.
+            if ((c == null) != globeKeysForNone) {
+                if (globeFromStats) showExploredKeys(getCurrentFocus());
+                else if (globe.hasFocus()) showGlobeKeys(false);
+            }
             if (c == null) { // All countries
                 UiWrites.setIfChanged(globeName, allCountries());
                 int total = globeTotal();
@@ -4715,6 +4723,8 @@ public class MainActivity extends Activity {
                 : radioMode && radioBrowse.country() != null ? radioBrowse.country()
                 : !radioMode && browseCountry != null ? browseCountry : deviceCountry();
         globeUp.reset();
+        globeOk.reset();
+        globe.farView(); // a close-up lasts until the globe closes
         if (!globeFromStats) listFromMenu = true; // BACK goes to the menu, never straight out of WorldTV
         showGlobeKeys(false);
         globeOverlay.setVisibility(View.VISIBLE);
@@ -4834,6 +4844,7 @@ public class MainActivity extends Activity {
     }
 
     private void showGlobeKeys(boolean filters) {
+        if (!filters) globeKeysForNone = globe.selected() == null;
         int n = globeFilterRow.getChildCount();
         boolean first = filters && n > 0 && globeFilterRow.getChildAt(0).hasFocus(); // the country
         // The last one is Time zones, which isn't a filter: the row is filters and it, so the keys say "the row".
@@ -4844,11 +4855,31 @@ public class MainActivity extends Activity {
                         I18n.t("◀  ·  move along the row"), I18n.t("▲ ▼ ▶  back to the globe"))
                 : filters ? KeyHints.stacked(I18n.t("OK  ·  choose"), I18n.t("◀ ▶  ·  move along the row"), I18n.t("▲ ▼  back to the globe"))
                 // The arrows are the globe's own: only BACK goes to the menu (owner, 2026-12-18). Stats' globe goes back to Stats.
-                : globeFromStats ? KeyHints.stacked(I18n.t("◀ ▲ ▼ ▶  next country"), I18n.t("OK  open   ·   BACK  close"))
+                : globeFromStats ? KeyHints.stacked(I18n.t("◀ ▲ ▼ ▶  next country"), globeZoomKey(), I18n.t("OK  open   ·   BACK  close"))
                 : KeyHints.stacked(I18n.t("◀ ▲ ▼ ▶  next country"), I18n.t("Hold ▲  filters and time zones"), I18n.t("OK  ·  open"),
-                        I18n.t(listFromMenu ? "BACK  ·  show the menu" : "BACK  ·  exit"));
+                        globeZoomKey(), I18n.t(listFromMenu ? "BACK  ·  show the menu" : "BACK  ·  exit"));
         // The card is narrow: the note goes under the keys, over as many lines as it needs.
         UiWrites.setIfChanged(globeKeys, filters && isAddedChip(globeFilterRow.getFocusedChild()) ? TextUtils.concat(keys, "\n", addedNote()) : keys);
+    }
+
+    /**
+     * OK on the globe, its own or Stats': held, three times as close to the country or back out again (owner, 2026-12-21),
+     * then its keys say what Hold OK does next; a press does what OK does when it is let go.
+     */
+    private void globeOkKey(KeyEvent e, boolean down, boolean up, Runnable keys, Runnable press) {
+        if (!down && !up) return;
+        int ok = globeOk.key(down, e.getRepeatCount(), e.isLongPress());
+        if (ok == PressOrHold.HOLD) {
+            if (globe.toggleCloseUp()) keys.run();
+        } else if (ok == PressOrHold.PRESS) press.run();
+    }
+
+    /** Whether the globe's own keys (or Stats' list's) were last put up for no country chosen, without Hold OK's. */
+    private boolean globeKeysForNone;
+
+    /** What Hold OK does on the globe next; nothing with no country chosen (All countries), where it does nothing. */
+    private String globeZoomKey() {
+        return globe.selected() == null ? null : I18n.t(globe.closeUp() ? "Hold OK  ·  zoom out" : "Hold OK  ·  zoom in");
     }
 
     /** The keys of the menu open over the globe, in the globe's card, which moves beside the menu meanwhile. */
@@ -13852,7 +13883,7 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                 case KeyEvent.KEYCODE_ENTER:
                 case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                    if (up) showExploredPlays();
+                    globeOkKey(e, down, up, () -> showExploredKeys(getCurrentFocus()), this::showExploredPlays);
                     return true;
                 case KeyEvent.KEYCODE_BACK:
                 case KeyEvent.KEYCODE_ESCAPE:
@@ -13884,7 +13915,7 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                 case KeyEvent.KEYCODE_ENTER:
                 case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                    if (up) {
+                    globeOkKey(e, down, up, () -> showGlobeKeys(false), () -> {
                         GlobeView.Country c = globe.selected();
                         if (c == null || c.group != null) { // none chosen: All countries, Search & browse with every one
                             hideGlobe();
@@ -13893,7 +13924,7 @@ public class MainActivity extends Activity {
                             listFromMenu = true;
                             openCountry(c != null ? c.group : null);
                         }
-                    }
+                    });
                     return true;
                 case KeyEvent.KEYCODE_BACK:
                 case KeyEvent.KEYCODE_ESCAPE:
@@ -14469,10 +14500,10 @@ public class MainActivity extends Activity {
     /** The height Refresh's note in the menu adds to its row (its text is the keys' size, smaller than the entries'). */
     private int menuNotePx;
 
-    /** The keys on the globe's list of countries you explored, each a line of its own. */
-    static String[] exploredKeys() {
+    /** The keys on the globe's list of countries you explored, each a line of its own; zoom is Hold OK's, or null. */
+    static String[] exploredKeys(String zoom) {
         return new String[]{I18n.t("▲ ▼  next country"), I18n.t("▲ at the top  ·  TV or radio"),
-                I18n.t("OK  what you played there   ·   BACK  close")};
+                I18n.t("OK  what you played there   ·   BACK  close"), zoom};
     }
 
     /** The Guide's note under its keys. */

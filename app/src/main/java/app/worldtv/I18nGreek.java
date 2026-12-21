@@ -303,6 +303,8 @@ final class I18nGreek {
         g("Hold ▲  filters and time zones", "Κράτα ▲  φίλτρα και ζώνες ώρας");
         g("OK  ·  show time zones", "OK  ·  εμφάνιση ζωνών ώρας");
         g("OK  ·  hide time zones", "OK  ·  απόκρυψη ζωνών ώρας");
+        g("Hold OK  ·  zoom in", "Κράτα OK  ·  μεγέθυνση");
+        g("Hold OK  ·  zoom out", "Κράτα OK  ·  σμίκρυνση");
         g("OK  ·  choose", "OK  ·  επιλογή");
 
         // ---- Globe

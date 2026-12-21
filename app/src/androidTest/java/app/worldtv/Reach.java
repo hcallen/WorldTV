@@ -16,6 +16,7 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -436,32 +437,26 @@ final class Reach {
     }
 
     /**
-     * A channel row's line (in a list or the Guide) as it reads on screen: its text, then each icon shown after it
-     * (🆕, prime time's: the Guide's only), with what is between kinds. Each icon shown is whole and after the text,
-     * however long that is.
+     * A channel row's line (in a list or the Guide) as it reads on screen: its text, then the text of anything else the
+     * row shows besides its name, with what is between kinds. Neither lists nor the Guide have icons at the end of a
+     * line (owner, 2026-12-20 and 2026-12-21): any that came back would show here.
      */
     static String rowLine(Object holder) {
-        TextView meta = (TextView) field(holder, "meta");
+        TextView meta = (TextView) field(holder, "meta"), name = (TextView) field(holder, "name");
         StringBuilder line = new StringBuilder(meta.getText());
-        for (String mark : new String[]{"added", "prime"}) {
-            if (!hasField(holder, mark)) continue; // a list's row: it has neither (owner, 2026-12-20)
-            TextView icon = (TextView) field(holder, mark);
-            if (icon.getVisibility() != View.VISIBLE) continue;
-            // Whole within the column that holds the line (rows at the list's edges are partly out of sight, up or down).
-            View column = (View) icon.getParent().getParent();
-            assertTrue(mark + " cut off: " + line + " (to " + place(icon).right + " of " + place(column).right + " px)",
-                    icon.getWidth() > 0 && place(icon).right <= place(column).right);
-            assertTrue(mark + " over the line: " + line, place(icon).left >= place(meta).right);
-            line.append(Channel.KINDS).append(icon.getText().toString().replace(Channel.KINDS, "")); // the list's has it in front
+        View row = meta;
+        while (row.getParent() instanceof View && !(row.getParent() instanceof android.widget.AbsListView)) row = (View) row.getParent();
+        for (TextView t : textsIn(row)) {
+            if (t != meta && t != name && t.isShown() && t.length() > 0) line.append(Channel.KINDS).append(t.getText());
         }
         return line.toString();
     }
 
-    private static boolean hasField(Object o, String name) {
-        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
-            for (Field f : c.getDeclaredFields()) if (f.getName().equals(name)) return true;
-        }
-        return false;
+    private static List<TextView> textsIn(View v) {
+        List<TextView> out = new ArrayList<>();
+        if (v instanceof TextView) out.add((TextView) v);
+        else if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) out.addAll(textsIn(((ViewGroup) v).getChildAt(i)));
+        return out;
     }
 
     /** A field of MainActivity or of one of its own parts (a pane, a Guide row). */

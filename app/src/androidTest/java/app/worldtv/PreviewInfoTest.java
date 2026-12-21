@@ -68,6 +68,8 @@ public class PreviewInfoTest {
                 assertEquals("Preview info test", ((TextView) Reach.field(a, "nowName")).getText().toString());
                 assertEquals("never watched, and it says something", "", line.getText().toString());
                 assertEquals("its place isn't kept", View.INVISIBLE, line.getVisibility());
+                // No program on now (no guide for it): no room kept for one either, unlike the watched line (owner, 2026-12-21).
+                assertEquals("room kept for a program it hasn't", View.GONE, ((View) Reach.field(a, "nowProgram")).getVisibility());
                 before[0] = places(a);
 
                 Stats stats = (Stats) Reach.field(a, "stats");

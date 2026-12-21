@@ -744,16 +744,15 @@ public class RecentlyAddedDeviceTest {
     }
 
     /** A line with 🆕 at its end, before prime time's icon if it has that too. */
+    /** Whether a row's line has an icon at its end: none has, in the lists or the Guide (owner, 2026-12-20 and 2026-12-21). */
     private static boolean marked(String line) {
-        String rest = line.endsWith("  ·  🌇") ? line.substring(0, line.length() - "  ·  🌇".length()) : line;
-        assertEquals("once, at the end: " + line, rest.indexOf("🆕"), rest.endsWith("  ·  🆕") ? rest.length() - 2 : -1);
-        return rest.endsWith("  ·  🆕");
+        return line.contains("🆕") || line.contains("🌇");
     }
 
     /**
-     * What the last update added has 🆕 at the end of its line (owner, 2026-12-20): in a channel's list of streams at
-     * the stream that came with it, and in the Guide's channel column before prime time's icon. The lists of channels
-     * and stations have neither icon (owner's choice the same day, after trying them there).
+     * What the last update added has 🆕 at the end of its line (owner, 2026-12-20) only in a channel's list of streams,
+     * at the stream that came with it. The lists of channels and stations have neither icon (owner's choice the same
+     * day, after trying them there), nor has the Guide's channel column (owner, 2026-12-21).
      */
     /** New in the Guide: a row tied to one of its channel's streams goes by that stream, by what the test added. */
     private boolean newInGuide(Channel r) {
@@ -778,7 +777,7 @@ public class RecentlyAddedDeviceTest {
                 for (Map.Entry<Integer, Object> e : Reach.channelHolders(a).entrySet()) {
                     Channel c = shown.get(e.getKey());
                     String line = Reach.rowLine(e.getValue());
-                    assertFalse("no icon in the lists: " + c.name + ": " + line, line.contains("🆕") || line.contains("🌇"));
+                    assertFalse("no icon in the lists: " + c.name + ": " + line, marked(line));
                     if (c.added) yes++;
                     else no++;
                 }
@@ -800,7 +799,7 @@ public class RecentlyAddedDeviceTest {
                 if (old != null) for (int i = 0; i < old.sources.size(); i++) assertFalse((String) Reach.call(a, "streamRow", old, i), ((String) Reach.call(a, "streamRow", old, i)).contains("🆕"));
             });
 
-            // The Guide: a place of its own at the end of the channel's line, which is cut off before it.
+            // The Guide: no icon, on new channels as on the others.
             scenario.onActivity(a -> Reach.call(a, "showGuide"));
             assertTrue("the Guide's rows", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() > 20, 90_000));
             // To the first new channel, again until it stays in view: the Guide can put its highlight back on what
@@ -825,7 +824,7 @@ public class RecentlyAddedDeviceTest {
                     int at = list.getFirstVisiblePosition() + i;
                     if (h == null || !h.getClass().getSimpleName().equals("GuideHolder") || at >= rows.size()) continue;
                     boolean added = newInGuide(rows.get(at));
-                    assertEquals(rows.get(at).name, added, marked(Reach.rowLine(h)));
+                    assertFalse(rows.get(at).name + ", new or not: " + Reach.rowLine(h), marked(Reach.rowLine(h)));
                     if (added) yes++;
                     else no++;
                 }
@@ -882,7 +881,7 @@ public class RecentlyAddedDeviceTest {
             scenario.onActivity(a -> {
                 for (Map.Entry<Integer, Object> e : Reach.channelHolders(a).entrySet()) {
                     String line = Reach.rowLine(e.getValue());
-                    assertFalse("a new station: " + line, line.contains("🆕") || line.contains("🌇"));
+                    assertFalse("a new station: " + line, marked(line));
                 }
                 Reach.call(a, "setAddedOnly", false);
                 Reach.call(a, "switchMode", false);

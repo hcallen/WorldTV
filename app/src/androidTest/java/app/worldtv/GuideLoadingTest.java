@@ -305,7 +305,7 @@ public class GuideLoadingTest {
                     Guide.Program[] all = (Guide.Program[]) Reach.call(a, "guidePrograms", i);
                     Guide.Program now = all == null ? null : Guide.now(all, System.currentTimeMillis());
                     if (now == null || now.description.isEmpty() || now.stop - System.currentTimeMillis() < 120_000) continue;
-                    expected.set(now.title + "  ·  " + now.description);
+                    expected.set(now.title + "\n" + now.description);
                     Reach.call(a, "playFromGuide", i); // in the preview
                     return true;
                 }
@@ -327,7 +327,7 @@ public class GuideLoadingTest {
                 android.text.style.ForegroundColorSpan[] white = styled.getSpans(0, styled.length(), android.text.style.ForegroundColorSpan.class);
                 assertEquals("the title is set apart", 1, white.length);
                 assertEquals("in white", Palette.TEXT, white[0].getForegroundColor());
-                assertEquals("the title, all of it", expected.get().substring(0, expected.get().indexOf("  ·  ")),
+                assertEquals("the title, all of it", expected.get().substring(0, expected.get().indexOf('\n')),
                         styled.subSequence(styled.getSpanStart(white[0]), styled.getSpanEnd(white[0])).toString());
                 assertTrue("space above it", line.getPaddingTop() > 0);
                 View keys = (View) Reach.field(a, "hintsView");
@@ -336,7 +336,42 @@ public class GuideLoadingTest {
                 assertTrue("cut short with room for more: " + text.getLineCount() + " lines, keys end at " + keys.getBottom() + " of " + panel.getHeight(),
                         text.getEllipsisCount(last) == 0 || keys.getBottom() + line.getLineHeight() > panel.getHeight());
             });
+            // Shown, it is left alone: nothing laid out again while the screen is idle (owner, 2026-12-17: audit the UI).
+            // Once the picture shows and the play counts (10 s on, the watched line comes): those are real updates.
+            assertTrue("the preview never played", Reach.waitFor(scenario, a -> {
+                Object pane = Reach.call(a, "active");
+                return !((View) Reach.field(pane, "spinner")).isShown() && (boolean) Reach.call(pane, "running")
+                        && ((View) Reach.field(a, "nowWatched")).isShown();
+            }, 60_000));
+            SystemClock.sleep(1_000);
+            int[] layouts = {0};
+            java.util.Map<View, String> seen = new java.util.HashMap<>();
+            List<String> changed = new ArrayList<>();
+            View[] root = {null};
+            scenario.onActivity(a -> snap(root[0] = a.getWindow().getDecorView(), seen, null));
+            android.view.ViewTreeObserver.OnGlobalLayoutListener count = () -> {
+                layouts[0]++;
+                snap(root[0], seen, changed);
+            };
+            scenario.onActivity(a -> a.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(count));
+            SystemClock.sleep(5_000);
+            scenario.onActivity(a -> {
+                a.getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(count);
+                assertEquals("laid out again while idle: " + changed, 0, layouts[0]);
+            });
         }
+    }
+
+    /** Where each view is and what it says, or that it is hidden; with {@code changed}, notes what differs from before. */
+    private static void snap(View v, java.util.Map<View, String> seen, List<String> changed) {
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        String now = v.getVisibility() != View.VISIBLE ? "hidden" : at[0] + "," + at[1] + " " + v.getWidth() + "x" + v.getHeight()
+                + (v instanceof TextView ? " " + ((TextView) v).getText() : "");
+        String was = seen.put(v, now);
+        if (changed != null && !now.equals(was)) changed.add(v.getClass().getSimpleName() + ": " + was + " -> " + now);
+        if (v.getVisibility() != View.VISIBLE || !(v instanceof ViewGroup)) return;
+        for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) snap(((ViewGroup) v).getChildAt(i), seen, changed);
     }
 
     /** The line for now stays under the times over the Guide: shortly after a half hour it would go through one. */

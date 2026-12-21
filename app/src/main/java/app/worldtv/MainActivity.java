@@ -6438,23 +6438,10 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The icons at the end of a channel's line in the Guide: 🆕 when an update added it, or a stream of it, within the days chosen, then
-     * prime time's. The lists of channels and stations have neither (owner, 2026-12-20).
-     */
-    private void bindMarks(TextView added, TextView prime, Channel c) {
-        setVisible(added, isNew(c));
-        setVisible(prime, !c.countryName.isEmpty() && primeNow(c.country));
-    }
-
-    /**
      * Whether an update of the lists added this channel within the days chosen, as Recently added lets it through: one tied to one of
      * its streams (in a group, or a Guide row of the stream that plays) goes by that stream; a station by the stations kept new.
+     * As one look at what is new has it: a whole list goes by one, never partly by the one before (a mark run out meanwhile).
      */
-    private boolean isNew(Channel c) {
-        return isNew(c, tv.data());
-    }
-
-    /** As one look at what is new has it: a whole list goes by one, never partly by the one before (a mark run out meanwhile). */
     static boolean isNew(Channel c, TvRepository.Data d) {
         if (c.radio) return c.added;
         if (d == null) return false;
@@ -6586,7 +6573,6 @@ public class MainActivity extends Activity {
     private void markPrimeRows() {
         if (!fullscreen) refreshVisibleChannelRows(channelList, shownCountries, shown, ROW_META, null);
         if (splitPickerShowing()) refreshVisibleChannelRows(splitPickerList, splitPickerCountries, splitPickerChannels, ROW_META, null);
-        if (guideShowing()) refreshVisibleGuideRows();
         if (listPickerShowing() && listPickerCountries) listPickerAdapter.notifyDataSetChanged();
     }
 
@@ -6599,7 +6585,7 @@ public class MainActivity extends Activity {
         if (guideShowing()) listGuide();
     }
 
-    /** The ▶ and the prime time marks on visible Guide rows, without notifying the adapter. */
+    /** The ▶ on visible Guide rows, without notifying the adapter. */
     private void refreshVisibleGuideRows() {
         if (guideList == null) return;
         Channel now = current();
@@ -6615,24 +6601,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** An icon at the end of a Guide row's line, in a place of its own: the line is cut off before it, never the icon. */
-    private TextView guideMark(String icon, LinearLayout line) {
-        TextView t = text(SUB_SP, MUTED, false);
-        t.setText(icon);
-        t.setPadding(dp(6), 0, 0, 0);
-        t.setVisibility(View.GONE);
-        line.addView(t);
-        return t;
-    }
-
     /**
      * A Guide row's channel. Each guide that arrives binds the rows again: the same text set again would start it
-     * scrolling over. Its column is narrow: prime time's icon has a place of its own, or it would be cut off with the line.
+     * scrolling over. No icons at the end of its line, neither prime time's nor 🆕 (owner, 2026-12-21).
      */
     private void bindGuideChannel(GuideHolder h, Channel c, Channel now) {
         UiWrites.setIfChanged(h.name, now != null && c.key().equals(now.key()) ? "▶  " + c.name : c.name);
         UiWrites.setIfChanged(h.meta, c.meta());
-        bindMarks(h.added, h.prime, c);
     }
 
     /**
@@ -8581,7 +8556,7 @@ public class MainActivity extends Activity {
 
     private static final class GuideHolder {
         ImageView logo;
-        TextView name, meta, added, prime;
+        TextView name, meta;
         GuideTimeline programs;
         Guide.Ref ref;
     }
@@ -8801,11 +8776,7 @@ public class MainActivity extends Activity {
         h.name = marquee(text(14, TEXT, true), false);
         h.meta = marquee(text(SUB_SP, MUTED, false), false);
         names.addView(h.name);
-        LinearLayout line = new LinearLayout(this);
-        line.addView(h.meta, new LinearLayout.LayoutParams(0, WRAP, 1));
-        h.added = guideMark("🆕", line); // before prime time's, which is always at the very end
-        h.prime = guideMark("🌇", line);
-        names.addView(line);
+        names.addView(h.meta);
         channel.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(GUIDE_NAMES), MATCH);
         clp.rightMargin = dp(6);
@@ -11064,7 +11035,7 @@ public class MainActivity extends Activity {
 
     /**
      * Under the preview, below the stream's info: the program on now, its title and description, whole (owner,
-     * 2026-12-20). For TV a line is kept for it while there is none; a station has its song line instead. Left alone
+     * 2026-12-20). Without one it takes no room (owner, 2026-12-21); a station has its song line instead. Left alone
      * in full screen: coverBrowse() brings it up to date when the browse screen shows again.
      */
     private void showPreviewProgram() {
@@ -11080,7 +11051,8 @@ public class MainActivity extends Activity {
             says = styled;
         }
         UiWrites.setIfChanged(nowProgram, says);
-        int show = p.channel.radio ? View.GONE : line.isEmpty() ? View.INVISIBLE : View.VISIBLE;
+        // No room kept for it when there is none: the lines below move up (owner, 2026-12-21).
+        int show = line.isEmpty() ? View.GONE : View.VISIBLE;
         if (nowProgram.getVisibility() != show) nowProgram.setVisibility(show);
         // The next one, as this one ends: only while it is in sight.
         if (program != null && nowName.isShown()) ui.postDelayed(previewProgramBoundary, program.stop - System.currentTimeMillis() + 1);
@@ -11108,10 +11080,13 @@ public class MainActivity extends Activity {
     /** In front of the watched line under the preview and in the Guide: Recent's icon. */
     static final String WATCHED_MARK = "🕘  ";
 
-    /** The preview's program line: "Title · description", as full screen shows them; empty when that would show none. */
+    /**
+     * The preview's program: its title, and its description on the lines below (owner, 2026-12-21), as full screen
+     * shows them; empty when that would show none.
+     */
     static String previewProgramLine(Guide.Program p) {
         String[] lines = programLines(p);
-        return lines[0].isEmpty() ? "" : lines[0] + Channel.KINDS + lines[1];
+        return lines[0].isEmpty() ? "" : lines[0] + "\n" + lines[1];
     }
 
     /** The program's title and, on its own line below, its description; both empty without a description. */
@@ -12392,17 +12367,9 @@ public class MainActivity extends Activity {
             status(failedMessage());
         }
 
-        /** The next stream to try, those that worked the last time first, or -1 when all have failed now. */
+        /** The next stream to try ({@link MainActivity#backupStream}), or -1 when all have failed now. */
         private int nextStream() {
-            int n = channel.sources.size(), marked = -1;
-            java.util.Set<String> elsewhere = streamsOnScreen(this);
-            for (int k = 1; k < n; k++) {
-                int i = (sourceIndex + k) % n;
-                if (streamsFailed.get(i) || elsewhere.contains(channel.sources.get(i).url)) continue;
-                if (!stats.streamFailing(channel, i)) return i;
-                if (marked < 0) marked = i;
-            }
-            return marked;
+            return backupStream(channel, sourceIndex, streamsFailed, streamsOnScreen(this), i -> stats.streamFailing(channel, i));
         }
 
         private String failedMessage() {
@@ -12889,6 +12856,28 @@ public class MainActivity extends Activity {
         java.util.Set<String> out = new java.util.HashSet<>();
         for (Pane p : panes) if (p != but && p.address() != null) out.add(p.address());
         return out;
+    }
+
+    /**
+     * The stream to try after {@code from} fails, or -1 when none is left: one of its own feed first, which shows the
+     * same programs (the Guide's, when it was played from there: owner, 2026-12-21), then any other; within each, one
+     * that worked the last time before one that didn't, in the channel's order after {@code from}. Not one that has
+     * failed now, nor one another pane plays.
+     */
+    static int backupStream(Channel c, int from, java.util.BitSet failedNow, java.util.Set<String> elsewhere,
+                            java.util.function.IntPredicate failedBefore) {
+        int n = c.sources.size(), best = -1, bestRank = Integer.MAX_VALUE;
+        String feed = from >= 0 && from < n ? c.sources.get(from).feed : null;
+        for (int k = 1; k < n; k++) {
+            int i = (from + k) % n;
+            if (failedNow.get(i) || elsewhere.contains(c.sources.get(i).url)) continue;
+            int rank = (feed != null && feed.equals(c.sources.get(i).feed) ? 0 : 2) + (failedBefore.test(i) ? 1 : 0);
+            if (rank < bestRank) {
+                best = i;
+                bestRank = rank;
+            }
+        }
+        return best;
     }
 
     /**

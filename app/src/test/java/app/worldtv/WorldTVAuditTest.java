@@ -3204,10 +3204,10 @@ public class WorldTVAuditTest {
         assertArrayEquals(new String[]{"", ""}, MainActivity.programLines(new Guide.Program(0, 1, "News")));
     }
 
-    /** Under the preview the program on now: its title, then its description, with no icon (owner, 2026-12-20). */
+    /** Under the preview the program on now: its title, then its description on the line below, no icon (owner, 2026-12-20/21). */
     @Test
     public void thePreviewsProgramLineIsTheTitleThenTheDescription() {
-        assertEquals("Citizen Ruth  ·  An outrageous satire.",
+        assertEquals("Citizen Ruth\nAn outrageous satire.",
                 MainActivity.previewProgramLine(new Guide.Program(0, 1, "Citizen Ruth", "An outrageous satire.")));
         // Nothing on, or no description: as in full screen, no line.
         assertEquals("", MainActivity.previewProgramLine(null));

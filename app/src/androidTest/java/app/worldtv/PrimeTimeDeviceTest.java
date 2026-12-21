@@ -288,31 +288,19 @@ public class PrimeTimeDeviceTest {
                 return !list.isEmpty() && list.size() < rows && Reach.chip(a, "guideFilters", "prime").isSelected();
             }));
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            // Its rows have no icon at the end of their line, in prime time as they all are (owner, 2026-12-21).
             scenario.onActivity(a -> {
                 ViewGroup list = (ViewGroup) Reach.field(a, "guideList");
                 assertTrue(list.getChildCount() > 0);
+                int read = 0;
                 for (int i = 0; i < list.getChildCount(); i++) {
-                    View meta = (View) Reach.field(list.getChildAt(i).getTag(), "meta"), mark = (View) Reach.field(list.getChildAt(i).getTag(), "prime");
-                    assertTrue("the Guide's rows are marked too", mark.isShown());
-                    assertEquals(MARK, ((TextView) mark).getText().toString());
-                    // At the end of its line, whole, however long the line is: the channel's column is narrow.
-                    android.graphics.Rect seen = new android.graphics.Rect();
-                    assertTrue(mark.getGlobalVisibleRect(seen));
-                    assertEquals("cut off", mark.getWidth(), seen.width());
-                    assertTrue("over the line", Reach.place(mark).left >= Reach.place(meta).right);
+                    Object row = list.getChildAt(i).getTag();
+                    if (row == null || !row.getClass().getSimpleName().equals("GuideHolder")) continue;
+                    String line = Reach.rowLine(row);
+                    assertFalse("an icon in the Guide: " + line, line.contains(MARK));
+                    read++;
                 }
-            });
-            // 11 PM in Paris: over there, and the rows on screen say so without being listed again.
-            scenario.onActivity(a -> {
-                paris(23, 0);
-                ((Runnable) Reach.field(a, "primeTick")).run();
-                ListView list = (ListView) Reach.field(a, "guideList");
-                for (int i = 0; i < list.getChildCount(); i++) {
-                    boolean still = PrimeTime.now(Reach.guideChannels(a).get(list.getFirstVisiblePosition() + i).country);
-                    assertEquals(still, ((View) Reach.field(list.getChildAt(i).getTag(), "prime")).getVisibility() == View.VISIBLE);
-                }
-                paris(21, 0);
-                ((Runnable) Reach.field(a, "primeTick")).run();
+                assertTrue("no Guide rows to read", read > 0);
             });
             scenario.onActivity(a -> {
                 Reach.call(a, "closePage");

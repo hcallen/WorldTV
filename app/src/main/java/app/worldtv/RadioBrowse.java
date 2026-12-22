@@ -112,7 +112,12 @@ final class RadioBrowse {
                   java.util.function.Consumer<List<Channel>> raw) throws IOException {
             RadioRepository.PageListener page = added -> {
                 raw.accept(added);
-                return listener.onPage(filter(added));
+                List<Channel> left = filter(added);
+                // What their names are sorted by is made here, on the thread that reads the directory: the screen's
+                // own thread puts each page into its list A to Z, and making 2,000 of them there held it up while
+                // something played.
+                I18n.sortKeysAhead(left);
+                return listener.onPage(left);
             };
             if (added) page.onPage(radio.added());
             else if (country != null) radio.byCountry(country, page);

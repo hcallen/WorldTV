@@ -34,13 +34,18 @@ final class ChannelGroups {
 
     /** An entry's key: the channel's, and the address of the stream it is tied to, if any. */
     static String entryKey(Channel c) {
-        return c.groupStream() < 0 ? c.key() : c.key() + "\n" + c.groupStreamUrl();
+        return c.groupStream() < 0 ? c.key() : streamKey(c, c.groupStreamUrl());
+    }
+
+    /** The key of one stream of a channel, by its address. */
+    private static String streamKey(Channel c, String url) {
+        return c.key() + "\n" + url;
     }
 
     /** The key of this stream of the channel (-1, or a channel with one stream: the channel). */
     private static String entryKey(Channel c, int stream) {
         return stream < 0 || stream >= c.sources.size() || c.sources.size() < 2 ? c.key()
-                : c.key() + "\n" + c.sources.get(stream).url;
+                : streamKey(c, c.sources.get(stream).url);
     }
 
     private final SharedPreferences prefs;
@@ -178,10 +183,21 @@ final class ChannelGroups {
         return out;
     }
 
-    /** The entry of this stream, or one an older version added without saying which stream. */
+    /**
+     * The entry of this stream, or one an older version added without saying which stream. An update of the lists
+     * may have given the channel more streams or fewer since it was added: a stream added by itself is still that
+     * one once it is the channel's only stream, and a channel added while it had one stream is that stream, not the
+     * ones that came later.
+     */
     private static Channel find(Entry e, Channel c, int stream) {
         Channel tied = e.channels.get(entryKey(c, stream));
-        return tied != null ? tied : e.channels.get(c.key());
+        if (tied != null) return tied;
+        int n = c.sources.size();
+        String url = stream >= 0 && stream < n ? c.sources.get(stream).url : n == 1 ? c.sources.get(0).url : null;
+        if (n == 1 && (tied = e.channels.get(streamKey(c, url))) != null) return tied;
+        Channel whole = e.channels.get(c.key());
+        boolean another = whole != null && n > 1 && url != null && whole.sources.size() == 1 && !url.equals(whole.sources.get(0).url);
+        return another ? null : whole;
     }
 
     List<Channel> list(String name, boolean radio) {
@@ -345,6 +361,7 @@ final class ChannelGroups {
     }
 
     private void save() {
+        if (PrefWrites.stale(prefs, "groups")) return; // a backup was just restored: these groups are the ones from before
         JSONArray a = new JSONArray();
         try {
             for (Entry e : all) {

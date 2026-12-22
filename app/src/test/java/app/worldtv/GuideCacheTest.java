@@ -34,9 +34,9 @@ public class GuideCacheTest {
         s.put("B.us", new Guide.Program[]{new Guide.Program(t - 600_000, t + 7_200_000, longTitle.toString(), "Ünïcödé ✓")});
         s.put("C.us", new Guide.Program[0]);
         File f = temp();
-        Guide.writeSchedule(s, f, FILE, DAY);
+        Guide.writeSchedule(s, f, FILE, DAY, null);
 
-        Map<String, Guide.Program[]> back = Guide.readSchedule(f, FILE, DAY / 2); // kept for longer than asked: fine
+        Map<String, Guide.Program[]> back = Guide.readSchedule(f, FILE, DAY / 2, null, false); // kept for longer than asked: fine
         assertEquals(3, back.size());
         Guide.Program[] a = back.get("A.us@SD");
         assertEquals(2, a.length);
@@ -55,7 +55,7 @@ public class GuideCacheTest {
         assertEquals("Ünïcödé ✓", b.description);
         assertEquals(0, back.get("C.us").length);
 
-        assertEquals(2, Guide.readSchedule(f, FILE, DAY).get("A.us@SD").length); // exactly as far ahead
+        assertEquals(2, Guide.readSchedule(f, FILE, DAY, null, false).get("A.us@SD").length); // exactly as far ahead
         assertOutdated(f, FILE, DAY + 1); // kept for a shorter time than asked for now
         assertOutdated(f, "https://example.org/other.xml", DAY); // another file's programs
     }
@@ -78,20 +78,53 @@ public class GuideCacheTest {
         Map<String, Guide.Program[]> s = new HashMap<>();
         s.put("A.us", new Guide.Program[]{new Guide.Program(1000, 2000, "News")});
         File f = temp();
-        Guide.writeSchedule(s, f, FILE, DAY);
+        Guide.writeSchedule(s, f, FILE, DAY, null);
         byte[] all = Files.readAllBytes(f.toPath());
         Files.write(f.toPath(), java.util.Arrays.copyOf(all, all.length - 2));
         try {
-            Guide.readSchedule(f, FILE, DAY);
+            Guide.readSchedule(f, FILE, DAY, null, false);
             fail("a file cut short was read");
         } catch (IOException expected) {
             // downloaded again
         }
     }
 
+    /**
+     * Once an index is read, the programs kept of guide files it no longer names are deleted; those of the files it
+     * names stay however old (they are shown while a download fails), and nothing else in the folder is touched.
+     */
+    @Test
+    public void programsKeptOfGuidesTheIndexNoLongerNamesAreDeleted() throws Exception {
+        File dir = Fakes.tempDir();
+        String a = "https://example.org/a.xml", b = "https://example.org/b.xml.gz", dropped = "https://example.org/gone.xml";
+        Files.write(new File(dir, "guides.txt").toPath(), ("Alpha.us\tSD\t" + a + "\tA1\n" + "Bravo.us\t\t" + b + "\tB1\n")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Guide g = new Guide(dir);
+        try {
+            Map<String, Guide.Program[]> s = new HashMap<>();
+            s.put("A1", new Guide.Program[]{new Guide.Program(1000, 2000, "News")});
+            for (String file : new String[]{a, b, dropped}) Guide.writeSchedule(s, g.cacheFile(file), file, DAY, null);
+            assertTrue("a month old, still in the index", g.cacheFile(b).setLastModified(System.currentTimeMillis() - 30 * DAY));
+            // Not programs kept: a download still being written, files of other names.
+            String[] others = {"guides.txt", g.cacheFile(dropped).getName() + ".4711.part", "gzz.bin", "notes.bin", "g12.bin.old"};
+            for (int i = 1; i < others.length; i++) Files.write(new File(dir, others[i]).toPath(), new byte[]{1});
+
+            // Read from disk; a refresh, if one is due, can't be had here: the index on disk is used all the same.
+            g.loadIndex("http://127.0.0.1:9/guides.json", true);
+
+            assertTrue(g.hasIndex());
+            assertFalse("no longer in the index", g.cacheFile(dropped).exists());
+            assertTrue("in the index", g.cacheFile(a).exists());
+            assertTrue("in the index, however old", g.cacheFile(b).exists());
+            for (String other : others) assertTrue(other, new File(dir, other).exists());
+        } finally {
+            g.shutdown();
+        }
+    }
+
     private static void assertOutdated(File f, String file, long ahead) {
         try {
-            Guide.readSchedule(f, file, ahead);
+            Guide.readSchedule(f, file, ahead, null, false);
             fail("read for " + file + " " + ahead);
         } catch (IOException e) {
             assertEquals("Outdated", e.getMessage());

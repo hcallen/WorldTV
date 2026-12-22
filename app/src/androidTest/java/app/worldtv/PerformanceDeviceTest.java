@@ -196,7 +196,7 @@ public class PerformanceDeviceTest {
             SharedPreferences prefs = Reach.prefs("worldtv");
             putBack.add(Reach.keep(prefs, "recents"));
             putBack.add(Reach.keep(prefs, "last"));
-            putBack.add(Reach.keep(prefs, "stats"));
+            putBack.add(Reach.keep(Reach.statsPrefs(), Stores.STATS));
             int[] fills = new int[2];
             int[] guideNotifyOnZap = new int[1];
             AtomicReference<String> zapRow0 = new AtomicReference<>(), zapRow1 = new AtomicReference<>();
@@ -293,7 +293,7 @@ public class PerformanceDeviceTest {
             SharedPreferences prefs = Reach.prefs("worldtv");
             putBack.add(Reach.keep(prefs, "recents"));
             putBack.add(Reach.keep(prefs, "last"));
-            putBack.add(Reach.keep(prefs, "stats"));
+            putBack.add(Reach.keep(Reach.statsPrefs(), Stores.STATS));
 
             String artUrl = "https://i.iheart.com/v3/catalog/track/440475016?ops=fit(200,200),format(%22jpeg%22)";
             String stationLogo = "https://192.0.2.1/station-logo.png";
@@ -348,7 +348,7 @@ public class PerformanceDeviceTest {
             SharedPreferences state = Reach.prefs("worldtv_state");
             putBack.add(Reach.keep(prefs, "recents"));
             putBack.add(Reach.keep(prefs, "last"));
-            putBack.add(Reach.keep(prefs, "stats"));
+            putBack.add(Reach.keep(Reach.statsPrefs(), Stores.STATS));
             putBack.add(Reach.keep(state, "recentSearchesTv"));
             int[] collapsedVis = new int[3], expandedVis = new int[2], listTop = new int[2], onPillVis = {-1, -1};
             List<String> tags = new ArrayList<>();

@@ -226,6 +226,22 @@ public class Channel {
         return left.isEmpty() || left.size() == 1 && left.get(0) == keep && hidden.test(this, keep) ? all : left;
     }
 
+    /**
+     * The number a stream has in a list of some of them: its place among the ones to choose from and the ones
+     * listed, in the channel's order, so no two rows share a number (the list can have streams that are hidden
+     * otherwise: the one playing, or the only ones left when the others play in other panes).
+     */
+    static int streamNumberAmong(java.util.SortedSet<Integer> numbered, int stream) {
+        return numbered.headSet(stream).size() + 1;
+    }
+
+    /** The streams a list of some of them numbers ({@link #streamNumberAmong}): worked out once for the whole list. */
+    java.util.SortedSet<Integer> streamsNumbered(List<Integer> listed) {
+        java.util.TreeSet<Integer> all = new java.util.TreeSet<>(streams(-1));
+        all.addAll(listed);
+        return all;
+    }
+
     /** "Stream 2 of 5", among the ones to choose from. */
     String streamNumber(int stream) {
         List<Integer> streams = streams(stream);

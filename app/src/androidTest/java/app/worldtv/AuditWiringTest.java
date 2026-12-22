@@ -374,6 +374,8 @@ public class AuditWiringTest {
     public void whatPlaysOnAfterClearStatsIsWatchedAgain() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
+            // From nothing: a test before this one may have watched the same channel and left its count.
+            scenario.onActivity(a -> Reach.call(a, "clearStats"));
             Reach.playFullScreen(scenario, 10);
             assertTrue("nothing played for ten seconds", Reach.waitFor(scenario, a -> timesWatched(a) == 1, 120_000));
             scenario.onActivity(a -> {

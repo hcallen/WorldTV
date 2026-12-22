@@ -172,10 +172,10 @@ public class PreviewInfoTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             assertTrue("the browse screen isn't showing", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "fullscreen") && settled(a)));
-            String[] before = new String[1];
+            CharSequence[] was = new CharSequence[1];
             scenario.onActivity(a -> {
-                before[0] = places(a);
                 TextView meta = (TextView) Reach.field(a, "nowMeta");
+                was[0] = meta.getText();
                 StringBuilder longer = new StringBuilder(meta.getText());
                 while (meta.getPaint().measureText(longer.toString()) < 3 * meta.getWidth()) longer.append("  ·  News / Documentary / 1080p");
                 meta.setText(longer);
@@ -192,8 +192,16 @@ public class PreviewInfoTest {
                 TextView meta = (TextView) Reach.field(a, "nowMeta");
                 assertEquals("the details went onto more lines", 1, meta.getLineCount());
                 assertTrue("the details weren't too long for the test", meta.getLayout().getLineWidth(0) > meta.getWidth());
-                assertEquals("the lines under the preview moved for long details", before[0], places(a));
             });
+            // Against the short details put back right away, not what was there at the start: the program on now can
+            // arrive while this runs, and takes its own lines.
+            String[] longOnes = new String[1];
+            scenario.onActivity(a -> {
+                longOnes[0] = places(a);
+                ((TextView) Reach.field(a, "nowMeta")).setText(was[0]);
+            });
+            assertTrue(Reach.waitFor(scenario, PreviewInfoTest::settled));
+            scenario.onActivity(a -> assertEquals("the lines under the preview moved for long details", places(a), longOnes[0]));
         }
     }
 }

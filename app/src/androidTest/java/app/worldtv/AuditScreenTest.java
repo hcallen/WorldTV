@@ -240,7 +240,7 @@ public class AuditScreenTest {
     @Test
     public void aChannelThatPlaysInAnotherPaneHasntFailed() {
         Reach.prefs("worldtv").edit().putString("set_hideFailed", "on").commit();
-        Runnable stats = Reach.keep(Reach.prefs("worldtv"), "stats");
+        Runnable stats = Reach.keep(Reach.statsPrefs(), Stores.STATS);
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Channel c = Reach.read(scenario, a -> Reach.channels(a, x -> x.sources.size() == 2 && x.streams(-1).size() == 2
@@ -285,7 +285,7 @@ public class AuditScreenTest {
     /** OK on a group's row whose stream failed goes to the pane playing its backup, and leaves multi-view as it is. */
     @Test
     public void okOnAGroupsRowGoesToThePanePlayingItsBackup() {
-        Runnable groups = Reach.keep(Reach.prefs("worldtv"), "groups"), stats = Reach.keep(Reach.prefs("worldtv"), "stats");
+        Runnable groups = Reach.keep(Reach.prefs("worldtv"), "groups"), stats = Reach.keep(Reach.statsPrefs(), Stores.STATS);
         Runnable open = Reach.keep(Reach.prefs("worldtv_state"), "group");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);

@@ -774,6 +774,142 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void repliesThatAreNeverTakenCantKeepTheWebsiteBusy() throws Exception {
+        // A backup of 4 MB, far more than a connection that isn't read holds, asked for on every worker by devices that
+        // then read nothing: the socket's timeout only limits reads, so only a time for the reply frees the workers.
+        // The time is made shorter than the TV's own, so the test doesn't take half a minute.
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_pad", "x".repeat(4_000_000)).commit();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        srv.bodyMs = 1_500;
+        int port = srv.start(0);
+        String worker = BackupServer.workerName(port);
+        List<Socket> stuck = new ArrayList<>();
+        try {
+            for (int i = 0; i < 4; i++) {
+                Socket s = new Socket();
+                s.setReceiveBufferSize(4096); // before connecting, so the window stays small
+                s.connect(new java.net.InetSocketAddress("127.0.0.1", port));
+                s.getOutputStream().write(("GET /worldtv/backup.json HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                        + "\r\nX-WorldTV-Page: 1\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                stuck.add(s);
+            }
+            assertTrue("the workers never all got stuck writing a backup",
+                    Fakes.waitUntil(() -> threadsIn(worker, BackupServer.class, "writeResponse") == 4, 5_000));
+            long start = System.nanoTime();
+            String reply = sendRawHttp(port, "GET /worldtv/status HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n", 8_000);
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(reply, reply.startsWith("HTTP/1.1 200 OK"));
+            assertTrue("answered after " + ms + " ms", ms < 4_000);
+            // Each stuck device was hung up on with its backup unfinished.
+            for (Socket s : stuck) {
+                s.setSoTimeout(3_000);
+                long got = 0;
+                try {
+                    for (int n; (n = s.getInputStream().read(new byte[65536])) != -1; ) got += n;
+                } catch (java.net.SocketException reset) {
+                    // hung up on with what it hadn't read: as good
+                }
+                assertTrue("a whole backup of " + got + " bytes", got < 4_000_000);
+            }
+        } finally {
+            for (Socket s : stuck) s.close();
+            srv.stop();
+        }
+    }
+
+    @Test
+    public void stoppingHangsUpOnEveryConnection() throws Exception {
+        // Four devices hold the workers, reading their heads (given far longer than the test waits), and a fifth waits
+        // for a worker. Stopping the website ends all five connections at once.
+        MemoryPrefs prefs = new MemoryPrefs();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        srv.headMs = 60_000;
+        int port = srv.start(0);
+        List<Socket> idle = new ArrayList<>();
+        try {
+            for (int i = 0; i < 5; i++) idle.add(new Socket("127.0.0.1", port));
+            assertTrue("the workers never all took a connection", Fakes.waitUntil(
+                    () -> threadsIn(BackupServer.workerName(port), BackupServer.class, "readLine") == 4, 5_000));
+            srv.stop();
+            for (Socket s : idle) {
+                s.setSoTimeout(2_000);
+                try {
+                    assertEquals(-1, s.getInputStream().read());
+                } catch (java.net.SocketException reset) {
+                    // hung up on: as good
+                }
+            }
+        } finally {
+            for (Socket s : idle) s.close();
+            srv.stop();
+        }
+    }
+
+    /**
+     * Sends a restore with a body of 100 000 bytes, of which the first 1000 come before the reply is read and the rest
+     * after it, as a browser still uploading does; the reply, and then the end of the connection, without a reset.
+     */
+    private static String answeredWhileSending(int port, String head) throws IOException {
+        try (Socket s = new Socket("127.0.0.1", port)) {
+            s.setSoTimeout(3_000);
+            OutputStream out = s.getOutputStream();
+            byte[] chunk = new byte[1000];
+            Arrays.fill(chunk, (byte) ' ');
+            out.write(head.getBytes(StandardCharsets.UTF_8));
+            out.write(chunk);
+            out.flush();
+            java.io.InputStream in = new java.io.BufferedInputStream(s.getInputStream());
+            StringBuilder reply = new StringBuilder();
+            int length = 0;
+            for (String line; (line = BackupServer.readLine(in)) != null && !line.isEmpty(); ) {
+                reply.append(line).append('\n');
+                if (line.startsWith("Content-Length: ")) length = Integer.parseInt(line.substring(16));
+            }
+            byte[] body = new byte[length];
+            for (int got = 0, n; got < length && (n = in.read(body, got, length - got)) != -1; ) got += n;
+            reply.append('\n').append(new String(body, StandardCharsets.UTF_8));
+            for (int sent = 1000; sent < 100_000; sent += 1000) { // the rest of the body, as it is uploaded
+                out.write(chunk);
+                out.flush();
+                try {
+                    Thread.sleep(2);
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+            }
+            assertEquals("more than the reply", -1, in.read());
+            return reply.toString();
+        }
+    }
+
+    @Test
+    public void uploadsRefusedBeforeTheyAreReadStillGetTheirReply() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "es").commit();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        int port = srv.start(0);
+        try {
+            // Not from the page: refused from its head alone.
+            String forbidden = answeredWhileSending(port, restoreHead(port, 100_000).replace("X-WorldTV-Page: 1\r\n", ""));
+            assertTrue(forbidden, forbidden.startsWith("HTTP/1.1 403"));
+            // Another large upload is being read: busy.
+            try (Socket slow = new Socket("127.0.0.1", port)) {
+                OutputStream out = slow.getOutputStream();
+                out.write((restoreHead(port, 100_000) + "{\"app\"").getBytes(StandardCharsets.UTF_8)); // and no more yet
+                out.flush();
+                assertTrue("the first upload never started", Fakes.waitUntil(() -> readingABody(port), 5_000));
+                String busy = answeredWhileSending(port, restoreHead(port, 100_000));
+                assertTrue(busy, busy.startsWith("HTTP/1.1 503"));
+                assertTrue(busy, busy.endsWith("{\"ok\":false,\"error\":\"Busy\"}"));
+            }
+            assertEquals("es", prefs.getString("set_lang", ""));
+        } finally {
+            srv.stop();
+        }
+    }
+
+    @Test
     public void connectionsBeyondThoseWaitingAreClosedAtOnce() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
         BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
@@ -1455,6 +1591,46 @@ public class WorldTVAuditTest {
     }
 
     @Test
+    public void cancelComesTooLateForASetupTheOtherTvTook() throws Exception {
+        // The page's Cancel can arrive just after the other TV answered, before this TV looks at the answer. A setup
+        // sent there is taken all the same, so the page is told it was done; one that came from there isn't taken.
+        MemoryPrefs a = new MemoryPrefs();
+        a.edit().putString("set_lang", "en").apply();
+        BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)), tv("Local", null, null), null);
+        java.lang.reflect.Field field = BackupServer.class.getDeclaredField("copying");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        java.util.concurrent.atomic.AtomicReference<TvSync.Call> copying =
+                (java.util.concurrent.atomic.AtomicReference<TvSync.Call>) field.get(local);
+        String theirs = "{\"app\":\"WorldTV\",\"version\":1,\"settings\":{\"set_lang\":\"fr\"}}";
+        try {
+            int port = local.start(0);
+            for (boolean send : new boolean[]{true, false}) {
+                TvSync.Call call = new TvSync.Call();
+                call.backup = send ? null : theirs;
+                copying.set(call); // as while the other TV is asked
+                assertEquals("cancelled", browserSync(port, "cancel", new JSONObject()).getString("result"));
+                assertEquals(send ? "done" : "cancelled", local.copied(call, send, TvSync.Result.DONE));
+                assertFalse(local.copying());
+            }
+            assertEquals("taken after Cancel", "en", a.getString("set_lang", ""));
+            // Without Cancel, the same setup from there is taken.
+            TvSync.Call call = new TvSync.Call();
+            call.backup = theirs;
+            copying.set(call);
+            assertEquals("done", local.copied(call, false, TvSync.Result.DONE));
+            assertEquals("fr", a.getString("set_lang", ""));
+            // A send that didn't get through is cancelled when Cancel was chosen.
+            TvSync.Call failed = new TvSync.Call();
+            copying.set(failed);
+            assertEquals("cancelled", browserSync(port, "cancel", new JSONObject()).getString("result"));
+            assertEquals("cancelled", local.copied(failed, true, TvSync.Result.FAILED));
+        } finally {
+            local.stop();
+        }
+    }
+
+    @Test
     public void radioFiltersPersistAndClear() {
         MemoryPrefs prefs = new MemoryPrefs();
         RadioBrowse filters = new RadioBrowse(prefs);
@@ -2020,6 +2196,7 @@ public class WorldTVAuditTest {
     @Test
     public void statsWaitingToBeWrittenSurviveAFailedRestore() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("set_lang", "fr").apply(); // something for the restore to write: one that changes nothing writes nothing
         Stats stats = new Stats(prefs);
         // The background thread is busy, so the stats saved just before the restore haven't been written yet.
         java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(1);
@@ -3889,8 +4066,8 @@ public class WorldTVAuditTest {
         assertNull(Guide.now(null, t));
 
         File f = new File(Fakes.tempDir(), "g.bin");
-        Guide.writeSchedule(s, f, "https://example.org/x.xml.gz", 24);
-        Map<String, Guide.Program[]> back = Guide.readSchedule(f, "https://example.org/x.xml.gz", 12);
+        Guide.writeSchedule(s, f, "https://example.org/x.xml.gz", 24, null);
+        Map<String, Guide.Program[]> back = Guide.readSchedule(f, "https://example.org/x.xml.gz", 12, null, false);
         assertEquals("Later", back.get("a")[1].title);
         assertEquals(512, back.get("oldprefix-abc")[0].description.length());
         assertTrue(back.get("oldprefix-abc")[0].description.endsWith("…"));
@@ -3899,12 +4076,12 @@ public class WorldTVAuditTest {
         assertEquals(a[1].description, back.get("a")[1].description);
         assertEquals(a[0].stop, back.get("a")[0].stop);
         try {
-            Guide.readSchedule(f, "https://example.org/other.xml", 24);
+            Guide.readSchedule(f, "https://example.org/other.xml", 24, null, false);
             fail("another file's programs");
         } catch (IOException expected) {
         }
         try {
-            Guide.readSchedule(f, "https://example.org/x.xml.gz", 48);
+            Guide.readSchedule(f, "https://example.org/x.xml.gz", 48, null, false);
             fail("kept for a shorter time than asked for now");
         } catch (IOException expected) {
         }

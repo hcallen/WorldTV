@@ -179,9 +179,11 @@ final class GlobeView extends View {
     private static final int LABEL = 6;
     /** How many floats of placed this frame's labels fill. */
     private int placedCount;
+    /** How many labels the chosen country's outline was asked about, in the frame drawn last. */
+    private int outlineAsks;
     /** The chosen country as drawn this frame (with the ring round a tiny one), and the box round it; empty for none. */
     private final android.graphics.Region chosenArea = new android.graphics.Region();
-    private final RectF chosenBounds = new RectF();
+    private final RectF chosenBounds = new RectF(), cutBounds = new RectF();
     private final Rect ringBox = new Rect();
     private final android.graphics.Region scratchArea = new android.graphics.Region(), clipArea = new android.graphics.Region();
     /** The times of the chosen country's time zones may reach this much over their sides: 1 not at all, less more. */
@@ -1095,6 +1097,7 @@ final class GlobeView extends View {
                 if (c.host != selected || c == selected) continue;
                 fill.setColor(FILLS[fillOf(c)]);
                 drawCountry(canvas, c, cx, cy, R, cl, sl, cp, sp, w, h);
+                if (times != null && !chosenArea.isEmpty()) cutFromChosen(w, h); // Lesotho's border isn't the chosen one's inside
             }
             // Tiny countries (Vatican, Monaco…) would be a few pixels: ring them so the selection is visible.
             float px = (float) Math.sin(Math.toRadians(selected.radiusDeg)) * R;
@@ -1115,25 +1118,54 @@ final class GlobeView extends View {
         drawLabels(canvas, times != null ? timeLabels : rankLabels, cx, cy, R, cl, sl, cp, sp, density);
     }
 
-    /** Where the chosen country lies this frame, as path has it drawn: no time goes over it (owner, 2026-12-21). */
+    /**
+     * Where the chosen country lies this frame, as path has it drawn: no other country's time goes over it, and its
+     * own only where it covers none of its borders (owner, 2026-12-21).
+     */
     private void noteChosenArea(int w, int h) {
-        path.computeBounds(chosenBounds, true);
-        clipArea.set(Math.max(0, (int) Math.floor(chosenBounds.left)), Math.max(0, (int) Math.floor(chosenBounds.top)),
-                Math.min(w, (int) Math.ceil(chosenBounds.right)), Math.min(h, (int) Math.ceil(chosenBounds.bottom)));
-        if (clipArea.isEmpty()) chosenArea.setEmpty();
-        else chosenArea.setPath(path, clipArea);
+        areaOfPath(chosenArea, chosenBounds, w, h);
+    }
+
+    /** Takes the country path has drawn (one inside the chosen country) out of chosenArea. */
+    private void cutFromChosen(int w, int h) {
+        if (areaOfPath(scratchArea, cutBounds, w, h)) chosenArea.op(scratchArea, android.graphics.Region.Op.DIFFERENCE);
+    }
+
+    /** Makes into the part of path on the screen (w by h), and bounds path's bounds; whether any of it is there. */
+    private boolean areaOfPath(android.graphics.Region into, RectF bounds, int w, int h) {
+        path.computeBounds(bounds, true);
+        clipArea.set(Math.max(0, (int) Math.floor(bounds.left)), Math.max(0, (int) Math.floor(bounds.top)),
+                Math.min(w, (int) Math.ceil(bounds.right)), Math.min(h, (int) Math.ceil(bounds.bottom)));
+        if (!clipArea.isEmpty()) return into.setPath(path, clipArea);
+        into.setEmpty();
+        return false;
+    }
+
+    /**
+     * Whether a box on screen lies wholly on the chosen country, at least gap inside every border it has: then its
+     * own time can sit on it without covering a border (owner, 2026-12-21).
+     */
+    private boolean insideChosen(float left, float top, float right, float bottom, float gap) {
+        if (chosenArea.isEmpty()) return false;
+        scratchArea.set((int) Math.floor(left - gap), (int) Math.floor(top - gap), (int) Math.ceil(right + gap), (int) Math.ceil(bottom + gap));
+        return !scratchArea.op(chosenArea, android.graphics.Region.Op.DIFFERENCE);
     }
 
     /** Whether a box on screen would cover any of the chosen country. */
     private boolean coversChosen(float left, float top, float right, float bottom) {
-        if (chosenArea.isEmpty()) return false;
+        // Most labels are nowhere near it: the box around it says so, without asking its outline for each of them
+        // at every frame.
+        RectF b = chosenBounds;
+        if (chosenArea.isEmpty() || right + 1 < b.left || left - 1 > b.right || bottom + 1 < b.top || top - 1 > b.bottom) return false;
+        outlineAsks++;
         scratchArea.set((int) left, (int) top, (int) Math.ceil(right), (int) Math.ceil(bottom));
         return scratchArea.op(chosenArea, android.graphics.Region.Op.INTERSECT);
     }
 
     /**
-     * Where the chosen country's own time goes, in at: under the country (or the ring round a tiny one), else over it,
-     * else to one side; never on it (owner, 2026-12-21). Only where none of those has room is it left on the country.
+     * Where the chosen country's own time goes when it would cover a border on the country, in at: under the country
+     * (or the ring round a tiny one), else over it, else to one side (owner, 2026-12-21). Only where none of those has
+     * room is it left on the country.
      */
     private void besideChosen(float[] at, float across, float up, float gap) {
         RectF b = chosenBounds;
@@ -1149,7 +1181,7 @@ final class GlobeView extends View {
     /** The labels that fit beside each other: the chosen country's first, then in their order (the most watched, the largest). */
     private void drawLabels(Canvas canvas, List<Label> labels, float cx, float cy, float radius, float cl, float sl,
                             float cp, float sp, float density) {
-        placedCount = 0;
+        placedCount = outlineAsks = 0;
         if (labels.isEmpty()) return;
         if (placed.length < LABEL * labels.size()) placed = new float[LABEL * labels.size()];
         int used = 0, selectedIndex = -1;
@@ -1172,7 +1204,7 @@ final class GlobeView extends View {
                 // The chosen country's always has the main one, and those of its other time zones large enough.
                 if (primeTimesOnly && c != selected && !label.prime
                         || index != selectedIndex && size * point[2] < (c == selected ? CHOSEN_FIT * across : across)) continue;
-                if (c == selected && z == null) { // beside the country, not on it
+                if (c == selected && z == null && !insideChosen(x - across, y - up, x + across, y + up, 2 * density)) { // beside, off its borders
                     spot[0] = x;
                     spot[1] = y;
                     besideChosen(spot, across, up, 4 * density);
@@ -1249,11 +1281,16 @@ final class GlobeView extends View {
      * side), the radius it's zoomed to fit in, then the globe's own centre (x, y) and radius. Null when none is chosen.
      */
     float[] selectedOnScreen() {
-        if (selected == null || getWidth() == 0) return null;
+        return selected == null ? null : onScreenNow(selected);
+    }
+
+    /** Where a country is drawn right now, as selectedOnScreen() tells it of the chosen one; null before the first layout. */
+    float[] onScreenNow(Country c) {
+        if (getWidth() == 0) return null;
         double l0 = Math.toRadians(viewLon), p0 = Math.toRadians(viewLat);
         float R = (float) (baseRadius(w(), h()) * zoom), cx = w() / 2f + shiftX, cy = h() / 2f + shiftY;
-        float[] p = onScreen(selected, cx, cy, R, (float) Math.cos(l0), (float) Math.sin(l0), (float) Math.cos(p0), (float) Math.sin(p0));
-        return new float[]{p[0], p[1], p[2], (float) (Math.sin(Math.toRadians(Math.max(selected.radiusDeg, 0.3))) * R), cx, cy, R};
+        float[] p = onScreen(c, cx, cy, R, (float) Math.cos(l0), (float) Math.sin(l0), (float) Math.cos(p0), (float) Math.sin(p0));
+        return new float[]{p[0], p[1], p[2], (float) (Math.sin(Math.toRadians(Math.max(c.radiusDeg, 0.3))) * R), cx, cy, R};
     }
 
     /** Floats a ring takes in Country.caps: see caps(). */

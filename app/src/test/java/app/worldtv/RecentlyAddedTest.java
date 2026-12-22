@@ -659,6 +659,69 @@ public class RecentlyAddedTest {
         }
     }
 
+    /**
+     * Two servers: "/first", asked first, and "/other". Each one's log of changes is its answer for how far back it is
+     * asked (in seconds); any other window gets {@code full}. Pages of stations are {@link #stations}'.
+     */
+    private RadioRepository twoServers(Map<String, String> firstLogs, Map<String, String> otherLogs, String full) throws IOException {
+        server.close();
+        server = TestServer.start(r -> {
+            asked.add(r.path);
+            String body;
+            if (r.path.contains("/json/stations/changed")) {
+                String seconds = r.path.replaceFirst(".*&fallbackseconds=(\\d+)&.*", "$1");
+                body = (r.path.startsWith("/first/") ? firstLogs : otherLogs).getOrDefault(seconds, full);
+            } else body = "[" + String.join(",", stations) + "]";
+            return TestServer.reply(200, "Content-Type: application/json\r\n", body);
+        });
+        String at = "http://127.0.0.1:" + server.getLocalPort();
+        RadioRepository radio = new RadioRepository(null, at + "/first", at + "/other");
+        radio.clock = () -> java.time.Instant.parse("2026-12-20T20:00:00Z").toEpochMilli();
+        radio.setMaxAge(DAY);
+        radio.setNewFor(14 * DAY);
+        return radio;
+    }
+
+    private int logsAsked(String server) {
+        return (int) asked.stream().filter(p -> p.startsWith(server + "/json/stations/changed")).count();
+    }
+
+    /**
+     * A log of the last 14 days with more changes than can be read at once, dated within those days (and a few old ones
+     * copied late): every server's would be as long, so none other is asked for it; the last day's comes next.
+     */
+    @Test
+    public void aLogFullOfItsOwnWindowsChangesIsntAskedOfTheOtherServers() throws Exception {
+        List<String> busy = new ArrayList<>();
+        for (int i = 0; i < RadioRepository.MAX_CHANGES; i++) {
+            // 1 in 100 made in January and copied late; the rest made over the last 14 days.
+            String at = i % 100 == 0 ? "2026-01-14T22:54:03Z" : String.format("2026-12-%02dT12:00:00Z", 7 + i % 13);
+            busy.add(change("b" + i, "tag-replace", at));
+        }
+        stations.add(station("n1", "FR", "Nouvelle"));
+        String lastDay = String.valueOf(DAY / 1000), oneNew = "[" + change("n1", "new", "2026-12-20T10:00:00Z") + "]";
+        RadioRepository radio = twoServers(Collections.singletonMap(lastDay, oneNew), Collections.singletonMap(lastDay, oneNew),
+                "[" + String.join(",", busy) + "]");
+        assertEquals(Collections.singletonList("Nouvelle"), Fakes.names(radio.added()));
+        assertEquals("14 days, then a day, from the first server: " + asked, 2, logsAsked("/first"));
+        assertEquals("the other server's megabytes weren't downloaded", 0, logsAsked("/other"));
+    }
+
+    /** A server whose full log is a history copied anew, dated months before the window (as on 2026-12-20): another is asked. */
+    @Test
+    public void aServerThatCopiedItsDatedHistoryIsPassedOver() throws Exception {
+        List<String> history = new ArrayList<>();
+        for (int i = 0; i < RadioRepository.MAX_CHANGES; i++) history.add(change("h" + i, "pull", "2026-01-14T22:54:03Z"));
+        stations.add(station("n1", "FR", "Nouvelle"));
+        String fourteenDays = String.valueOf(14 * DAY / 1000);
+        RadioRepository radio = twoServers(Collections.emptyMap(),
+                Collections.singletonMap(fourteenDays, "[" + change("n1", "new", "2026-12-10T10:00:00Z") + "]"),
+                "[" + String.join(",", history) + "]");
+        assertEquals("added 10 days ago: only in the 14 days' log", Collections.singletonList("Nouvelle"), Fakes.names(radio.added()));
+        assertEquals(1, logsAsked("/first"));
+        assertEquals(1, logsAsked("/other"));
+    }
+
     /** When no server could say what is new, its log (megabytes) isn't downloaded again at every list for an hour. */
     @Test
     public void aLogNoServerCouldTellIsntAskedForAgainAtOnce() {

@@ -57,13 +57,14 @@ public class LetterJumpTest {
             focusTop(scenario);
 
             List<int[]> rows = Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 3000, Reach::channelList);
+            // Read at once: the letter goes away again a moment after the key is let go, and the checks below take a while.
+            String shown = badge(scenario);
+            int[] at = {0};
+            scenario.onActivity(a -> at[0] = Reach.channelList(a).getSelectedItemPosition());
             List<String> names = names(scenario);
             int floor = folders(scenario);
             checkLetterSteps(names, floor, rows);
-            int[] at = {0};
-            scenario.onActivity(a -> at[0] = Reach.channelList(a).getSelectedItemPosition());
-            assertEquals("the letter reached should show over the list",
-                    String.valueOf(LetterJump.letter(names.get(at[0]))), badge(scenario));
+            assertEquals("the letter reached should show over the list", String.valueOf(LetterJump.letter(names.get(at[0]))), shown);
 
             // Holding ▲ goes back up and stays on the list's top row, not the filters above it.
             Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_UP, 6000, Reach::channelList);

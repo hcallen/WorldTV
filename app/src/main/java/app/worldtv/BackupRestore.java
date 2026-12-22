@@ -8,15 +8,23 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Shared by browser uploads and TV-to-TV restores. */
 final class BackupRestore {
+    private final Stores stores;
     private final SharedPreferences prefs;
     private final Stats stats;
 
+    /** Everything in one file, as the tests keep it. */
     BackupRestore(SharedPreferences prefs, Stats stats) {
-        this.prefs = prefs;
+        this(new Stores(prefs), stats);
+    }
+
+    BackupRestore(Stores stores, Stats stats) {
+        this.stores = stores;
+        this.prefs = stores.main;
         this.stats = stats;
     }
 
@@ -54,18 +62,32 @@ final class BackupRestore {
 
         if (!stats.beginRestore()) throw new IOException("Restore already in progress");
         boolean saved = false;
+        // Each in the file it is kept in (Stores).
+        Map<SharedPreferences, Map<String, String>> byFile = new LinkedHashMap<>(), previous = new LinkedHashMap<>();
+        for (Map.Entry<String, String> change : changes.entrySet()) {
+            SharedPreferences file = stores.of(change.getKey());
+            byFile.computeIfAbsent(file, f -> new HashMap<>()).put(change.getKey(), change.getValue());
+            previous.computeIfAbsent(file, f -> new HashMap<>()).put(change.getKey(), file.getString(change.getKey(), null));
+        }
         try {
-            Map<String, String> previous = new HashMap<>();
-            for (String key : changes.keySet()) previous.put(key, prefs.getString(key, null));
-            saved = edit(changes).commit();
+            // From here on, what WorldTV holds in memory of them (Recent, groups, own channels) is older than
+            // what is stored, and no longer saved: it opens anew once the backup is in.
+            for (Map.Entry<SharedPreferences, Map<String, String>> file : byFile.entrySet()) PrefWrites.restored(file.getKey(), file.getValue().keySet());
+            saved = true;
+            for (Map.Entry<SharedPreferences, Map<String, String>> file : byFile.entrySet()) {
+                if (saved) saved = edit(file.getKey(), file.getValue()).commit();
+            }
             if (!saved) {
-                // Android updates the in-memory map even when its disk write fails.
-                edit(previous).apply();
+                // As it was, in every file: Android updates the in-memory map even when its disk write fails.
+                for (Map.Entry<SharedPreferences, Map<String, String>> file : previous.entrySet()) edit(file.getKey(), file.getValue()).apply();
                 throw new IOException("Could not save backup");
             }
         } finally {
-            if (!saved) stats.resumeSaving();
-            // On success the recreated activity loads a fresh Stats instance.
+            if (!saved) {
+                stats.resumeSaving();
+                for (SharedPreferences file : byFile.keySet()) PrefWrites.readAnew(file);
+            }
+            // On success the recreated activity loads a fresh Stats instance, and reads the rest anew.
         }
     }
 
@@ -82,8 +104,8 @@ final class BackupRestore {
         }
     }
 
-    private SharedPreferences.Editor edit(Map<String, String> values) {
-        SharedPreferences.Editor editor = prefs.edit();
+    private static SharedPreferences.Editor edit(SharedPreferences file, Map<String, String> values) {
+        SharedPreferences.Editor editor = file.edit();
         for (Map.Entry<String, String> entry : values.entrySet()) {
             if (entry.getValue() == null) editor.remove(entry.getKey());
             else editor.putString(entry.getKey(), entry.getValue());

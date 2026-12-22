@@ -785,66 +785,30 @@ final class TvRepository {
         })));
 
         final Map<String, Set<String>> channelLangs = new HashMap<>(30000);
-        if (fFeeds != null) {
-            reading.add(readers.submit(parse(fFeeds, r -> {
-                String ch = null;
-                String[] langs = null;
-                while (r.hasNext()) {
-                    switch (r.nextName()) {
-                        case "channel": ch = str(r); break;
-                        case "languages": langs = strArray(r); break;
-                        default: r.skipValue();
-                    }
-                }
-                if (ch == null || langs == null || langs.length == 0) return;
-                Set<String> set = channelLangs.get(ch);
-                for (String code : langs) {
-                    String iso2 = toIso2Language(code);
-                    if (iso2 != null) {
-                        if (set == null) channelLangs.put(ch, set = new LinkedHashSet<>());
-                        set.add(iso2);
-                    }
-                }
-            })));
-        }
+        if (fFeeds != null) reading.add(readers.submit(languages(fFeeds, channelLangs)));
         // The lists that only add channels are read alongside; what they add is worked out once iptv-org's is known.
         final List<ExtraChannels.Entry> freeTv = new ArrayList<>(), famelack = new ArrayList<>();
         final Set<String> blocked = new java.util.HashSet<>();
         final java.util.concurrent.atomic.AtomicBoolean blocklistRead = new java.util.concurrent.atomic.AtomicBoolean();
-        if (fBlocklist != null) reading.add(readers.submit(() -> {
-            try {
-                forEachObject(fBlocklist, r -> {
-                    while (r.hasNext()) {
-                        if (r.nextName().equals("channel")) {
-                            String id = str(r);
-                            if (id != null) blocked.add(id);
-                        } else r.skipValue();
-                    }
-                });
-                blocklistRead.set(true);
-            } catch (IOException e) {
-                Diagnostics.log("iptv-org's blocklist couldn't be read: " + e); // so nothing is added this time
-            }
-            return null;
-        }));
-        if (fFreeTv != null) reading.add(readers.submit(() -> {
+        if (fBlocklist != null) reading.add(readers.submit(readOptional("iptv-org's blocklist", () -> {
+            forEachObject(fBlocklist, r -> {
+                while (r.hasNext()) {
+                    if (r.nextName().equals("channel")) {
+                        String id = str(r);
+                        if (id != null) blocked.add(id);
+                    } else r.skipValue();
+                }
+            });
+            blocklistRead.set(true);
+        }, blocked::clear))); // not read: nothing is added this time
+        if (fFreeTv != null) reading.add(readers.submit(readOptional("Free-TV's list", () -> {
             try (java.io.Reader in = new InputStreamReader(new BufferedInputStream(new FileInputStream(fFreeTv), 65536),
                     StandardCharsets.UTF_8)) {
                 freeTv.addAll(ExtraChannels.freeTv(in));
-            } catch (IOException | RuntimeException e) {
-                Diagnostics.log("Free-TV's list couldn't be read: " + e);
             }
-            return null;
-        }));
-        if (fFamelack != null) reading.add(readers.submit(() -> {
-            try {
-                forEachObject(fFamelack, r -> famelack.add(famelackEntry(r)));
-            } catch (IOException e) {
-                famelack.clear();
-                Diagnostics.log("Famelack's list couldn't be read: " + e);
-            }
-            return null;
-        }));
+        }, freeTv::clear)));
+        if (fFamelack != null) reading.add(readers.submit(readOptional("Famelack's list",
+                () -> forEachObject(fFamelack, r -> famelack.add(famelackEntry(r))), famelack::clear)));
         readers.shutdown();
         try {
             for (java.util.concurrent.Future<?> f : reading) f.get();
@@ -1141,6 +1105,53 @@ final class TvRepository {
     private static void touch(File f) throws IOException {
         if (!f.exists()) new FileOutputStream(f).close();
         if (!f.setLastModified(System.currentTimeMillis())) throw new IOException("Can't note the time on " + f);
+    }
+
+    interface Reading {
+        void run() throws IOException;
+    }
+
+    /**
+     * Reads a list the catalog can do without ({@link #optional}): one that can't be read is noted in the log and left
+     * out, with whatever was read of it before it failed, so the catalog is made without it rather than not at all.
+     */
+    static java.util.concurrent.Callable<Void> readOptional(String what, Reading read, Runnable forget) {
+        return () -> {
+            try {
+                read.run();
+            } catch (IOException | RuntimeException e) {
+                forget.run();
+                Diagnostics.log(what + " couldn't be read: " + e);
+            }
+            return null;
+        };
+    }
+
+    /**
+     * The broadcast languages iptv-org's feeds give each channel, put into {@code into}. Without them, languages are
+     * unknown: a list read only in part names them for some channels and not others, so it is left out whole.
+     */
+    static java.util.concurrent.Callable<Void> languages(File fFeeds, Map<String, Set<String>> into) {
+        return readOptional("iptv-org's feeds (broadcast languages)", () -> forEachObject(fFeeds, r -> {
+            String ch = null;
+            String[] langs = null;
+            while (r.hasNext()) {
+                switch (r.nextName()) {
+                    case "channel": ch = str(r); break;
+                    case "languages": langs = strArray(r); break;
+                    default: r.skipValue();
+                }
+            }
+            if (ch == null || langs == null || langs.length == 0) return;
+            Set<String> set = into.get(ch);
+            for (String code : langs) {
+                String iso2 = toIso2Language(code);
+                if (iso2 != null) {
+                    if (set == null) into.put(ch, set = new LinkedHashSet<>());
+                    set.add(iso2);
+                }
+            }
+        }), into::clear);
     }
 
     private static java.util.concurrent.Callable<Void> parse(File f, ObjectHandler h) {

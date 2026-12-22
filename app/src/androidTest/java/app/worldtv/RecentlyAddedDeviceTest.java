@@ -791,12 +791,12 @@ public class RecentlyAddedDeviceTest {
                 }
                 assertNotNull("a new channel with several streams", several);
                 for (int i = 0; i < several.sources.size(); i++) {
-                    String row = (String) Reach.call(a, "streamRow", several, i);
+                    String row = streamRow(a, several, i);
                     assertEquals(row, newStreams.contains(several.sources.get(i).url), row.endsWith("  ·  🆕"));
                 }
                 Channel old = null;
                 for (Channel c : shown) if (!c.added && c.sources.size() > 1) old = c;
-                if (old != null) for (int i = 0; i < old.sources.size(); i++) assertFalse((String) Reach.call(a, "streamRow", old, i), ((String) Reach.call(a, "streamRow", old, i)).contains("🆕"));
+                if (old != null) for (int i = 0; i < old.sources.size(); i++) assertFalse(streamRow(a, old, i), streamRow(a, old, i).contains("🆕"));
             });
 
             // The Guide: no icon, on new channels as on the others.
@@ -998,5 +998,12 @@ public class RecentlyAddedDeviceTest {
             }
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
         }
+    }
+
+    /** A stream's row in the channel's list of all its streams. */
+    private static String streamRow(MainActivity a, Channel c, int stream) {
+        List<Integer> all = new ArrayList<>();
+        for (int i = 0; i < c.sources.size(); i++) all.add(i);
+        return (String) Reach.call(a, "streamRow", c, stream, c.streamsNumbered(all));
     }
 }

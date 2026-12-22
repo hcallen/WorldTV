@@ -32,7 +32,7 @@ final class Customs {
 
     Customs(SharedPreferences prefs) {
         this.prefs = prefs;
-        for (Channel c : Channel.listFromJson(prefs.getString("custom", "[]"))) map.put(c.key(), c);
+        for (Channel c : Channel.listFromJson(prefs.getString(Stores.CUSTOM, "[]"))) map.put(c.key(), c);
     }
 
     /** Your own channels or stations, always A to Z (owner, 2026-12-17), on the TV and on the website alike. */
@@ -59,7 +59,8 @@ final class Customs {
     }
 
     private void save() {
-        prefs.edit().putString("custom", Channel.listToJson(map.values())).apply();
+        if (PrefWrites.stale(prefs, Stores.CUSTOM)) return; // a backup was just restored: these are the ones from before
+        prefs.edit().putString(Stores.CUSTOM, Channel.listToJson(map.values())).apply();
     }
 
     static boolean isLink(String link) {
@@ -90,6 +91,16 @@ final class Customs {
      */
     static java.util.Map<String, String> extinfAttributes(String line) {
         java.util.Map<String, String> out = new java.util.HashMap<>();
+        scanAttributes(line, out);
+        return out;
+    }
+
+    /**
+     * Reads an #EXTINF line's attributes into {@code out}, when not null, and tells where they end: just after the
+     * last one's closing quote, or 0 without any.
+     */
+    private static int scanAttributes(String line, java.util.Map<String, String> out) {
+        int end = 0;
         for (int at = line.indexOf("=\""); at >= 0; at = line.indexOf("=\"", at)) {
             int name = at;
             while (name > 0 && (line.charAt(name - 1) >= 'a' && line.charAt(name - 1) <= 'z' || line.charAt(name - 1) == '-')) name--;
@@ -99,16 +110,18 @@ final class Customs {
                 at++;
                 continue;
             }
-            if (close > at + 2) out.put(line.substring(name, at), line.substring(at + 2, close));
-            at = close + 1;
+            if (out != null && close > at + 2) out.put(line.substring(name, at), line.substring(at + 2, close));
+            at = end = close + 1;
         }
-        return out;
+        return end;
     }
 
-    /** The name on an #EXTINF line: after the comma that follows the last quoted attribute, so it may hold commas. */
+    /**
+     * The name on an #EXTINF line: after the first comma that follows its attributes, so it may hold commas and
+     * quotes of its own, and an attribute's value may hold commas.
+     */
     static String extinfTitle(String line) {
-        int q = line.lastIndexOf('"');
-        int comma = line.indexOf(',', Math.max(q, 0));
+        int comma = line.indexOf(',', scanAttributes(line, null));
         return comma >= 0 ? line.substring(comma + 1).trim() : null;
     }
     private static final Pattern PLS_FILE = Pattern.compile("(?i)^File(\\d+)=(.+)$");

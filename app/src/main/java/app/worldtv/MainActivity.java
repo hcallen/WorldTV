@@ -124,6 +124,7 @@ public class MainActivity extends Activity {
     private final Random random = new Random();
 
     private SharedPreferences prefs, statePrefs;
+    private Stores stores;
     private TvRepository tv;
     private RadioRepository radio;
     private ChannelGroups channelGroups;
@@ -274,7 +275,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         Diagnostics.install(this);
         super.onCreate(state);
-        prefs = getSharedPreferences("worldtv", MODE_PRIVATE);
+        stores = Stores.open(this);
+        prefs = stores.main;
+        // Read anew from here on: after a backup was restored, nothing held from before was saved any more.
+        for (SharedPreferences file : stores.files()) PrefWrites.readAnew(file);
         statePrefs = getSharedPreferences("worldtv_state", MODE_PRIVATE);
         I18n.set(setting("lang", "auto"));
         leavePrimeSetting();
@@ -293,12 +297,13 @@ public class MainActivity extends Activity {
         Map<String, String> choices = streamChoices();
         channelGroups.setStreams(key -> choices.getOrDefault(key, ""));
         recents = new Recents(prefs);
-        customs = new Customs(prefs);
-        stats = new Stats(prefs);
+        customs = new Customs(stores.custom);
+        stats = new Stats(stores.stats);
         applySkipFailed();
         syncHiddenStreams();
-        backupRestore = new BackupRestore(prefs, stats);
+        backupRestore = new BackupRestore(stores, stats);
         prefs.registerOnSharedPreferenceChangeListener(prefsWatch);
+        stores.custom.registerOnSharedPreferenceChangeListener(prefsWatch); // the website lists the own channels
         statePrefs.registerOnSharedPreferenceChangeListener(prefsWatch);
         images = new ImageLoader(new File(getCacheDir(), "logos"));
         images.onShown = (iv, tile) -> {
@@ -336,8 +341,12 @@ public class MainActivity extends Activity {
             }
         }
         if (reopeningSettings) showSettings();
-        else ui.postDelayed(this::checkForUpdateAtStart, 4000);
+        else looksForUpdates = true; // once it is on screen: onStart
     }
+
+    /** A check for updates is to be made once WorldTV is on screen: not right after Settings opened again (a change of language). */
+    private boolean looksForUpdates;
+    private final Runnable updateCheckAtStart = this::checkForUpdateAtStart;
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
@@ -379,6 +388,11 @@ public class MainActivity extends Activity {
         followPrimeTime();
         primeTimeMoved();
         markNewIfDue(); // after days away
+        // A new version, each time WorldTV comes to the screen: a TV keeps it in memory for days, so it is seldom
+        // started anew.
+        ui.removeCallbacks(updateCheckAtStart);
+        if (looksForUpdates) ui.postDelayed(updateCheckAtStart, 4000);
+        looksForUpdates = true;
         tellGlobeTimes(); // the clock may be another one (tellClock)
         ui.removeCallbacks(statsTick);
         ui.postDelayed(statsTick, 30_000);
@@ -406,6 +420,7 @@ public class MainActivity extends Activity {
         for (Pane p : panes) p.halt(null);
         for (Pane p : panes) p.playTime.stop(); // nothing to count until it plays again
         ui.removeCallbacks(statsTick);
+        ui.removeCallbacks(updateCheckAtStart);
         ui.removeCallbacks(guideTick);
         ui.removeCallbacks(primeTick);
         ui.removeCallbacks(sleepTick); // nothing plays while WorldTV is off screen: see resumeSleepTimer
@@ -557,6 +572,7 @@ public class MainActivity extends Activity {
             installReceiver = null;
         }
         prefs.unregisterOnSharedPreferenceChangeListener(prefsWatch);
+        stores.custom.unregisterOnSharedPreferenceChangeListener(prefsWatch);
         statePrefs.unregisterOnSharedPreferenceChangeListener(prefsWatch);
         ui.removeCallbacksAndMessages(null);
         bg.shutdownNow();
@@ -1757,7 +1773,7 @@ public class MainActivity extends Activity {
     private static final String UPDATE_API = "https://api.github.com/repos/hcallen/WorldTV/releases/latest";
     private static final String UPDATE_PAGE = "https://github.com/hcallen/WorldTV/releases/latest";
     private static final String ACTION_INSTALL_STATUS = "app.worldtv.INSTALL_STATUS";
-    private static final int UPDATE_IDLE = 0, UPDATE_CHECKING = 1, UPDATE_CURRENT = 2, UPDATE_AVAILABLE = 3,
+    static final int UPDATE_IDLE = 0, UPDATE_CHECKING = 1, UPDATE_CURRENT = 2, UPDATE_AVAILABLE = 3,
             UPDATE_DOWNLOADING = 4, UPDATE_CHECK_FAILED = 5, UPDATE_INSTALL_FAILED = 6;
     private int updateState = UPDATE_IDLE;
     private UpdateRelease updateRelease;
@@ -1815,7 +1831,17 @@ public class MainActivity extends Activity {
     }
 
     private void checkForUpdateAtStart() {
-        if (updateState == UPDATE_IDLE && on("autoUpdates", true)) checkUpdate(false);
+        if (updateCheckDue(updateState, statePrefs.getLong("updateChecked", 0), System.currentTimeMillis()) && on("autoUpdates", true)) checkUpdate(false);
+    }
+
+    /**
+     * Whether WorldTV, coming to the screen, looks for a new version by itself: the first time, and later once
+     * GitHub's last answer is older than {@link #UPDATE_EVERY} (sooner, nothing would be asked and nothing new shown).
+     * Never over a check, a download or an update that is already offered.
+     */
+    static boolean updateCheckDue(int state, long lastAnswer, long now) {
+        if (state == UPDATE_IDLE) return true;
+        return (state == UPDATE_CURRENT || state == UPDATE_CHECK_FAILED) && !Util.fresh(lastAnswer, now, UPDATE_EVERY);
     }
 
     private void checkOrInstallUpdate() {
@@ -2200,6 +2226,7 @@ public class MainActivity extends Activity {
         boolean back = focusBeforePopup != null && focusBeforePopup.isShown();
         closeBackTo(updatePopup, back ? focusBeforePopup : null);
         if (!back) focusLeft();
+        refillOldOptions(); // the options under it, if what they show changed meanwhile
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -3147,7 +3174,7 @@ public class MainActivity extends Activity {
     @SuppressLint("ResourceType") // the launcher icon, read as a file
     private void startBackupServer() {
         if (backupServer == null) {
-            backupServer = new BackupServer(prefs, backupRestore, syncHost, () -> postUi(() -> {
+            backupServer = new BackupServer(stores, backupRestore, syncHost, () -> postUi(() -> {
                 toast(I18n.t("Backup restored"));
                 hideBackup();
                 recreate();
@@ -3168,7 +3195,7 @@ public class MainActivity extends Activity {
     }
 
     private void showBackup() {
-        saveStatsNow();
+        // Stats aren't saved here: a backup and a sync each save them before they read what is stored.
         startBackupServer();
         String ip = BackupServer.localIp();
         String address = backupServer.address(ip);
@@ -3517,6 +3544,8 @@ public class MainActivity extends Activity {
 
     /** Closes what is in front and shows a Settings row, for something the website starts on the TV. */
     private void freeScreenFor(View row) {
+        // The update pop-up too: it takes the keys before anything opened over it does.
+        if (updatePopupShowing()) hideUpdatePopup();
         if (settingsShowing() && row.isShown()) return;
         hideSplitPicker();
         if (listPickerShowing()) hideListPicker();
@@ -3615,6 +3644,7 @@ public class MainActivity extends Activity {
         root.removeView(syncOverlay);
         syncOverlay = null;
         focusBeforeSync = null;
+        refillOldOptions(); // the options under it, if what they show changed meanwhile
     }
 
     // ------------------------------------------------------------------ stats
@@ -4014,12 +4044,17 @@ public class MainActivity extends Activity {
     private void startStats(boolean recap, String title, String about) {
         if (statsShowing()) statsScroll.requestFocus(); // taking away the highlighted row would put the highlight in the menu
         statsRecap = recap;
+        emptyStats();
+        statsAbout = about;
+        statsKeys = titleBlock(statsCol, title, "", false)[1]; // the keys come with the rows: statsShown()
+    }
+
+    /** Takes Stats' rows away: before it is filled, and when it closes (it is filled anew each time it opens, so none is kept meanwhile). */
+    private void emptyStats() {
         statsCol.removeAllViews();
         statsActions.clear();
         lastStatsRow = null;
         statsFocus = null;
-        statsAbout = about;
-        statsKeys = titleBlock(statsCol, title, "", false)[1]; // the keys come with the rows: statsShown()
     }
 
     private TextView statsKeys;
@@ -4294,6 +4329,7 @@ public class MainActivity extends Activity {
     /** Closes Stats for another place: the list under it is what the menu and its keys are about again. */
     private void closeStats() {
         statsOverlay.setVisibility(View.GONE);
+        emptyStats();
         statsRecap = false;
         markMenu();
         updateHints(getCurrentFocus());
@@ -4713,7 +4749,7 @@ public class MainActivity extends Activity {
     private void showGlobeLoaded(String startCode) {
         lightGlobe();
         if (!globe.hasAnyCountry()) {
-            toast(I18n.t(radioMode ? "The station list is still loading" : "The channel list is still loading"));
+            toast(radioMode ? I18n.t("The station list is still loading") : noTvListLine());
             if (globeFromStats) leaveExploredGlobe(true);
             return;
         }
@@ -4926,15 +4962,16 @@ public class MainActivity extends Activity {
         FilterChips now = new FilterChips(filterChipsShow(countryLabel, countrySet, categoryLabel, category != null,
                 langLabel, !lang.equals("any"), primeOnly(), showsAdded(radioList), addedOnly(radioList), clear != null, recent, random != null), countries, categories, languages, clear, random);
         FilterChips before = row.getTag() instanceof FilterChips ? (FilterChips) row.getTag() : null;
-        if (before != null && before.shows.equals(now.shows) && row.getChildCount() > 0) {
-            row.setTag(now); // the same chips: only what they open may have changed (the results a category counts)
-            return;
-        }
-        if (before != null && row.getChildCount() > 0 && pastCountry(before.shows).equals(pastCountry(now.shows))) {
-            row.setTag(now); // only the country's name, as at each hop on the globe: the other chips stay
-            View chip = row.getChildAt(0);
-            chip.setContentDescription(countryLabel);
-            showName(chip, chip.isFocused());
+        if (before != null && row.getChildCount() > 0 && sameChips(before.shows, now.shows)) {
+            // The same chips: they stay, with the highlight. What they open may have changed (the results a
+            // category counts), what they say (the country's name at each hop on the globe) and which are lit.
+            row.setTag(now);
+            if (before.shows.equals(now.shows)) return;
+            showChip(row, "country", countryLabel, countrySet);
+            showChip(row, "category", categoryLabel, category != null);
+            showChip(row, "lang", langLabel, !lang.equals("any"));
+            showChip(row, "added", null, addedOnly(radioList));
+            showChip(row, "prime", null, primeOnly());
             return;
         }
         rebuildChips(row, () -> {
@@ -5002,9 +5039,21 @@ public class MainActivity extends Activity {
                 + gap + primeSet + gap + added + gap + addedSet + gap + clear + gap + recent + gap + random;
     }
 
-    /** filterChipsShow() without the country's label. */
-    private static String pastCountry(String shows) {
-        return shows.substring(shows.indexOf('\0'));
+    /** Whether two rows of filter chips ({@link #filterChipsShow}) have the same chips: Recently added, Clear, Recent searches and Random there or not. */
+    static boolean sameChips(String shows, String other) {
+        String[] a = shows.split("\0"), b = other.split("\0");
+        return a.length == b.length && a[7].equals(b[7]) && a[9].equals(b[9]) && a[10].equals(b[10]) && a[11].equals(b[11]);
+    }
+
+    /** Brings a filter chip that stays up to date: what it says (null: as before) and whether it is lit. */
+    private static void showChip(LinearLayout row, String tag, String label, boolean lit) {
+        View chip = row.findViewWithTag(tag);
+        if (chip == null) return;
+        if (label != null && !label.contentEquals(chip.getContentDescription())) {
+            chip.setContentDescription(label);
+            showName(chip, chip.isFocused());
+        }
+        if (chip.isSelected() != lit) chip.setSelected(lit);
     }
 
     /** Holding ▲ on the globe: to the filter that is set, else the country. */
@@ -5229,6 +5278,9 @@ public class MainActivity extends Activity {
 
     private void closeGlobe(boolean backToStats) {
         pageFilterAt = -1;
+        // Stats first, when its globe goes back to it: with neither there for a moment, the list under them was
+        // shown and filled for nothing.
+        if (globeFromStats && backToStats) statsOverlay.setVisibility(View.VISIBLE);
         globeOverlay.setVisibility(View.GONE);
         globeCard.setTranslationX(0);
         if (globeFromStats) leaveExploredGlobe(backToStats);
@@ -5699,8 +5751,11 @@ public class MainActivity extends Activity {
             String err = null;
             long started = SystemClock.elapsedRealtime();
             try {
+                // What is being downloaded, on the screen that says the list is loading. Not in a list that is open
+                // (Refresh with the channels there): an empty one would say so in place of its own words, for good
+                // when the download failed.
                 tv.load(getFilesDir(), force, msg -> postUi(() -> {
-                    if (!radioMode && tvLoading) UiWrites.setIfChanged(emptyText, msg);
+                    if (!radioMode && tvLoading && tvLoadingShown) UiWrites.setIfChanged(emptyText, msg);
                 }));
                 TvRepository.Data loaded = tv.data();
                 Diagnostics.log("Channel list loaded in " + (SystemClock.elapsedRealtime() - started) + " ms"
@@ -5714,6 +5769,8 @@ public class MainActivity extends Activity {
             postUi(() -> {
                 tvLoading = false;
                 busy.done("tv");
+                TvRepository.Data lists = tv.data();
+                if (lists != null) guide.channels(lists.all); // programs are kept for the channels there are, no others
                 String chosen = chosenWhileLoading;
                 chosenWhileLoading = null;
                 if (force && error != null) toast(I18n.t("Couldn't update the channel list"));
@@ -5732,8 +5789,7 @@ public class MainActivity extends Activity {
                 buildTvGroups();
                 if (error != null && tv.data() == null) {
                     loadToken++;
-                    setChannels(I18n.t("TV channels"), new ArrayList<>(), I18n.t("Couldn't load the channel list.")
-                            + "\n\n" + I18n.t("Check the internet connection, then choose “Refresh channel list”."));
+                    setChannels(I18n.t("TV channels"), new ArrayList<>(), noTvListText());
                 } else if (chosen != null && !fullscreen && !anyOverlayShowing()) {
                     // What was chosen in the menu while the list loaded, now that it can be opened. Not over what
                     // WorldTV opened again by itself (full screen, the Guide, Settings…): that is where it was left.
@@ -5753,6 +5809,17 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** What a list says while there is no channel list to fill it from: on its way, or it couldn't be had. */
+    private String noTvListText() {
+        return tvLoading ? I18n.t("Loading…") : I18n.t("Couldn't load the channel list.")
+                + "\n\n" + I18n.t("Check the internet connection, then choose “Refresh channel list”.");
+    }
+
+    /** The same in a line, for a toast. */
+    private String noTvListLine() {
+        return I18n.t(tvLoading ? "The channel list is still loading" : "Couldn't load the channel list.");
+    }
+
     private void refreshListsForNextStart() {
         // Behind whatever plays: this thread, and the ones the lists are read on (Android's own setting is this
         // thread's alone).
@@ -5760,14 +5827,15 @@ public class MainActivity extends Activity {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             try {
                 long started = SystemClock.elapsedRealtime();
-                postUi(() -> busy.start("tv", I18n.t("Updating the channel list…")));
+                // A note of its own: Refresh pressed meanwhile has its note until its own download is done.
+                postUi(() -> busy.start("tvAhead", I18n.t("Updating the channel list…")));
                 tv.refresh(getFilesDir());
                 Diagnostics.log("Channel list refreshed for the next start in " + (SystemClock.elapsedRealtime() - started) + " ms");
             } catch (Exception e) {
                 Diagnostics.log("Channel list refresh failed: " + e);
             } finally {
                 postUi(() -> {
-                    busy.done("tv");
+                    busy.done("tvAhead");
                     showRefreshNote(); // downloaded for the next start: Refresh's note says so now
                 });
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT);
@@ -6715,7 +6783,7 @@ public class MainActivity extends Activity {
         TvRepository.Data d = tv.data();
         setChipRowVisible(browseCountryRow, d != null);
         if (d == null) {
-            setChannels("🔎  " + I18n.t("Search & browse"), new ArrayList<>(), I18n.t("Loading…"));
+            setChannels("🔎  " + I18n.t("Search & browse"), new ArrayList<>(), noTvListText());
             return;
         }
         BrowseResult found = browseResult(d, q, false);
@@ -8280,7 +8348,7 @@ public class MainActivity extends Activity {
     /** Why Random can't play anything from these, or null when it can. */
     private String randomProblem(List<Channel> from, boolean radio) {
         if (from.isEmpty()) {
-            return I18n.t(radio ? "No stations found." : tv.data() == null ? "The channel list is still loading" : "No channels here.");
+            return radio ? I18n.t("No stations found.") : tv.data() == null ? noTvListLine() : I18n.t("No channels here.");
         }
         if (randomPick(from, Collections.emptySet()) < 0) return I18n.t(radio ? "No stations found." : "No more channels available");
         return null;
@@ -9284,8 +9352,12 @@ public class MainActivity extends Activity {
                 lang, this::showGuideLanguages, !guideFiltered() ? null : () -> {
                     guidePill.set("");
                     setGuideFilters(null, null);
+                    // The language and the filters that are on or off are every page's: only when one of them was
+                    // set do the other pages list again. The Guide's own leave them as they are.
+                    boolean shared = toggled(false) || !broadcastLang().equals("any");
                     clearToggles();
-                    setBroadcastLanguage("any"); // lists the Guide again
+                    if (shared) setBroadcastLanguage("any"); // lists the Guide again
+                    else listGuide();
                 }, null, null);
     }
 
@@ -10320,7 +10392,9 @@ public class MainActivity extends Activity {
     private void loadRadioArt(ImageView iv, Channel c, String artwork) {
         if (iv == radioStageLogo) stageArtwork = artwork;
         if (artwork != null) images.loadArt(artwork, iv, RADIO_ART_PX, kindIcon(c.radio), c.logo);
-        else images.load(c.logo, iv, RADIO_ART_PX, kindIcon(c.radio));
+        // A TV channel's logo is small here: the picture its row in the lists shows, kept once. A station's is the
+        // radio page's, larger.
+        else images.load(c.logo, iv, c.radio ? RADIO_ART_PX : ImageLoader.TILE_PX, kindIcon(c.radio));
     }
 
     private static final int RADIO_ART_PX = 400;
@@ -10515,6 +10589,10 @@ public class MainActivity extends Activity {
     }
 
     private void setSleepTimer(int minutes) {
+        if (minutes <= 0 && sleepEndAt <= 0) { // off as it was: nothing to show anew, or to tell the website
+            toast(I18n.t("Sleep timer off"));
+            return;
+        }
         ui.removeCallbacks(sleepTick);
         sleepWarned = false;
         if (minutes <= 0) {
@@ -11018,13 +11096,23 @@ public class MainActivity extends Activity {
     private long retryInfoIndex;
     private final Runnable programBoundary = this::updateInfoProgram;
 
+    /**
+     * How long until the info bar has to show the next program: until the one it shows ends, however far off that is
+     * (a long description keeps the bar up half a minute, a pause for as long as it lasts). -1 with nothing to wait
+     * for: no program, or no bar.
+     */
+    static long untilNextProgram(Guide.Program shown, long now, boolean barShown) {
+        return shown == null || !barShown ? -1 : Math.max(0, shown.stop - now) + 1;
+    }
+
     /** Read the playing feed at wall-clock time, never the highlighted time in the Guide.
      * Downloads may finish after a channel change, so always look up the active pane again. */
     private void updateInfoProgram() {
         ui.removeCallbacks(programBoundary);
         Guide.Program shown = fullscreen && !multiView() ? programNow(active()) : null;
         long now = System.currentTimeMillis();
-        if (shown != null && shown.stop - now <= 10_000 && infoBar.isShown()) ui.postDelayed(programBoundary, shown.stop - now + 1);
+        long next = untilNextProgram(shown, now, infoBar.isShown());
+        if (next >= 0) ui.postDelayed(programBoundary, next);
         String[] lines = programLines(shown);
         UiWrites.setIfChanged(infoProgram, lines[0]);
         UiWrites.setIfChanged(infoDescription, lines[1]);
@@ -11218,7 +11306,15 @@ public class MainActivity extends Activity {
             check.setText("✓");
             row.addView(check);
         }
-        row.setOnClickListener(v -> onClick.run());
+        if (fillingOptions) {
+            row.setTag(title);
+            texts[1].setTag(ROW_VALUE);
+        }
+        Runnable chosen = () -> {
+            if (row.getTag() instanceof String) optionsRow = (String) row.getTag(); // where the highlight comes back to
+            onClick.run();
+        };
+        row.setOnClickListener(v -> chosen.run());
         final boolean[] okDown = {false};
         row.setOnKeyListener((v, code, ev) -> {
             if (isOk(code)) {
@@ -11226,7 +11322,7 @@ public class MainActivity extends Activity {
                     okDown[0] = true;
                 } else if (ev.getAction() == KeyEvent.ACTION_UP && okDown[0]) {
                     okDown[0] = false;
-                    onClick.run();
+                    chosen.run();
                 }
                 return true;
             }
@@ -11365,12 +11461,14 @@ public class MainActivity extends Activity {
             return;
         }
         List<String> labels = new ArrayList<>();
-        int cur = 0;
-        for (int i = 0; i < opts.size(); i++) {
-            labels.add(opts.get(i).label);
-            if (opts.get(i).selected) cur = i;
-        }
-        showQuickChoices(option("Audio track"), labels, cur, i -> selectAudioTrack(opts.get(i)));
+        for (AudioOption o : opts) labels.add(o.label);
+        showQuickChoices(option("Audio track"), labels, selectedAudio(opts), i -> selectAudioTrack(opts.get(i)));
+    }
+
+    /** Which of the audio tracks plays: the first, when the player doesn't say. */
+    private static int selectedAudio(List<AudioOption> opts) {
+        for (int i = 0; i < opts.size(); i++) if (opts.get(i).selected) return i;
+        return 0;
     }
 
     private void selectAudioTrack(AudioOption option) {
@@ -11382,9 +11480,9 @@ public class MainActivity extends Activity {
         toast(I18n.t("Audio track") + ": " + option.label);
     }
 
-    /** A stream in a list to choose from, with the number it has among all of them ("Stream 2 of 5"). */
-    private String streamRow(Channel ch, int i) {
-        return ch.streams(i).indexOf(i) + 1 + Channel.KINDS + ch.streamDescription(i) + (stats.streamFailing(ch, i) ? Channel.KINDS + "⚠ " + I18n.t("didn't work last time") : "")
+    /** A stream in a list to choose from, with the number it has among all of them ("Stream 2 of 5"); listed is that list. */
+    private String streamRow(Channel ch, int i, java.util.SortedSet<Integer> numbered) {
+        return Channel.streamNumberAmong(numbered, i) + Channel.KINDS + ch.streamDescription(i) + (stats.streamFailing(ch, i) ? Channel.KINDS + "⚠ " + I18n.t("didn't work last time") : "")
                 + (isNewStream(ch, i) ? Channel.KINDS + "🆕" : ""); // the ones updates added (owner, 2026-12-20)
     }
 
@@ -11394,7 +11492,8 @@ public class MainActivity extends Activity {
         // Always a list, even for two: the description shows what a stream is before switching to it.
         List<String> labels = new ArrayList<>();
         List<Integer> streams = freeStreams(ch, active().sourceIndex, streamsOnScreen(active()));
-        for (int i : streams) labels.add(streamRow(ch, i));
+        java.util.SortedSet<Integer> numbered = ch.streamsNumbered(streams);
+        for (int i : streams) labels.add(streamRow(ch, i, numbered));
         showQuickChoices(option("Switch stream"), labels, Math.max(0, streams.indexOf(active().sourceIndex)), false, false,
                 at -> selectStreamSource(streams.get(at)));
     }
@@ -11431,10 +11530,7 @@ public class MainActivity extends Activity {
     private void cycleAudioTrack() {
         List<AudioOption> opts = audioOptions();
         if (opts.size() < 2) return;
-        int cur = 0;
-        for (int i = 0; i < opts.size(); i++) if (opts.get(i).selected) { cur = i; break; }
-        selectAudioTrack(opts.get((cur + 1) % opts.size()));
-        populateQuickMenu(-1);
+        selectAudioTrack(opts.get((selectedAudio(opts) + 1) % opts.size())); // its row says so once the player has it (tracksChanged)
     }
 
     private void selectStreamSource(int index) {
@@ -11475,7 +11571,8 @@ public class MainActivity extends Activity {
 
     private void pickStream(Channel ch, List<Integer> streams, View returnTo, java.util.function.IntConsumer done) {
         List<String[]> items = new ArrayList<>();
-        for (int i : streams) items.add(new String[]{String.valueOf(i), streamRow(ch, i), ""});
+        java.util.SortedSet<Integer> numbered = ch.streamsNumbered(streams);
+        for (int i : streams) items.add(new String[]{String.valueOf(i), streamRow(ch, i, numbered), ""});
         listPickerNote = I18n.f("%d streams. They can show different programs.", items.size());
         listPickerUnmarked = true; // starts on the one chosen before, without a ✓
         // Numbered rows, not names: no letter jumps.
@@ -11603,27 +11700,114 @@ public class MainActivity extends Activity {
     }
 
     private void showQuickMenu() {
+        optionsRow = null; // opened anew: from the top
+        showQuickMenu(0);
+    }
+
+    private void showQuickMenu(int row) {
         if (!fullscreen || current() == null) return;
         ui.removeCallbacks(hideInfo);
         setInfoVisible(false);
         quickMenuOverlay.setVisibility(View.VISIBLE);
         placeHealth();
-        populateQuickMenu(0);
+        populateQuickMenu(row);
+    }
+
+    /** The options' own rows are being made: each is known by its title, so the highlight finds it again. */
+    private boolean fillingOptions;
+    /** The title of the options row chosen last: the highlight goes back to it, also when rows came or went meanwhile. */
+    private String optionsRow;
+    /** What the options show of the stream's tracks ({@link #trackRows}): they are made again when that changes. */
+    private String[] optionsTracks = new String[3];
+    /** The titles of the rows {@link #trackRows} are about, in its order. */
+    static final String[] TRACK_ROWS = {"Quality", "Closed captions", "Audio track"};
+    /** Marks an options row's value among its views, so it can be told something new without the row being made again. */
+    private static final Object ROW_VALUE = new Object();
+
+    /**
+     * What the rows that depend on the stream say, {Quality, Closed captions, Audio track}, each null when the
+     * stream has no such choice. Known only once the stream's tracks are: right after a stream starts there are none.
+     */
+    private String[] trackRows() {
+        Pane p = active();
+        Channel ch = current();
+        String quality = null, captions = null, audio = null;
+        if (ch != null && !ch.radio) {
+            VideoLevels levels = videoTracks(p.player);
+            if (levels.choices().size() > 1) quality = levels.label(levels.selected(p.options));
+            // Only for streams that have captions (declared, or seen arriving).
+            if (p.captionsAvailable()) captions = I18n.t(p.options.captions(captionsOn()) ? "On" : "Off");
+        }
+        List<AudioOption> audios = audioOptions();
+        if (audios.size() > 1) audio = audios.get(selectedAudio(audios)).label;
+        return new String[]{quality, captions, audio};
+    }
+
+    /**
+     * The stream's tracks came, or another of them was chosen: the options are made again when they show something
+     * else (they were made before the player said so: no Quality, Closed captions or Audio track right after a
+     * stream started, the track before right after another was chosen).
+     */
+    private void tracksChanged() {
+        // A list of choices in their place: the options are made again when it closes.
+        if (!quickMenuShowing() || current() == null || choiceReturnRow >= 0 || subMenuReturnRow >= 0) return;
+        String[] now = trackRows();
+        if (Arrays.equals(now, optionsTracks)) return;
+        boolean sameRows = true;
+        for (int i = 0; i < now.length; i++) sameRows &= (now[i] == null) == (optionsTracks[i] == null);
+        if (!sameRows) { // a row comes or goes
+            optionsChanged();
+            return;
+        }
+        // The same rows saying something else (another quality, another audio track): only what they say.
+        for (int i = 0; i < now.length; i++) {
+            View row = now[i] == null ? null : quickMenuRows.findViewWithTag(option(TRACK_ROWS[i]));
+            if (row != null) UiWrites.setIfChanged((TextView) row.findViewWithTag(ROW_VALUE), now[i]);
+        }
+        optionsTracks = now;
+    }
+
+    /** What the options show changed under them: they are made again, with the highlight on the row it was on. */
+    private void optionsChanged() {
+        // Not under a list or form opened from them, which would lose the highlight: they are filled again when it closes.
+        if (!quickMenuShowing() || choiceReturnRow >= 0 || subMenuReturnRow >= 0) return;
+        // Nor under anything else that has the highlight (another TV's question, an update): OK there must stay theirs.
+        optionsOld = anyOverlayOverGuide();
+        if (!optionsOld) populateQuickMenu(-1);
     }
 
     private void populateQuickMenu(int focusIndex) {
         View prevFocus = getCurrentFocus();
         int keepIdx = focusIndex;
+        String keep = optionsRow; // back from what a row opened: to that row
         if (keepIdx < 0 && prevFocus != null) {
             keepIdx = quickMenuRows.indexOfChild(prevFocus);
+            keep = keepIdx >= 0 && prevFocus.getTag() instanceof String ? (String) prevFocus.getTag() : null;
         }
         quickMenuRows.removeAllViews();
+        fillingOptions = true;
+        try {
+            fillOptions();
+        } finally {
+            fillingOptions = false;
+        }
+        int n = quickMenuRows.getChildCount();
+        if (n == 0) return;
+        // By its title: rows above it come and go with the stream's tracks. Else the row in its place.
+        View row = null;
+        for (int i = 0; keep != null && row == null && i < n; i++) if (keep.equals(quickMenuRows.getChildAt(i).getTag())) row = quickMenuRows.getChildAt(i);
+        if (row == null) row = quickMenuRows.getChildAt(Math.max(0, Math.min(keepIdx < 0 ? 0 : keepIdx, n - 1)));
+        row.requestFocus();
+    }
 
+    private void fillOptions() {
         choiceReturnRow = subMenuReturnRow = -1;
         subMenu = null;
         Channel ch = current();
         if (ch == null) { hideQuickMenu(); return; }
         UiWrites.setIfChanged(quickMenuTitle, ch.name);
+        String[] tracks = trackRows();
+        optionsTracks = tracks;
         if (!ch.radio) {
             if (splitCount < MAX_SPLIT) {
                 quickRow(option("Add stream"), multiView()
@@ -11632,15 +11816,8 @@ public class MainActivity extends Activity {
             }
             quickRow(option("Change channel"),
                     I18n.t("Search, groups, recent, or by country"), () -> openPickerFromMenu(false));
-            VideoLevels levels = videoTracks(active().player);
-            if (levels.choices().size() > 1) {
-                quickRow(option("Quality"), levels.label(levels.selected(active().options)), this::showQualityMenu);
-            }
-            // Only for streams that have captions (declared, or seen arriving).
-            if (active().captionsAvailable()) {
-                quickRow(option("Closed captions"),
-                        I18n.t(active().options.captions(captionsOn()) ? "On" : "Off"), () -> showCaptionMenu(0));
-            }
+            if (tracks[0] != null) quickRow(option(TRACK_ROWS[0]), tracks[0], this::showQualityMenu);
+            if (tracks[1] != null) quickRow(option(TRACK_ROWS[1]), tracks[1], () -> showCaptionMenu(0));
         } else {
             // Radio gets the same picker, for stations, without multi-view.
             quickRow(option("Change station"),
@@ -11693,20 +11870,10 @@ public class MainActivity extends Activity {
                 active().previous();
             });
         }
-        List<AudioOption> audios = audioOptions();
-        if (audios.size() > 1) {
-            String activeAudio = audios.get(0).label;
-            for (AudioOption a : audios) if (a.selected) { activeAudio = a.label; break; }
-            quickRow(option("Audio track"), activeAudio, this::chooseAudioTrack);
-        }
+        if (tracks[2] != null) quickRow(option(TRACK_ROWS[2]), tracks[2], this::chooseAudioTrack);
         int left = sleepMinutesLeft();
         quickRow(option("Sleep timer"),
                 left > 0 ? I18n.f("%d min left", left) : I18n.t("Off"), this::chooseSleepTimer);
-        int n = quickMenuRows.getChildCount();
-        if (n > 0) {
-            int idx = Math.max(0, Math.min(keepIdx < 0 ? 0 : keepIdx, n - 1));
-            quickMenuRows.getChildAt(idx).requestFocus();
-        }
     }
 
     /** BACK in the picker then returns to the row it was opened from. */
@@ -11721,9 +11888,7 @@ public class MainActivity extends Activity {
     private void backFromSplitPicker() {
         int row = splitPickerMenuRow;
         hideSplitPicker();
-        if (row < 0) return;
-        showQuickMenu();
-        if (quickMenuShowing()) populateQuickMenu(row);
+        if (row >= 0) showQuickMenu(row); // made once, with the highlight on the row the pop-up was opened from
     }
 
     /** The options changed (another stream plays) under a list or form opened from them: they are filled again when it closes. */
@@ -12357,11 +12522,7 @@ public class MainActivity extends Activity {
                 showFailedMarks(channel);
                 if (this == active()) {
                     updateNowPlaying();
-                    // Not under a list or form opened from them, which would lose the highlight: they are filled again when it closes.
-                    if (quickMenuShowing() && choiceReturnRow < 0 && subMenuReturnRow < 0) {
-                        optionsOld = listPickerShowing() || addCustomShowing();
-                        if (!optionsOld) populateQuickMenu(-1);
-                    } // "Switch stream" shows the new one
+                    optionsChanged(); // "Switch stream" shows the new one
                 }
                 return;
             }
@@ -12797,6 +12958,7 @@ public class MainActivity extends Activity {
             if (player == null) return;
             if (!cuesSeen) {
                 for (Cue cue : cues.cues) if (cue.text != null && cue.text.length() > 0) cuesSeen = true;
+                if (cuesSeen && this == active()) tracksChanged(); // Closed captions has something to offer now
             }
             if (!captionsOn || captionsCovered) return;
             UiWrites.setIfChanged(captions, joinCues(cues.cues));
@@ -12805,6 +12967,7 @@ public class MainActivity extends Activity {
 
         @Override public void onTracksChanged(Tracks tracks) {
             if (player == null) return;
+            if (this == active()) tracksChanged();
             if (!tracks.getGroups().isEmpty()) {
                 VideoLevels available = videoTracks(player);
                 if (!options.automatic() && !available.choices().isEmpty()) {

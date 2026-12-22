@@ -49,7 +49,7 @@ final class Guide {
     private static final long MAX_DOWNLOAD = 40L * 1024 * 1024;
     /** How large a compressed guide may grow once unzipped: guides shrink to a tenth or a twentieth. */
     private static final long MAX_UNZIPPED = 30 * MAX_DOWNLOAD;
-    private static final int CACHE_FORMAT = 6;
+    private static final int CACHE_FORMAT = 7; // 7: with the channels it was read for
     private static final int MAX_DESCRIPTION = 512;
     /** Where some guides stop every description (tvguide.com's, through epg.kanya.io), often in the middle of a word. */
     static final int SOURCE_CUT = 199;
@@ -134,6 +134,13 @@ final class Guide {
     /** Guide file → channel id in it → programs, by start time. */
     private final Map<String, Map<String, Program[]>> schedules = new ConcurrentHashMap<>();
     private final Map<String, Long> loadedAt = new ConcurrentHashMap<>();
+    /** Guide file → the ids its programs in memory were read for; none for one put there without saying. */
+    private final Map<String, Set<String>> readFor = new ConcurrentHashMap<>();
+    /**
+     * Guide file → the ids asked about that it wasn't read for: a channel played from Recent or a group after the
+     * lists dropped it still shows what is on. Read for those too from then on.
+     */
+    private final Map<String, Set<String>> asked = new ConcurrentHashMap<>();
     private final Map<String, Long> failedAt = new ConcurrentHashMap<>();
     private final Set<String> pending = Collections.newSetFromMap(new ConcurrentHashMap<>());
     /** Files that finished loading (or failed) since the Guide last processed arrivals. */
@@ -158,6 +165,7 @@ final class Guide {
     synchronized void clearSchedules() {
         schedules.clear();
         loadedAt.clear();
+        readFor.clear();
         arrivedFiles.clear();
         scheduleReset++;
     }
@@ -305,7 +313,7 @@ final class Guide {
                 List<Entry> entries = new ArrayList<>();
                 readIndex(f, entries, null);
                 if (entries.isEmpty()) throw new IOException("Empty guide index");
-                index = arrange(entries);
+                use(entries);
             } catch (IOException e) {
                 fresh = false;
             }
@@ -316,11 +324,137 @@ final class Guide {
             List<Entry> entries = Http.getIfChanged(from, allowHttp, f, index != null,
                     in -> keepIndex(parseIndex(in), f));
             if (entries == null) entries = cameBack(f); // the same as last time
-            if (entries != null) index = arrange(entries);
+            if (entries != null) use(entries);
         } catch (IOException e) {
             if (index == null) throw e; // an older index will do
             Diagnostics.log("The guide index couldn't be refreshed: " + e);
         }
+    }
+
+    /** Puts an index in use, and lets go of what was kept for the guide files it no longer names. */
+    private void use(List<Entry> entries) {
+        Index i = arrange(entries);
+        index = i;
+        forgetDropped(i);
+        wantedChanged();
+    }
+
+    /**
+     * Deletes the programs kept on disk ({@link #cacheFile}) of guide files the index no longer names: nothing else
+     * would, and iptv-org's guides come and go. Those of every file it names stay, however old (they are shown
+     * while a download fails: see {@link #showOlder}), and so does everything else in the folder: the index's
+     * own files, and downloads still being written. On the guide's own thread, as its loads are, once per index.
+     */
+    private void forgetDropped(Index i) {
+        Set<String> named = new HashSet<>(i.idsByFile.size() * 2);
+        for (String file : i.idsByFile.keySet()) named.add(cacheFile(file).getName());
+        File[] dropped = dir.listFiles((d, name) -> CACHE_NAME.matcher(name).matches() && !named.contains(name));
+        if (dropped != null) for (File f : dropped) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+    }
+
+    /** The lists' channels, or null while they aren't known: until then, every channel of a guide file is read. */
+    private volatile List<Channel> listed;
+    /** The index and lists that what is loaded was last checked against. On the guide's own thread only. */
+    private Index checkedIndex;
+    private List<Channel> checkedListed;
+
+    /**
+     * The channels WorldTV lists (all of them, whatever the filters). Programs are read and kept, in memory and on
+     * disk, for those alone: about a quarter of the channels that have a guide have no stream to play (2026-12-21
+     * audit: 944 of the 3,966 guides WorldTV can use), and their programs took the room all the same.
+     */
+    void channels(List<Channel> all) {
+        if (all == listed) return;
+        listed = all;
+        work.execute(this::wantedChanged);
+    }
+
+    /**
+     * The ids to read from each of these guide files: those of the lists' channels, or of every channel the index
+     * names in it while the lists aren't known. A file nothing is read from isn't in it.
+     */
+    static Map<String, Set<String>> wanted(Index i, List<Channel> all, Set<String> files) {
+        Map<String, Set<String>> out = new HashMap<>();
+        if (all == null) {
+            for (String file : files) {
+                String[] ids = i.idsByFile.get(file);
+                if (ids != null) out.put(file, new HashSet<>(java.util.Arrays.asList(ids)));
+            }
+            return out;
+        }
+        for (Channel c : all) {
+            List<Ref> refs = i.byChannel.get(c.id);
+            if (refs == null) continue;
+            for (Ref r : refs) {
+                if (!files.contains(r.file)) continue;
+                Set<String> ids = out.get(r.file);
+                if (ids == null) out.put(r.file, ids = new HashSet<>());
+                ids.add(r.id);
+            }
+        }
+        return out;
+    }
+
+    /** {@link #wanted} for the index and lists there are now, with what was {@link #asked} about besides. */
+    private Map<String, Set<String>> wantedNow(Index i, Set<String> files) {
+        Map<String, Set<String>> out = wanted(i, listed, files);
+        for (String file : files) {
+            Set<String> more = asked.get(file);
+            if (more == null) continue;
+            Set<String> ids = out.get(file);
+            if (ids == null) out.put(file, ids = new HashSet<>());
+            ids.addAll(more);
+        }
+        return out;
+    }
+
+    /**
+     * The index or the lists changed: what is loaded was read for the channels of before. A file that now has
+     * channels it wasn't read for is due again (asked for the next time one of them shows; what is on disk says
+     * what it was read for too, see {@link #readSchedule}), and one read for channels that are gone lets go of
+     * their programs. On the guide's own thread.
+     */
+    private void wantedChanged() {
+        Index i = index;
+        List<Channel> all = listed;
+        if (i == checkedIndex && all == checkedListed) return;
+        checkedIndex = i;
+        checkedListed = all;
+        if (i == null || readFor.isEmpty()) return;
+        Set<String> loaded = new HashSet<>(readFor.keySet());
+        Map<String, Set<String>> now = wantedNow(i, loaded);
+        for (String file : loaded) {
+            Set<String> had = readFor.get(file), ids = now.get(file);
+            if (had == null) continue;
+            if (ids == null) ids = Collections.emptySet();
+            if (!had.containsAll(ids)) loadedAt.remove(file);
+            else if (had.size() > ids.size()) keepOnly(file, ids);
+        }
+    }
+
+    /** Lets go of a loaded file's programs for every channel but these. */
+    private synchronized void keepOnly(String file, Set<String> ids) {
+        Map<String, Program[]> s = schedules.get(file);
+        if (s == null) return;
+        Map<String, Program[]> kept = new HashMap<>();
+        for (Map.Entry<String, Program[]> e : s.entrySet()) if (ids.contains(e.getKey())) kept.put(e.getKey(), e.getValue());
+        schedules.put(file, kept);
+        readFor.put(file, ids);
+    }
+
+    /**
+     * Whether a loaded guide file wasn't read for this stream's channel (the lists don't have it): then it is noted
+     * as {@link #asked} about, and the file is due again, to be read for it too.
+     */
+    private boolean unread(Ref r) {
+        Set<String> read = readFor.get(r.file);
+        if (read == null || read.contains(r.id)) return false;
+        Set<String> more = asked.get(r.file);
+        if (more == null) asked.put(r.file, more = Collections.newSetFromMap(new ConcurrentHashMap<>()));
+        more.add(r.id);
+        loadedAt.remove(r.file);
+        return true;
     }
 
     /**
@@ -329,7 +463,7 @@ final class Guide {
      */
     Program[] programs(Ref r, Runnable loaded) {
         Map<String, Program[]> s = schedules.get(r.file);
-        if (stale(r.file, System.currentTimeMillis())) request(r.file, loaded);
+        if (unread(r) || stale(r.file, System.currentTimeMillis())) request(r.file, loaded);
         if (s != null) {
             Program[] p = s.get(r.id);
             return p != null ? p : EMPTY;
@@ -400,41 +534,54 @@ final class Guide {
 
     private void load(String file) throws IOException {
         long now = System.currentTimeMillis(), ahead = aheadMs;
+        wantedChanged(); // so that what is loaded now is checked against the index and lists it is read for
+        Index i = index;
+        // Without an index nothing says which channels a file has: what is on disk is used as it is.
+        Set<String> ids = i == null ? null : wantedNow(i, Collections.singleton(file)).get(file);
+        if (i != null && ids == null) ids = Collections.emptySet();
+        // Every id the index names in the file, the ones not read too: they tell which id a file's channel is.
+        String[] named = i == null ? null : i.idsByFile.get(file);
+        Set<String> known = named == null ? ids : new HashSet<>(java.util.Arrays.asList(named));
+        if (known != null && ids != null) known.addAll(ids);
         File cache = cacheFile(file);
         long kept = cache.lastModified(); // 0 when there is none
         if (Util.fresh(kept, now, keepMs(ahead))) { // and not dated in the future, by a clock that was ahead then
             try {
-                put(file, readSchedule(cache, file, ahead), kept, ahead);
+                // Before the lists are there, nothing says which channels are wanted: what is on disk is used as it
+                // is, and checked against the lists when they come (wantedChanged), not downloaded again for all.
+                if (i != null && listed == null) {
+                    java.util.concurrent.atomic.AtomicReference<Set<String>> keptFor = new java.util.concurrent.atomic.AtomicReference<>();
+                    put(file, readSchedule(cache, file, ahead, null, false, keptFor), kept, ahead, keptFor.get());
+                } else {
+                    put(file, readSchedule(cache, file, ahead, ids, true), kept, ahead, ids);
+                }
                 return;
             } catch (IOException damaged) {
-                // downloaded again below
+                // downloaded again below: unreadable, or read for other channels than these
             }
         }
-        Index i = index;
-        String[] known = i != null ? i.idsByFile.get(file) : null;
-        Set<String> ids = known != null ? new HashSet<>(java.util.Arrays.asList(known)) : new HashSet<>();
         Map<String, Program[]> s;
         try {
-            s = download(file, ids, now, ahead);
+            s = fetch.get(file, ids != null ? ids : Collections.emptySet(), known != null ? known : Collections.emptySet(), now, ahead);
         } catch (IOException e) {
-            if (!schedules.containsKey(file)) showOlder(file, cache, now, ahead);
+            if (!schedules.containsKey(file)) showOlder(file, cache, now, ahead, ids);
             throw e; // failed all the same: asked for again after RETRY_MS
         }
         try {
-            writeSchedule(s, cache, file, ahead);
+            writeSchedule(s, cache, file, ahead, ids);
         } catch (IOException e) {
             Diagnostics.log("A program guide couldn't be kept: " + e);
         }
-        put(file, s, now, ahead);
+        put(file, s, now, ahead, ids); // read for these, as what is read from disk is
     }
 
     /** Uses the programs on disk, however old, while any is still to come: they stay due. */
-    private void showOlder(String file, File cache, long now, long ahead) {
+    private void showOlder(String file, File cache, long now, long ahead, Set<String> ids) {
         try {
-            Map<String, Program[]> older = readSchedule(cache, file, 0);
+            Map<String, Program[]> older = readSchedule(cache, file, 0, ids, false);
             for (Program[] p : older.values()) {
                 if (!hasListings(p, now)) continue;
-                put(file, older, 0, ahead);
+                put(file, older, 0, ahead, ids);
                 return;
             }
         } catch (IOException none) {
@@ -447,10 +594,21 @@ final class Guide {
         return new File(dir, "g" + Integer.toHexString(file.hashCode()) + ".bin");
     }
 
-    private static Map<String, Program[]> download(String file, Set<String> ids, long now, long ahead) throws IOException {
+    /** The names {@link #cacheFile} gives. */
+    private static final java.util.regex.Pattern CACHE_NAME = java.util.regex.Pattern.compile("g[0-9a-f]{1,8}\\.bin");
+
+    /** Gets a guide file's programs for these ids from where it is published. */
+    interface Fetch {
+        Map<String, Program[]> get(String file, Set<String> ids, Set<String> known, long now, long ahead) throws IOException;
+    }
+
+    /** {@link #download}; a test gives its own, to do without the internet. */
+    Fetch fetch = Guide::download;
+
+    private static Map<String, Program[]> download(String file, Set<String> ids, Set<String> known, long now, long ahead) throws IOException {
         HttpURLConnection c = Http.openHttps(file);
         try (InputStream raw = new Limited(new BufferedInputStream(c.getInputStream(), 65536), MAX_DOWNLOAD)) {
-            return readGuide(raw, ids, now, ahead, MAX_UNZIPPED);
+            return readGuide(raw, ids, known, now, ahead, MAX_UNZIPPED);
         } finally {
             c.disconnect();
         }
@@ -465,16 +623,29 @@ final class Guide {
      */
     static Map<String, Program[]> readGuide(InputStream raw, Set<String> ids, long now, long ahead, long maxUnzipped)
             throws IOException {
+        return readGuide(raw, ids, ids, now, ahead, maxUnzipped);
+    }
+
+    /** @param known see {@link #parseXmltv(InputStream, Set, Set, long, long)} */
+    static Map<String, Program[]> readGuide(InputStream raw, Set<String> ids, Set<String> known, long now, long ahead, long maxUnzipped)
+            throws IOException {
         PushbackInputStream in = new PushbackInputStream(raw, 2);
         int first = in.read(), second = first < 0 ? -1 : in.read();
         if (second >= 0) in.unread(second);
         if (first >= 0) in.unread(first);
         InputStream xml = first == 0x1f && second == 0x8b ? new Limited(new GZIPInputStream(in, 65536), maxUnzipped) : in;
-        return parseXmltv(xml, ids, now - HALF_HOUR, now + ahead);
+        return parseXmltv(xml, ids, known, now - HALF_HOUR, now + ahead);
     }
 
-    synchronized void put(String file, Map<String, Program[]> s, long at, long ahead) {
+    void put(String file, Map<String, Program[]> s, long at, long ahead) {
+        put(file, s, at, ahead, null);
+    }
+
+    /** @param ids the ids it was read for; null when that isn't known */
+    private synchronized void put(String file, Map<String, Program[]> s, long at, long ahead, Set<String> ids) {
         if (ahead != aheadMs) return; // the setting changed meanwhile: it is asked for again
+        if (ids != null) readFor.put(file, ids);
+        else readFor.remove(file);
         schedules.put(file, s);
         loadedAt.put(file, at);
         failedAt.remove(file);
@@ -737,18 +908,28 @@ final class Guide {
      * name XML doesn't know, such as &amp;nbsp;, or cut short) keeps what was read before that.
      */
     static Map<String, Program[]> parseXmltv(InputStream in, Set<String> ids, long from, long to) throws IOException {
+        return parseXmltv(in, ids, ids, from, to);
+    }
+
+    /**
+     * @param ids   the channels whose programs are kept
+     * @param known every id the index names in this file, ids among them: two of them that end the same way aren't
+     *              told apart by their end, whether both are kept or one
+     */
+    static Map<String, Program[]> parseXmltv(InputStream in, Set<String> ids, Set<String> known, long from, long to) throws IOException {
         Map<String, List<Program>> found = new HashMap<>();
         // Plex puts its own prefix before a channel's id, and changes it from time to time ("prefix-id"): an id
         // the file doesn't have is found by what follows the dash, when only one of the ids ends that way.
         Map<String, String> byEnd = new HashMap<>();
         Set<String> endsTwice = new HashSet<>();
-        for (String id : ids) {
+        for (String id : known) {
             int dash = id.lastIndexOf('-');
             if (dash > 0 && dash < id.length() - 1 && byEnd.put(id.substring(dash + 1), id) != null) {
                 endsTwice.add(id.substring(dash + 1));
             }
         }
         byEnd.keySet().removeAll(endsTwice);
+        if (known != ids) byEnd.values().retainAll(ids); // an end that is a channel's alone, but of one that isn't kept
         // Id → the file's channel whose programs are kept for it: the id itself, or the first one found by its end.
         // Another channel that only ends the same way is a different one.
         Map<String, String> foundAs = new HashMap<>();
@@ -961,9 +1142,12 @@ final class Guide {
     // ------------------------------------------------------------------ kept on disk
 
     /** Keeps a guide file's programs, made from that file for this long ahead. */
-    static void writeSchedule(Map<String, Program[]> s, File f, String file, long ahead) throws IOException {
+    /** @param readFor the ids the guide file was read for, which a later read may ask more than; null when unknown */
+    static void writeSchedule(Map<String, Program[]> s, File f, String file, long ahead, Set<String> readFor) throws IOException {
         DataFile.write(f, CACHE_FORMAT, file, out -> {
             out.writeLong(ahead);
+            out.writeInt(readFor == null ? -1 : readFor.size());
+            if (readFor != null) for (String id : readFor) DataFile.put(out, id);
             out.writeInt(s.size());
             for (Map.Entry<String, Program[]> e : s.entrySet()) {
                 DataFile.put(out, e.getKey());
@@ -979,20 +1163,44 @@ final class Guide {
     }
 
     /** What was kept, if it was made from that file and reaches as far ahead as asked for. */
-    static Map<String, Program[]> readSchedule(File f, String file, long ahead) throws IOException {
+    /**
+     * @param ids   the channels to keep the programs of; null for all it has
+     * @param whole whether it must have been read for every one of ids: if not (the lists or the index have channels
+     *              since that it wasn't read for), it fails, and the guide file is downloaded again
+     */
+    static Map<String, Program[]> readSchedule(File f, String file, long ahead, Set<String> ids, boolean whole) throws IOException {
+        return readSchedule(f, file, ahead, ids, whole, null);
+    }
+
+    /** @param keptFor is given the ids the file was read for when it was kept (null: it doesn't say); may be null */
+    private static Map<String, Program[]> readSchedule(File f, String file, long ahead, Set<String> ids, boolean whole,
+            java.util.concurrent.atomic.AtomicReference<Set<String>> keptFor) throws IOException {
         return DataFile.read(f, CACHE_FORMAT, file, in -> {
             if (in.readLong() < ahead) throw new IOException("Outdated");
+            int readFor = in.readInt();
+            Set<String> lacking = whole && ids != null ? new HashSet<>(ids) : Collections.emptySet();
+            Set<String> was = keptFor != null && readFor >= 0 ? new HashSet<>() : null;
+            for (int n = readFor; n > 0; n--) {
+                String id = DataFile.get(in, null);
+                if (!lacking.isEmpty()) lacking.remove(id);
+                if (was != null) was.add(id);
+            }
+            if (keptFor != null) keptFor.set(was);
+            if (!lacking.isEmpty()) throw new IOException("Read for other channels");
             Map<String, Program[]> s = new HashMap<>();
             Map<String, String> same = new HashMap<>(); // the same shows come back all day: each text is kept once
             for (int n = in.readInt(); n > 0; n--) {
                 String id = DataFile.get(in, null);
-                Program[] p = new Program[in.readInt()];
-                for (int i = 0; i < p.length; i++) {
+                // A channel the lists no longer have is read past: its programs, and their texts, aren't kept.
+                boolean keep = ids == null || ids.contains(id);
+                int count = in.readInt();
+                Program[] p = keep ? new Program[count] : null;
+                for (int i = 0; i < count; i++) {
                     long start = in.readLong(), stop = in.readLong();
-                    String description = tidyDescription(DataFile.get(in, same)); // also in guides saved before it
-                    p[i] = new Program(start, stop, DataFile.get(in, same), description);
+                    String description = DataFile.get(in, keep ? same : null), title = DataFile.get(in, keep ? same : null);
+                    if (keep) p[i] = new Program(start, stop, title, tidyDescription(description)); // tidied: also in guides saved before it
                 }
-                s.put(id, p);
+                if (keep) s.put(id, p);
             }
             return s;
         });

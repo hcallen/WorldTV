@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -23,11 +24,16 @@ import java.util.Enumeration;
 import java.util.Locale;
 import java.util.List;
 import java.util.Collections;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -57,13 +63,22 @@ final class BackupServer {
     /** The companion website's address; its requests are below it. */
     static final String PAGE = "/worldtv";
 
+    private final Stores stores;
     private final SharedPreferences prefs;
     private final Runnable onRestored;
     private volatile ServerSocket server;
     private volatile ExecutorService workers;
+    /** Hangs up on a device that doesn't take its reply in time: one thread for all connections, only while needed. */
+    private volatile ScheduledExecutorService deadlines;
+    /** The devices connected now, answered or waiting for a worker: stop() hangs up on them all. */
+    private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     private volatile boolean running;
     private int port = DEFAULT_PORT;
-    /** How long the request line and headers, and then a body, may take to arrive in all. Tests make them shorter. */
+    /**
+     * How long the request line and headers, and then a body, may take to arrive in all. Tests make them shorter. A
+     * reply has as long as a body to be taken (a backup is as large as the largest upload), and what is left of a body
+     * that was answered before it was read has as long as a head to arrive.
+     */
     int headMs = 5_000, bodyMs = 30_000;
     /** How long a setup that was allowed on screen waits for another large upload to be done with, before it is taken. */
     int restoreTurnMs = 15_000;
@@ -99,10 +114,16 @@ final class BackupServer {
         void dismiss(TvSync.Question q);
     }
 
+    /** Everything in one file, as the tests keep it. */
     BackupServer(SharedPreferences prefs, BackupRestore restore, SyncHost host, Runnable onRestored) {
+        this(new Stores(prefs), restore, host, onRestored);
+    }
+
+    BackupServer(Stores stores, BackupRestore restore, SyncHost host, Runnable onRestored) {
         this.host = host;
         this.restore = restore;
-        this.prefs = prefs;
+        this.stores = stores;
+        this.prefs = stores.main;
         this.onRestored = onRestored;
     }
 
@@ -254,21 +275,25 @@ final class BackupServer {
         final String name = workerName(port);
         final ExecutorService pool = new ThreadPoolExecutor(WORKERS, WORKERS, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(WAITING), r -> Util.thread(r, name, Thread.NORM_PRIORITY, false));
+        ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1,
+                r -> Util.thread(r, name + "-deadline", Thread.NORM_PRIORITY, true));
+        timer.setRemoveOnCancelPolicy(true); // a reply taken in time leaves nothing behind
+        timer.setKeepAliveTime(READ_MS, TimeUnit.MILLISECONDS);
+        timer.allowCoreThreadTimeOut(true); // no thread while nothing is being answered
         server = bound;
         workers = pool;
+        deadlines = timer;
         running = true;
         Thread t = new Thread(() -> {
             // Its own socket decides: a later start() sets `running` again for another one.
             while (running && !bound.isClosed()) {
                 try {
                     Socket sock = bound.accept();
+                    clients.add(sock);
                     try {
                         pool.execute(() -> handle(sock));
                     } catch (RejectedExecutionException e) {
-                        try {
-                            sock.close();
-                        } catch (IOException ignored) {
-                        }
+                        hangUp(sock);
                     }
                 } catch (IOException e) {
                     if (!running || bound.isClosed()) break;
@@ -320,6 +345,26 @@ final class BackupServer {
         ExecutorService pool = workers;
         workers = null;
         if (pool != null) pool.shutdownNow();
+        ScheduledExecutorService timer = deadlines;
+        deadlines = null;
+        if (timer != null) timer.shutdownNow();
+        // A worker that waits for a device, reading or writing, only stops when its connection does; those still
+        // waiting for a worker are never answered now.
+        for (Socket s : clients) hangUp(s);
+    }
+
+    /** Closes a connection, whatever is reading or writing on it. */
+    private void hangUp(Socket s) {
+        clients.remove(s);
+        close(s);
+    }
+
+    /** Closes a connection; one that is closed already, or won't close, is as good as closed. */
+    private static void close(Socket s) {
+        try {
+            s.close();
+        } catch (IOException ignored) {
+        }
     }
 
     int port() {
@@ -351,28 +396,33 @@ final class BackupServer {
     }
 
     private void handle(Socket sock) {
+        Output out = null;
         try (Socket s = sock) {
             s.setSoTimeout(READ_MS);
             Input in = new Input(s, largeBody);
+            out = new Output(s, deadlines, bodyMs);
             try {
-                serve(s, in);
+                serve(s, in, out);
             } catch (RuntimeException | StackOverflowError | OutOfMemoryError e) {
                 // A request this TV can't make sense of (JSON nested thousands deep, for one), or can't make room
                 // for, is refused: it must never close WorldTV.
                 Diagnostics.log("A request from the home network was refused: " + e.getClass().getSimpleName());
                 boolean full = e instanceof OutOfMemoryError;
-                writeResponse(s.getOutputStream(), full ? "503 Service Unavailable" : "400 Bad Request", "text/plain", "",
+                writeResponse(out, full ? "503 Service Unavailable" : "400 Bad Request", "text/plain", "",
                         (full ? "Busy" : "Bad request").getBytes(StandardCharsets.UTF_8));
             } finally {
                 in.endLargeTurn();
             }
+            in.skipBody(headMs);
         } catch (IOException ignored) {
+        } finally {
+            if (out != null) out.taken();
+            clients.remove(sock);
         }
     }
 
-    private void serve(Socket s, Input in) throws IOException {
+    private void serve(Socket s, Input in, OutputStream out) throws IOException {
         {
-            OutputStream out = s.getOutputStream();
             in.limit(headMs); // a device that sends its request a byte at a time can't hold a worker for long
             String requestLine = readLine(in);
             if (requestLine == null || requestLine.isEmpty()) return;
@@ -423,6 +473,7 @@ final class BackupServer {
                 }
             }
             in.limit(0);
+            in.body(contentLength);
             // This TV's own address on the network the request came in on: no need to list the network's interfaces.
             String self = s.getLocalAddress().getHostAddress();
             if (TvSync.HELLO.equals(path) || TvSync.OFFER.equals(path) || TvSync.REQUEST.equals(path)) {
@@ -499,7 +550,7 @@ final class BackupServer {
                     writeJson(out, "500 Internal Server Error", "{\"ok\":false}");
                     return;
                 }
-                writeBackup(out, exportBackup(prefs).getBytes(StandardCharsets.UTF_8));
+                writeBackup(out, exportBackup(stores).getBytes(StandardCharsets.UTF_8));
             } else if (report) {
                 writeResponse(out, "200 OK", "text/plain; charset=utf-8",
                         "Content-Disposition: attachment; filename=\"worldtv-diagnostics.txt\"\r\n",
@@ -609,8 +660,16 @@ final class BackupServer {
     /** Copies to or from another TV for the website: the result to answer with (done, busy, cancelled, failed…). */
     private String copyWith(TvSync.Call call, TvSync.Peer target, boolean send) throws IOException, JSONException {
         if (!running || !host.prepareCopy()) return "busy";
-        TvSync.Result result = call.send(target, host.name(), send ? new JSONObject(exportBackup(prefs)) : null);
-        if (!copying.compareAndSet(call, null) || !running) return "cancelled";
+        return copied(call, send, call.send(target, host.name(), send ? new JSONObject(exportBackup(stores)) : null));
+    }
+
+    /** What the website is told of a copy the other TV answered with this result; a setup it sent is taken here. */
+    String copied(TvSync.Call call, boolean send, TvSync.Result result) {
+        boolean calledOff = !copying.compareAndSet(call, null) || !running;
+        // A setup the other TV has taken is there now, whatever was asked here meanwhile: Cancel came too late for it.
+        if (send && result == TvSync.Result.DONE) return "done";
+        // One that came from the other TV isn't taken once Cancel was chosen, or WorldTV stopped.
+        if (calledOff) return "cancelled";
         if (!send && result == TvSync.Result.DONE && !restore.applied(call.backup)) result = TvSync.Result.FAILED;
         return result.name().toLowerCase(Locale.ROOT);
     }
@@ -851,7 +910,7 @@ final class BackupServer {
             return gone ? null : SyncReply.ok(result("timeout"));
         }
         if (!answer) return SyncReply.ok(result("declined"));
-        if (!offer) return SyncReply.ok("{\"result\":\"done\",\"backup\":" + exportBackup(prefs) + "}");
+        if (!offer) return SyncReply.ok("{\"result\":\"done\",\"backup\":" + exportBackup(stores) + "}");
         // Taking the setup means taking it apart once more: one large piece of work at a time, as when it arrived.
         // The website's upload that is being read meanwhile is soon done; if not, the other TV hears this one is busy.
         if (!in.takeLargeTurn(restoreTurnMs)) return new SyncReply("503 Service Unavailable", "{\"ok\":false}", false);
@@ -885,6 +944,8 @@ final class BackupServer {
         private boolean largeTurn;
         /** System.nanoTime() by which reading must be done; 0: no limit. */
         private long until;
+        /** How much of the body the request said it has is still to be read. */
+        private long unread;
         /** The socket's timeout as last set here. */
         private int timeout = READ_MS;
 
@@ -897,6 +958,25 @@ final class BackupServer {
         /** What is read from now must arrive within ms; 0: each read waits up to READ_MS, as before. */
         void limit(long ms) {
             until = ms > 0 ? System.nanoTime() + ms * 1_000_000L : 0;
+        }
+
+        /** The request's head is read: a body of this length (as the request says) comes next. */
+        void body(int contentLength) {
+            unread = Math.max(0, contentLength);
+        }
+
+        /**
+         * Reads what is left of the body and lets it go, within ms and no more than the largest body taken. A reply
+         * sent before the body was read (busy, refused) would otherwise be followed by a reset as the connection
+         * closes, and browsers report that as a network error instead of showing the reply.
+         */
+        void skipBody(long ms) throws IOException {
+            long left = Math.min(unread, MAX_BODY_BYTES);
+            if (left <= 0) return;
+            socket.shutdownOutput(); // the reply is whole: the device may stop sending
+            limit(ms);
+            byte[] buf = new byte[(int) Math.min(left, 8192)];
+            for (int n; left > 0 && (n = read(buf, 0, (int) Math.min(buf.length, left))) != -1; ) left -= n;
         }
 
         /** Takes this server's turn for a large body, kept until the request ends or it is let go; false while another has it. */
@@ -935,13 +1015,69 @@ final class BackupServer {
         @Override
         public synchronized int read() throws IOException {
             inTime();
-            return super.read();
+            int b = super.read();
+            if (b != -1 && unread > 0) unread--;
+            return b;
         }
 
         @Override
         public synchronized int read(byte[] b, int off, int len) throws IOException {
             inTime();
-            return super.read(b, off, len);
+            int n = super.read(b, off, len);
+            if (n > 0) unread = Math.max(0, unread - n);
+            return n;
+        }
+    }
+
+    /**
+     * A reply's output, which must be taken within a time from its first byte: the socket's timeout only limits reads,
+     * and a device that stops reading a large reply (a backup, the diagnostics) would otherwise keep a worker writing
+     * for many minutes. When the time is up the connection is closed, which ends the write.
+     */
+    private static final class Output extends FilterOutputStream {
+        private final Socket socket;
+        private final ScheduledExecutorService timer;
+        private final long ms;
+        /** Set by the first byte; null until then. */
+        private ScheduledFuture<?> deadline;
+
+        Output(Socket socket, ScheduledExecutorService timer, long ms) throws IOException {
+            super(socket.getOutputStream());
+            this.socket = socket;
+            this.timer = timer;
+            this.ms = ms;
+        }
+
+        private void started() {
+            if (deadline != null || timer == null) return;
+            try {
+                deadline = timer.schedule(() -> BackupServer.close(socket), ms, TimeUnit.MILLISECONDS);
+            } catch (RejectedExecutionException stopped) {
+                // the server stopped, and closes the connection itself
+            }
+        }
+
+        /** The reply is out (or the connection over): no deadline for it any more. */
+        void taken() {
+            if (deadline != null) deadline.cancel(false);
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            started();
+            out.write(b);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException { // all at once, not a byte at a time
+            started();
+            out.write(b, off, len);
+        }
+
+        @Override
+        public void flush() throws IOException {
+            out.flush();
+            taken(); // each reply is flushed once, when it is whole
         }
     }
 
@@ -981,8 +1117,14 @@ final class BackupServer {
                 "Content-Disposition: attachment; filename=\"worldtv-backup.json\"\r\n", body);
     }
 
-    /** Exports settings, groups, custom channels/stations, recents and stats as JSON. */
+    /** Everything in one file, as the tests keep it. */
     static String exportBackup(SharedPreferences prefs) {
+        return exportBackup(new Stores(prefs));
+    }
+
+    /** Exports settings, groups, custom channels/stations, recents and stats as JSON. */
+    static String exportBackup(Stores stores) {
+        SharedPreferences prefs = stores.main;
         JSONObject root = new JSONObject();
         try {
             root.put("app", "WorldTV");
@@ -997,9 +1139,9 @@ final class BackupServer {
             root.put("settings", settings);
             if (prefs.contains("groups")) root.put("groups", Util.array(prefs.getString("groups", "[]")));
             else root.put("favorites", Util.array(prefs.getString("favorites", "[]"))); // of older versions
-            root.put("custom", Util.array(prefs.getString("custom", "[]")));
+            root.put("custom", Util.array(stores.custom.getString(Stores.CUSTOM, "[]")));
             root.put("recents", Util.array(prefs.getString("recents", "[]")));
-            String st = prefs.getString("stats", null);
+            String st = stores.stats.getString(Stores.STATS, null);
             if (st != null && !st.isEmpty()) {
                 try {
                     root.put("stats", new JSONObject(st));

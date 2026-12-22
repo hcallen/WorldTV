@@ -140,7 +140,7 @@ final class Stats {
     Stats(SharedPreferences prefs) {
         this.prefs = prefs;
         try {
-            JSONObject o = new JSONObject(prefs.getString("stats", "{}"));
+            JSONObject o = new JSONObject(prefs.getString(Stores.STATS, "{}"));
             JSONArray totals = o.optJSONArray("lifetime");
             JSONArray byteTotals = o.optJSONArray("lifetimeBytes");
             JSONArray a = o.optJSONArray("ch");
@@ -228,11 +228,16 @@ final class Stats {
         }
     }
 
-    /** This year and last. @param always written even when there is none (a stream's: see where they're read) */
-    private static void writeYears(Map<Integer, Long> years, JSONObject into, boolean always) throws JSONException {
+    /**
+     * This year and last.
+     *
+     * @param lastYear the year before this one: worked out once for a whole save, not for every channel and stream
+     * @param always   written even when there is none (a stream's: see where they're read)
+     */
+    private static void writeYears(Map<Integer, Long> years, int lastYear, JSONObject into, boolean always) throws JSONException {
         JSONObject yrs = new JSONObject();
         for (Map.Entry<Integer, Long> x : years.entrySet()) {
-            if (x.getKey() >= thisYear() - 1) yrs.put(String.valueOf(x.getKey()), x.getValue());
+            if (x.getKey() >= lastYear) yrs.put(String.valueOf(x.getKey()), x.getValue());
         }
         if (always || yrs.length() > 0) into.put("y", yrs);
     }
@@ -1007,7 +1012,7 @@ final class Stats {
                 o = unwritten;
                 unwritten = null;
             }
-            if (o != null) prefs.edit().putString("stats", o.toString()).apply();
+            if (o != null) prefs.edit().putString(Stores.STATS, o.toString()).apply();
         }
     }
 
@@ -1040,6 +1045,7 @@ final class Stats {
             }
         }
         Calendar cutoff = now();
+        int lastYear = cutoff.get(Calendar.YEAR) - 1;
         cutoff.add(Calendar.DAY_OF_YEAR, -KEEP_DAYS);
         String oldest = day(cutoff.getTime());
         days.keySet().removeIf(d -> d.compareTo(oldest) < 0);
@@ -1050,7 +1056,7 @@ final class Stats {
                 JSONObject j = new JSONObject().put("k", e.key).put("n", e.name).put("c", e.country)
                         .put("r", e.radio).put("ms", e.ms);
                 if (e.json != null) j.put("j", e.json);
-                writeYears(e.years, j, false);
+                writeYears(e.years, lastYear, j, false);
                 if (!e.streams.isEmpty()) {
                     List<Map.Entry<String, Stream>> most = new ArrayList<>(e.streams.entrySet());
                     Collections.sort(most, (p, q) -> Long.compare(q.getValue().ms, p.getValue().ms));
@@ -1062,7 +1068,7 @@ final class Stats {
                         else if ((v.fails > 0 || v.failing) && keptFailed < MAX_STREAMS) keptFailed++;
                         else continue;
                         JSONObject w = new JSONObject().put("u", x.getKey()).put("n", v.name).put("ms", v.ms);
-                        writeYears(v.years, w, true);
+                        writeYears(v.years, lastYear, w, true);
                         if (v.works > 0) w.put("o", v.works);
                         if (v.views > 0) w.put("v", v.views);
                         if (v.fails > 0 || v.failing) w.put("f", v.fails).put("x", v.failing).put("lf", v.lastFail);

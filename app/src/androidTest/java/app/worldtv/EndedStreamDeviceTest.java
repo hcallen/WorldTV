@@ -9,7 +9,6 @@ import android.widget.TextView;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Before;
@@ -17,7 +16,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,15 +38,7 @@ public class EndedStreamDeviceTest {
     public void serve() throws IOException {
         putBack = Reach.keepPlays();
         Reach.startOnTheMenu();
-        server = TestServer.start(r -> {
-            String name = r.path.substring(r.path.lastIndexOf('/') + 1);
-            try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("hls/muxed/" + name)) {
-                String type = name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t";
-                return TestServer.reply(200, "Content-Type: " + type + "\r\n", Util.readAll(in, 16 * 1024 * 1024));
-            } catch (IOException none) {
-                return TestServer.reply(404, "", "");
-            }
-        }, workers = Executors.newCachedThreadPool());
+        server = PanePlayers.serve("hls/muxed", workers = Executors.newCachedThreadPool());
     }
 
     @After
@@ -60,12 +50,8 @@ public class EndedStreamDeviceTest {
 
     /** The tests' recording as a channel with one stream, from the server on this device. */
     private List<Channel> recording() throws IOException {
-        Channel recording = new Channel(false, "audit-ended-stream", "A twelve-second recording");
-        // The address the server listens on: the device's own, which is ::1 on Android and 127.0.0.1 elsewhere.
-        String link = new java.net.URL("http", server.getInetAddress().getHostAddress(), server.getLocalPort(), "/index.m3u8").toString();
-        recording.sources.add(new Channel.Source(link, null, null, null, null, false));
         List<Channel> list = new ArrayList<>();
-        list.add(recording);
+        list.add(PanePlayers.channel(server, "audit-ended-stream", "A twelve-second recording", "index.m3u8"));
         return list;
     }
 
@@ -73,7 +59,17 @@ public class EndedStreamDeviceTest {
     private static void playNearlyAll(ActivityScenario<MainActivity> scenario, List<Channel> list) {
         Reach.tv(scenario); // the channel list is there: its arrival doesn't start the player over meanwhile
         scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
-        assertTrue("it never played", Reach.waitFor(scenario, a -> position(a) > 3_000, 60_000));
+        String[] seen = {"", ""}; // what the player did, each change once, and the last of them
+        boolean played = Reach.waitFor(scenario, a -> {
+            ExoPlayer p = player(a);
+            Object pane = Reach.call(a, "active");
+            String now = p == null ? "no player" : "state " + p.getPlaybackState() + (p.isPlaying() ? " playing" : "")
+                    + (p.getPlayerError() == null ? "" : " " + p.getPlayerError()) + ((Boolean) Reach.field(pane, "failed") ? " failed" : "")
+                    + " \"" + ((TextView) Reach.field(pane, "status")).getText() + "\"";
+            if (!now.equals(seen[1])) seen[0] += " | " + (seen[1] = now) + (p == null ? "" : " from " + p.getCurrentPosition() + " ms");
+            return position(a) > 3_000;
+        }, 60_000);
+        assertTrue("it never played:" + seen[0], played); // with what the player did meanwhile
     }
 
     private static void close(MainActivity a) {

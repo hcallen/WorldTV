@@ -59,6 +59,22 @@ public class RadioMemoryTest {
         return TestServer.reply(200, "Content-Type: application/json\r\n", b.append(']').toString());
     }
 
+    /**
+     * The screen's thread puts each page of stations into its list A to Z: what their names are sorted by is made
+     * before it gets the page, on the thread that reads the directory (2026-12-21 audit: 2,000 at a time were made on
+     * the screen's thread, while something played).
+     */
+    @Test
+    public void aPageOfStationsComesWithWhatItIsSortedByAlreadyMade() throws Exception {
+        sizes.put("CC", 300);
+        List<String> pages = new ArrayList<>();
+        new RadioBrowse.Query("CC", null, "", "any", false, false).load(radio, added -> {
+            pages.add(added.size() + " stations, sort keys made: " + I18n.sortKeysMade(added));
+            return true;
+        });
+        assertEquals(java.util.Collections.singletonList("300 stations, sort keys made: true"), pages);
+    }
+
     @Test
     public void theTimesOfListsNoLongerKeptGoToo() throws Exception {
         // Two countries of 12 000 stations are more than the 20 000 kept: the first goes.

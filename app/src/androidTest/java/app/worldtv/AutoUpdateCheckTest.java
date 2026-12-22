@@ -51,6 +51,34 @@ public class AutoUpdateCheckTest {
         }
     }
 
+    /**
+     * A TV keeps WorldTV in memory for days, so it is seldom started anew: coming back to it looks for a new version
+     * too, once the last answer is old (6 hours), and asks nothing before that.
+     */
+    @Test
+    public void comingBackToWorldTvChecksAgainOnceTheLastAnswerIsOld() {
+        Reach.prefs("worldtv").edit().remove("set_autoUpdates").commit();
+        android.content.SharedPreferences state = Reach.prefs("worldtv_state");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.waitForUpdateCheck(scenario);
+            assertEquals("this test needs GitHub's answer that the version installed is the newest",
+                    MainActivity.UPDATE_CURRENT, (int) Reach.read(scenario, a -> (Integer) Reach.field(a, "updateState")));
+            long now = System.currentTimeMillis(), anHourAgo = now - 3_600_000L, sevenHoursAgo = now - 7 * 3_600_000L;
+
+            state.edit().putLong("updateChecked", anHourAgo).commit();
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED); // another app in front
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+            SystemClock.sleep(8_000); // well past the 4 seconds after which it looks
+            assertEquals("asked again an hour after the last answer", anHourAgo, state.getLong("updateChecked", 0));
+
+            state.edit().putLong("updateChecked", sevenHoursAgo).commit();
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+            assertTrue("back after seven hours, it never asked again",
+                    Reach.waitUntil(() -> state.getLong("updateChecked", 0) > sevenHoursAgo, 30_000));
+        }
+    }
+
     private static String state(ActivityScenario<MainActivity> scenario) {
         return Reach.read(scenario, AutoUpdateCheckTest::state);
     }

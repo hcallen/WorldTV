@@ -162,9 +162,10 @@ public class GlobeCoverTest {
     }
 
     /**
-     * With time zones on, no time covers the chosen country (owner, 2026-12-21: its own sat on top of it, all of
-     * Luxembourg's close up): its own goes right beside it, and the others' are left out where they would be on it.
-     * Countries of one time zone, small to large, at the usual distance and close up. Real countries and times.
+     * With time zones on, no other country's time covers the chosen country, and its own sits centred on it when it
+     * fits there without covering a border; where it would, it goes right beside the country instead (owner,
+     * 2026-12-21). Countries of one time zone, small to large, at the usual distance and close up, so both happen.
+     * Real countries and times.
      */
     @Test
     public void noTimeCoversTheChosenCountry() {
@@ -180,8 +181,9 @@ public class GlobeCoverTest {
             });
             try {
                 assertTrue("no times", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(Reach.field(a, "globe"), "timeLabels")).isEmpty(), 10_000));
+                int[] centred = {0}, beside = {0};
                 for (boolean close : new boolean[]{false, true}) {
-                    for (String code : new String[]{"DE", "FR", "GB", "LU"}) {
+                    for (String code : new String[]{"DE", "FR", "GB", "LU", "ZA"}) {
                         scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode(code, false));
                         settledZoom(scenario);
                         android.os.SystemClock.sleep(500); // drawn at least once there
@@ -195,21 +197,46 @@ public class GlobeCoverTest {
                             int n = (int) Reach.field(globe, "placedCount"), stride = 6;
                             assertFalse(where + ": the country isn't drawn", country.isEmpty());
                             assertTrue(where + ": no time shows", n >= stride);
-                            for (int o = 0; o < n; o += stride) {
-                                android.graphics.Region box = new android.graphics.Region((int) (placed[o] - placed[o + 4]), (int) (placed[o + 1] - placed[o + 5]),
-                                        (int) Math.ceil(placed[o] + placed[o + 4]), (int) Math.ceil(placed[o + 1] + placed[o + 5]));
-                                assertFalse(where + ": a time over the country at " + placed[o] + "," + placed[o + 1] + " (" + (o == 0 ? "its own" : "another's") + ")",
-                                        box.op(country, android.graphics.Region.Op.INTERSECT));
+                            if (code.equals("ZA")) { // Lesotho, inside South Africa, has borders of its own: not a place for South Africa's time
+                                float[] lesotho = globe.onScreenNow(((java.util.Map<String, GlobeView.Country>) Reach.field(globe, "byCode")).get("LS"));
+                                assertTrue(where + ": Lesotho isn't in view", lesotho[2] > 0 && country.getBounds().contains((int) lesotho[0], (int) lesotho[1]));
+                                assertFalse(where + ": Lesotho counts as South Africa", country.contains((int) lesotho[0], (int) lesotho[1]));
                             }
-                            // Its own comes first, right beside it.
-                            float x = placed[0], y = placed[1], gapX = Math.max(Math.max(bounds.left - x, x - bounds.right), 0),
-                                    gapY = Math.max(Math.max(bounds.top - y, y - bounds.bottom), 0);
-                            assertTrue(where + ": its own time is far from it: " + x + "," + y + " vs " + bounds,
-                                    gapX <= placed[4] + 8 * a.getResources().getDisplayMetrics().density && gapY <= placed[5] + 8 * a.getResources().getDisplayMetrics().density);
+                            // Where it is drawn is where it is: the middle of Germany is Germany's (not worked out from the labels).
+                            float[] centre = globe.selectedOnScreen();
+                            if (code.equals("DE")) assertTrue(where + ": its middle isn't part of it", country.contains((int) centre[0], (int) centre[1]));
+                            // Its outline is asked about the times near it only, not about every time on the globe at every
+                            // frame (2026-12-21 audit): around Luxembourg, a handful of neighbours.
+                            int asks = (int) Reach.field(globe, "outlineAsks");
+                            if (code.equals("LU") && !close) assertTrue(where + ": its outline was asked about " + asks + " times of " + n / stride + " shown", asks <= 8);
+                            for (int o = stride; o < n; o += stride) {
+                                assertFalse(where + ": another's time over the country at " + placed[o] + "," + placed[o + 1],
+                                        box(placed[o], placed[o + 1], placed[o + 4], placed[o + 5], 0).op(country, android.graphics.Region.Op.INTERSECT));
+                            }
+                            // Its own comes first: on the country's middle when that box is clear of every border by the
+                            // white outline's width, else right beside the country and off it.
+                            float density = a.getResources().getDisplayMetrics().density, border = 2 * density;
+                            float[] middle = globe.selectedOnScreen();
+                            float x = placed[0], y = placed[1], halfW = placed[4], halfH = placed[5];
+                            boolean fits = !box(middle[0], middle[1], halfW, halfH, border).op(country, android.graphics.Region.Op.DIFFERENCE);
+                            if (Math.abs(x - middle[0]) < 1 && Math.abs(y - middle[1]) < 1) {
+                                assertTrue(where + ": its own time is on the country but over a border", fits);
+                                centred[0]++;
+                            } else {
+                                assertFalse(where + ": its own time went beside the country though it fits on it", fits);
+                                assertFalse(where + ": its own time is beside the country but over it",
+                                        box(x, y, halfW, halfH, 0).op(country, android.graphics.Region.Op.INTERSECT));
+                                float gapX = Math.max(Math.max(bounds.left - x, x - bounds.right), 0), gapY = Math.max(Math.max(bounds.top - y, y - bounds.bottom), 0);
+                                assertTrue(where + ": its own time is far from it: " + x + "," + y + " vs " + bounds,
+                                        gapX <= halfW + 8 * density && gapY <= halfH + 8 * density);
+                                beside[0]++;
+                            }
                         });
                     }
                     if (!close) Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER); // close up for the second round
                 }
+                assertTrue("no country's own time was centred on it", centred[0] > 0);
+                assertTrue("no country's own time went beside it", beside[0] > 0);
             } finally {
                 scenario.onActivity(a -> {
                     android.view.ViewGroup row = (android.view.ViewGroup) Reach.field(a, "globeFilterRow");
@@ -217,6 +244,12 @@ public class GlobeCoverTest {
                 });
             }
         }
+    }
+
+    /** A label's box on screen around x, y, grown by margin on every side. */
+    private static android.graphics.Region box(float x, float y, float halfW, float halfH, float margin) {
+        return new android.graphics.Region((int) Math.floor(x - halfW - margin), (int) Math.floor(y - halfH - margin),
+                (int) Math.ceil(x + halfW + margin), (int) Math.ceil(y + halfH + margin));
     }
 
     /** Turns to Finland, Lithuania and the United States, and checks each is drawn clear of panelField. */

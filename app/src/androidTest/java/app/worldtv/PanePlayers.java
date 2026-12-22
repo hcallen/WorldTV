@@ -54,6 +54,31 @@ final class PanePlayers {
         return Uri.fromFile(new File(to, playlist)).toString();
     }
 
+    /**
+     * A web server on this device with one folder of the tests' own files (such as "hls/muxed"): WorldTV itself
+     * plays streams from the web only.
+     */
+    static java.net.ServerSocket serve(String dir, java.util.concurrent.ExecutorService workers) throws IOException {
+        return TestServer.start(r -> {
+            String name = r.path.substring(r.path.lastIndexOf('/') + 1);
+            try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(dir + "/" + name)) {
+                String type = name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t";
+                return TestServer.reply(200, "Content-Type: " + type + "\r\n", Util.readAll(in, 16 * 1024 * 1024));
+            } catch (IOException none) {
+                return TestServer.reply(404, "", "");
+            }
+        }, workers);
+    }
+
+    /** A channel whose one stream is this file of that server's. */
+    static Channel channel(java.net.ServerSocket server, String id, String name, String file) throws IOException {
+        Channel c = new Channel(false, id, name);
+        // The address the server listens on: the device's own, which is ::1 on Android and 127.0.0.1 elsewhere.
+        String link = new java.net.URL("http", server.getInetAddress().getHostAddress(), server.getLocalPort(), "/" + file).toString();
+        c.sources.add(new Channel.Source(link, null, null, null, null, false));
+        return c;
+    }
+
     /** A multi-view pane's player, silent (a TV someone may be near), playing uri. Call on handler's thread. */
     static ExoPlayer start(Handler handler, PaneSelection.Limit limit, String uri, AnalyticsListener listener) {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();

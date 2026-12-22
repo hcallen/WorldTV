@@ -50,6 +50,11 @@ final class Reach {
 
     // ------------------------------------------------------------------ stored settings
 
+    /** Where the stats are kept: a file of their own (Stores). */
+    static SharedPreferences statsPrefs() {
+        return prefs("worldtv_stats");
+    }
+
     /** One of WorldTV's own stores of settings, by name ("worldtv", "worldtv_state"). */
     static SharedPreferences prefs(String name) {
         return InstrumentationRegistry.getInstrumentation().getTargetContext().getSharedPreferences(name, Context.MODE_PRIVATE);
@@ -75,9 +80,11 @@ final class Reach {
      * chosen and the multi-view streams kept for next time), to put back once the test's activity has closed (from an @After).
      */
     static Runnable keepPlays() {
-        Runnable played = keep(prefs("worldtv"), "recents", "stats"), state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff");
+        Runnable played = keep(prefs("worldtv"), "recents"), stats = keep(statsPrefs(), Stores.STATS);
+        Runnable state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff");
         return () -> {
             played.run();
+            stats.run();
             state.run();
         };
     }

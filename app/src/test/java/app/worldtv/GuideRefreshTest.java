@@ -61,7 +61,7 @@ public class GuideRefreshTest {
             // Not https: asked for again, it fails at once, and says so.
             String file = "http://example.org/ahead.xml";
             Guide.writeSchedule(Collections.singletonMap("A", new Guide.Program[]{new Guide.Program(now - HOUR, now + 2 * HOUR, "On")}),
-                    g.cacheFile(file), file, g.aheadMs());
+                    g.cacheFile(file), file, g.aheadMs(), null);
             assertTrue(g.cacheFile(file).setLastModified(now - HOUR));
             load(g, file);
             assertTrue("an hour old: read from disk", g.confirmed(new Guide.Ref("", file, "A"), now));
@@ -87,7 +87,7 @@ public class GuideRefreshTest {
         try {
             // Kept 20 hours ago, when fewer hours ahead were asked for than now.
             Guide.writeSchedule(Collections.singletonMap("A", new Guide.Program[]{new Guide.Program(now - HOUR, now + 2 * HOUR, "On")}),
-                    g.cacheFile(file), file, g.aheadMs() - HOUR);
+                    g.cacheFile(file), file, g.aheadMs() - HOUR, null);
             assertTrue(g.cacheFile(file).setLastModified(now - 20 * HOUR));
             load(g, file);
             Guide.Ref ref = new Guide.Ref("", file, "A");
@@ -100,7 +100,7 @@ public class GuideRefreshTest {
 
             // Programs that are all over aren't worth keeping in memory.
             Guide.writeSchedule(Collections.singletonMap("A", new Guide.Program[]{new Guide.Program(now - 30 * HOUR, now - 29 * HOUR, "Over")}),
-                    g.cacheFile(over), over, g.aheadMs());
+                    g.cacheFile(over), over, g.aheadMs(), null);
             assertTrue(g.cacheFile(over).setLastModified(now - 40 * HOUR));
             load(g, over);
             assertTrue(g.failed(over));

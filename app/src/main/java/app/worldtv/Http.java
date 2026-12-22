@@ -168,12 +168,13 @@ final class Http {
     private static HttpURLConnection open(String url, boolean allowHttp, String[] validators, int connectMs, int readMs)
             throws IOException {
         // Whatever is fetched (a list, a playlist, a logo): asked for over https, it is never taken over http, not
-        // where the server sends it on either. Only what was asked for over http may come that way.
-        if (begins(url, "https:")) allowHttp = false;
+        // where the server sends it on either. Only what was asked for over http may come that way, and only until it
+        // is sent on to https: from there it stays on https too.
         String u = url;
         for (int i = 0; i < 6; i++) {
             URL parsed = new URL(u);
             String proto = parsed.getProtocol();
+            if ("https".equalsIgnoreCase(proto)) allowHttp = false;
             if (allowHttp) {
                 if (!"http".equalsIgnoreCase(proto) && !"https".equalsIgnoreCase(proto)) {
                     throw new IOException("Unsupported URL scheme: " + proto);

@@ -134,6 +134,33 @@ public class PlaylistLinkTest {
         assertEquals("unclosed", java.util.Map.of(), Customs.extinfAttributes("#EXTINF:-1 tvg-logo=\"https://l.example"));
     }
 
+    @Test
+    public void anExtinfTitleIsWhatFollowsTheFirstCommaAfterTheAttributes() throws IOException {
+        assertEquals("quotes in the name", "The \"Best\" Channel",
+                Customs.extinfTitle("#EXTINF:-1 tvg-id=\"x\",The \"Best\" Channel"));
+        assertEquals("quotes in the name, no attributes", "The \"Best\" Channel",
+                Customs.extinfTitle("#EXTINF:-1,The \"Best\" Channel"));
+        assertEquals("commas in the name", "Name, with comma",
+                Customs.extinfTitle("#EXTINF:-1 tvg-logo=\"https://l.example/a.png\" group-title=\"News;Talk\",Name, with comma"));
+        assertEquals("commas in an attribute's value", "Rai 1, Sicilia Ⓖ",
+                Customs.extinfTitle("#EXTINF:-1 tvg-name=\"Rai 1, Sicilia\" group-title=\"Italy\",Rai 1, Sicilia Ⓖ"));
+        assertEquals("no attributes", "Name", Customs.extinfTitle("#EXTINF:-1,Name"));
+        assertEquals("an empty attribute", "A", Customs.extinfTitle("#EXTINF:-1 tvg-logo=\"\",A"));
+        assertEquals("a duration with decimals and no name", "", Customs.extinfTitle("#EXTINF:10.5,"));
+        assertNull("no comma at all", Customs.extinfTitle("#EXTINF:-1 tvg-id=\"x\""));
+
+        // Free-TV's channel keeps its name instead of being left without one…
+        List<ExtraChannels.Entry> free = ExtraChannels.freeTv(new java.io.StringReader(
+                "#EXTM3U\n#EXTINF:-1 tvg-id=\"Best.uk\" group-title=\"UK\",The \"Best\" Channel Ⓖ\nhttps://example.org/b.m3u8\n"));
+        assertEquals(1, free.size());
+        assertEquals("The \"Best\" Channel", free.get(0).name);
+        // …and an imported playlist's isn't named after the host.
+        List<Channel> imported = Customs.parsePlaylist(false, "", "http://lists.example/l.m3u",
+                "#EXTM3U\n#EXTINF:-1 tvg-logo=\"https://l.example/b.png\",The \"Best\" Channel\nhttp://a.example/1.m3u8\n");
+        assertEquals(1, imported.size());
+        assertEquals("The \"Best\" Channel", imported.get(0).name);
+    }
+
     @Test(timeout = 5_000)
     public void aLongRunOfDashesDoesntHoldUpReadingAPlaylist() {
         // A regex such as ([a-z-]+)=" looks at the whole run again from each dash: billions of steps.

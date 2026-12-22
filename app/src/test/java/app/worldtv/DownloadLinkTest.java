@@ -96,6 +96,49 @@ public class DownloadLinkTest {
         }
     }
 
+    @Test
+    public void aLinkSentOnFromHttpToHttpsNeverGoesBackToHttp() throws Exception {
+        // http -> https -> http: the link started on http, but once it was sent on to https the last hop would take
+        // the list over plain http after all.
+        AtomicInteger asked = new AtomicInteger(), toList = new AtomicInteger();
+        File dir = Fakes.tempDir();
+        SSLContext tls = tls(dir);
+        SSLSocketFactory was = HttpsURLConnection.getDefaultSSLSocketFactory();
+        HttpsURLConnection.setDefaultSSLSocketFactory(tls.getSocketFactory()); // trusts the test's own server
+        try (ServerSocket secure = tls.getServerSocketFactory().createServerSocket(0, 8, InetAddress.getLoopbackAddress());
+             ServerSocket server = TestServer.start(r -> {
+                 asked.incrementAndGet();
+                 if (r.path.equals("/start")) {
+                     return TestServer.reply(302, "Location: https://127.0.0.1:" + secure.getLocalPort() + "/moved\r\n", "");
+                 }
+                 toList.incrementAndGet();
+                 return TestServer.reply(200, "Content-Type: application/json\r\n", "[\"plain\"]");
+             })) {
+            String toHttp = "http://127.0.0.1:" + server.getLocalPort() + "/list.json";
+            TestServer.start(secure, r -> TestServer.reply(302, "Location: " + toHttp + "\r\n", ""), Runnable::run);
+            String start = "http://127.0.0.1:" + server.getLocalPort() + "/start";
+
+            File f = new File(dir, "list.json");
+            try {
+                Http.download(start, f, false);
+                fail("a link sent on to https was taken over http");
+            } catch (IOException expected) {
+                assertEquals("Refusing redirect downgrade to http", expected.getMessage());
+            }
+            assertFalse(f.exists());
+            try {
+                Http.getString(start);
+                fail("a link sent on to https was read over http");
+            } catch (IOException expected) {
+                assertEquals("Refusing redirect downgrade to http", expected.getMessage());
+            }
+            assertEquals("only the first hop was asked for over http, once by each", 2, asked.get());
+            assertEquals(0, toList.get());
+        } finally {
+            HttpsURLConnection.setDefaultSSLSocketFactory(was);
+        }
+    }
+
     /**
      * TLS with a key made for the test by the JDK's keytool, for 127.0.0.1, which the same context trusts. The JVM
      * running the tests has no other way to make one.

@@ -104,6 +104,7 @@ public class MenuTextsTest {
         out.put("buildSettings: secs", new String[0]); // translated already
         out.put("buildSettings: newLabels", new String[0]); // translated already ("%d days")
         out.put("buildSettings: primeTimes", new String[0]); // times of day, written as in the menu language
+        for (String row : new String[]{"fillOptions: TRACK_ROWS", "tracksChanged: TRACK_ROWS"}) out.put(row, MainActivity.TRACK_ROWS);
         Set<String> orders = new java.util.TreeSet<>();
         for (String sort : GroupSort.ALL) for (boolean radio : new boolean[]{false, true}) orders.add(GroupSort.label(sort, radio));
         for (String order : new String[]{"fillGroupRow: GroupSort.label", "sortGroup: GroupSort.label"}) out.put(order, orders.toArray(new String[0]));

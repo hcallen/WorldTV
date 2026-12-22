@@ -13,6 +13,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -79,11 +80,35 @@ final class Util {
         return total;
     }
 
-    /** @throws TooLarge when the stream holds more than {@code max} bytes */
+    /**
+     * Read in pieces put together once at the end: a buffer that grows copies all of itself at every doubling,
+     * and once more to its size, several times what was read (a live playlist is read every few seconds).
+     *
+     * @throws TooLarge when the stream holds more than {@code max} bytes
+     */
     static byte[] readAll(InputStream in, int max) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
-        copy(in, out, max);
-        return out.toByteArray();
+        List<byte[]> full = new ArrayList<>();
+        byte[] piece = new byte[16384];
+        int at = 0;
+        long total = 0;
+        for (int n; (n = in.read(piece, at, piece.length - at)) != -1; ) {
+            total += n;
+            if (total > max) throw new TooLarge(max);
+            at += n;
+            if (at == piece.length) {
+                full.add(piece);
+                piece = new byte[piece.length];
+                at = 0;
+            }
+        }
+        byte[] out = new byte[(int) total];
+        int to = 0;
+        for (byte[] p : full) {
+            System.arraycopy(p, 0, out, to, p.length);
+            to += p.length;
+        }
+        System.arraycopy(piece, 0, out, to, at);
+        return out;
     }
 
     /** The first {@code max} bytes of a stream, or all of it when it is shorter. */
@@ -116,8 +141,12 @@ final class Util {
 
     /** Where a line's text starts: after the byte order marks and blank space before it. */
     static int textStart(String line) {
-        int from = 0;
-        while (from < line.length() && (line.charAt(from) == '\uFEFF' || Character.isWhitespace(line.charAt(from)))) from++;
+        return textStart(line, 0, line.length());
+    }
+
+    /** {@link #textStart(String)} of the part of {@code s} from {@code from} to {@code to}. */
+    static int textStart(String s, int from, int to) {
+        while (from < to && (s.charAt(from) == '\uFEFF' || Character.isWhitespace(s.charAt(from)))) from++;
         return from;
     }
 

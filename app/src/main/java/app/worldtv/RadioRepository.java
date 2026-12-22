@@ -737,17 +737,21 @@ final class RadioRepository {
     /** @param sinceMs how far back the log is asked */
     private List<Channel> fetchAddedSince(Map<String, Long> addedAt, Map<String, Channel> current, long sinceMs, long now)
             throws IOException {
+        java.text.SimpleDateFormat times = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT);
+        times.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
         // A change it can't know: it goes by the seconds then. One of its servers that has copied the others' whole
-        // history anew has years of it as of now (seen 2026-12-20), and doesn't say what was new: another is asked.
+        // history anew has years of it as of now (seen 2026-12-20: changes from January in the last week's log), and
+        // doesn't say what was new: another is asked. A log full of this window's own changes is simply too long,
+        // and would be as long on every server: each would be asked for its megabytes in vain.
         JSONArray changes = ask("/json/stations/changed?lastchangeuuid=" + java.util.UUID.randomUUID()
                 + "&fallbackseconds=" + sinceMs / 1000 + "&limit=" + MAX_CHANGES, reply -> {
             JSONArray a = array(reply);
-            if (a.length() >= MAX_CHANGES) throw new TooManyChanges();
-            return a;
+            if (a.length() < MAX_CHANGES) return a;
+            if (copiedAnew(a, now - sinceMs, times)) throw new TooManyChanges();
+            return null;
         });
+        if (changes == null) throw new TooManyChanges();
         // The others have a few old changes copied late too: by the newest one's time, not by the TV's clock.
-        java.text.SimpleDateFormat times = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT);
-        times.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
         long[] at = new long[changes.length()];
         long newest = 0;
         for (int i = 0; i < at.length; i++) newest = Math.max(newest, at[i] = changedAt(changes.optJSONObject(i), times));
@@ -789,6 +793,22 @@ final class RadioRepository {
         TooManyChanges() {
             super("More changes than there can be");
         }
+    }
+
+    /**
+     * Whether a full log is a history copied anew rather than this window's own changes: most of those it dates were
+     * made well before the window (a day before, so a TV clock a little off doesn't count this window's own). A
+     * healthy server's late copies are only a few; a log that dates none can't tell, so it is taken for a copy.
+     */
+    private static boolean copiedAnew(JSONArray changes, long windowStart, java.text.SimpleDateFormat times) {
+        int dated = 0, before = 0;
+        for (int i = 0; i < changes.length(); i++) {
+            long at = changedAt(changes.optJSONObject(i), times);
+            if (at == 0) continue;
+            dated++;
+            if (at < windowStart - Util.DAY_MS) before++;
+        }
+        return dated == 0 || 2 * before > dated;
     }
 
     /** When this change was made; 0 if it doesn't say. */

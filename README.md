@@ -182,9 +182,13 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 - Radio stations: [radio-browser.info](https://www.radio-browser.info)
 - Program guide: [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz) and epg.kanya.io, found through the iptv-org API
 - Country and time zone borders: [Natural Earth](https://www.naturalearthdata.com) shapes (public domain), simplified for the globe
+- Time zones: the [IANA Time Zone Database](https://www.iana.org/time-zones) (public domain)
 - Country names in other languages: Android's built-in locale data (CLDR)
-- Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3)
+- Icons: Google's [Material icons](https://github.com/google/material-design-icons) (Apache 2.0)
+- Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3) (Apache 2.0)
 - MP2 sound on TVs without a decoder for it: [FFmpeg](https://ffmpeg.org) (LGPL 2.1), built by [tools/build_ffmpeg_decoder.sh](tools/build_ffmpeg_decoder.sh)
+- QR code of the companion website's address: Project Nayuki's [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT)
+- Also inside the app, brought along by Media3: other [AndroidX](https://developer.android.com/jetpack/androidx) libraries, [Guava](https://github.com/google/guava), the [Kotlin standard library](https://kotlinlang.org) and [JSpecify](https://jspecify.dev) (all Apache 2.0)
 
 ## License
 

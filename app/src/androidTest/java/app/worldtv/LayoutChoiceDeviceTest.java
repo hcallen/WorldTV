@@ -1,0 +1,273 @@
+package app.worldtv;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import android.content.SharedPreferences;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.lang.reflect.Array;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Two real channels in multi-view: Layout lists Side by side, Vertical and Focus, each after its icon, and the
+ * streams go where the choice says. Stream health's corners have their icons too, in the pop-up and in Settings.
+ */
+@RunWith(AndroidJUnit4.class)
+public class LayoutChoiceDeviceTest {
+    private static final String SIDE = "◫  Side by side", VERTICAL = "⬒  Vertical", FOCUS = "◧  Focus";
+
+    /** Puts back what playing real channels changed (Recent, Stats, the last channel), once the activity has closed. */
+    private Runnable putBack;
+
+    @Before
+    public void keepPlays() {
+        putBack = Reach.keepPlays();
+    }
+
+    @After
+    public void putBackPlays() {
+        putBack.run();
+    }
+
+    private static List<View> rows(MainActivity a) {
+        ViewGroup rows = (ViewGroup) Reach.field(a, "quickMenuRows");
+        List<View> out = new ArrayList<>();
+        for (int i = 0; i < rows.getChildCount(); i++) out.add(rows.getChildAt(i));
+        return out;
+    }
+
+    private static String text(View row, int line) {
+        TextView t = (TextView) ((ViewGroup) ((ViewGroup) row).getChildAt(0)).getChildAt(line);
+        return t.getVisibility() == View.VISIBLE ? t.getText().toString() : "";
+    }
+
+    private static List<String> titles(MainActivity a) {
+        List<String> out = new ArrayList<>();
+        for (View row : rows(a)) out.add(text(row, 0));
+        return out;
+    }
+
+    /** The options row with this title. */
+    private static View row(MainActivity a, String title) {
+        for (View row : rows(a)) if (text(row, 0).equals(title)) return row;
+        throw new AssertionError("no row " + title + " in " + titles(a));
+    }
+
+    /** Where a stream is in the window: left, top, right, bottom. */
+    private static int[] place(MainActivity a, int pane) {
+        View box = (View) Reach.field(Array.get(Reach.field(a, "panes"), pane), "box");
+        int[] at = new int[2];
+        box.getLocationInWindow(at);
+        return new int[]{at[0], at[1], at[0] + box.getWidth(), at[1] + box.getHeight()};
+    }
+
+    private static boolean showing(MainActivity a) {
+        return (boolean) Reach.call(a, "quickMenuShowing");
+    }
+
+    /** Opens the options on the Layout row and returns what it says. */
+    private static String layoutRow(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> {
+            Reach.call(a, "showQuickMenu");
+            View row = row(a, "🔲  Layout");
+            row.requestFocus();
+            return text(row, 1);
+        });
+    }
+
+    /** Opens Layout's list and returns its rows. */
+    private static List<String> layoutList(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> {
+            Reach.call(a, "chooseLayout");
+            assertEquals("the list is Layout's", "🔲  Layout", ((TextView) Reach.field(a, "quickMenuTitle")).getText().toString());
+            return titles(a);
+        });
+    }
+
+    private static void choose(ActivityScenario<MainActivity> scenario, String layout) {
+        scenario.onActivity(a -> {
+            row(a, layout).performClick();
+            assertFalse("the pop-up stayed over the new layout", showing(a));
+        });
+    }
+
+    @Test
+    public void twoStreamsChooseBetweenThreeLayoutsEachAfterItsIcon() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            AtomicReference<Runnable> restore = new AtomicReference<>();
+            scenario.onActivity(a -> {
+                SharedPreferences prefs = (SharedPreferences) Reach.field(a, "prefs");
+                restore.set(Reach.keep(prefs, "set_multiFocus", "set_multiVertical"));
+                prefs.edit().putString("set_multiFocus", "off").remove("set_multiVertical").commit();
+            });
+            try {
+                List<Channel> two = Reach.playFullScreen(scenario, 2); // one stream each, so nothing asks which to play
+                scenario.onActivity(a -> Reach.call(a, "addMultiViewStream", two, 1));
+                assertTrue("multi-view didn't start", Reach.waitFor(scenario, a -> (int) Reach.field(a, "splitCount") == 2
+                        && place(a, 1)[2] > place(a, 1)[0]));
+                int[] screen = Reach.read(scenario, a -> {
+                    View root = (View) Reach.field(a, "root");
+                    return new int[]{root.getWidth(), root.getHeight()};
+                });
+
+                // As it starts: side by side, and the row says so after its icon.
+                int[] sideCaptions = new int[1];
+                scenario.onActivity(a -> {
+                    sideCaptions[0] = (int) Reach.field(Array.get(Reach.field(a, "panes"), 0), "baseCaptionSize");
+                    assertTrue("captions smaller than a whole screen's: " + sideCaptions[0], sideCaptions[0] > 0 && sideCaptions[0] < 26);
+                    assertEquals("the second stream is right of the first", place(a, 0)[2], place(a, 1)[0]);
+                    assertEquals(place(a, 0)[1], place(a, 1)[1]);
+                });
+                assertEquals(SIDE, layoutRow(scenario));
+                assertEquals(Arrays.asList(SIDE, VERTICAL, FOCUS), layoutList(scenario));
+                scenario.onActivity(a -> assertSame("the list starts on the layout in use", row(a, SIDE), a.getCurrentFocus()));
+
+                // Vertical: one above the other, each across the whole screen.
+                choose(scenario, VERTICAL);
+                assertTrue("the streams never went one above the other", Reach.waitFor(scenario, a ->
+                        place(a, 1)[1] == place(a, 0)[3] && place(a, 1)[1] > 0));
+                scenario.onActivity(a -> {
+                    for (int pane = 0; pane < 2; pane++) {
+                        assertEquals("stream " + pane + " starts at the left edge", 0, place(a, pane)[0]);
+                        assertEquals("stream " + pane + " goes across the screen", screen[0], place(a, pane)[2]);
+                    }
+                    assertEquals("the two fill the screen's height", screen[1], place(a, 1)[3]);
+                    assertEquals("captions as large as side by side, for a picture as wide", sideCaptions[0],
+                            (int) Reach.field(Array.get(Reach.field(a, "panes"), 0), "baseCaptionSize"));
+                    SharedPreferences prefs = (SharedPreferences) Reach.field(a, "prefs");
+                    assertEquals("on", prefs.getString("set_multiVertical", ""));
+                    assertEquals("off", prefs.getString("set_multiFocus", ""));
+
+                    // ▼ and ▲ go from one to the other now, ▶ and ◀ nowhere.
+                    Object panes = Reach.field(a, "panes");
+                    Reach.call(a, "showSplitBar");
+                    int start = (int) Reach.field(a, "splitActive"), other = 1 - start;
+                    Reach.call(a, "moveSplitFocus", 1);
+                    Reach.call(a, "moveSplitFocus", 3);
+                    assertEquals("▶ or ◀ moved the highlight", start, (int) Reach.field(a, "splitActive"));
+                    Reach.call(a, "moveSplitFocus", start == 0 ? 2 : 0);
+                    assertEquals(start == 0 ? "▼ didn't go down" : "▲ didn't go up", other, (int) Reach.field(a, "splitActive"));
+                    assertSame(Array.get(panes, other), Reach.call(a, "active"));
+                });
+                assertEquals(VERTICAL, layoutRow(scenario));
+                layoutList(scenario);
+                scenario.onActivity(a -> assertSame("the list starts on the layout in use", row(a, VERTICAL), a.getCurrentFocus()));
+
+                // Focus: the highlighted stream large, the other beside it.
+                int large = Reach.read(scenario, a -> (int) Reach.field(a, "splitActive"));
+                choose(scenario, FOCUS);
+                assertTrue("the highlighted stream never grew", Reach.waitFor(scenario, a ->
+                        place(a, large)[3] - place(a, large)[1] == screen[1] && place(a, large)[2] - place(a, large)[0] > screen[0] / 2));
+                assertEquals(FOCUS, layoutRow(scenario));
+                scenario.onActivity(a -> assertEquals("on", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_multiFocus", "")));
+
+                // Back from Focus: one above the other again, as it was left.
+                layoutList(scenario);
+                choose(scenario, VERTICAL);
+                assertTrue("the streams never went back one above the other", Reach.waitFor(scenario, a ->
+                        place(a, 1)[1] == place(a, 0)[3] && place(a, 0)[2] == screen[0]));
+
+                // And side by side again.
+                layoutRow(scenario);
+                layoutList(scenario);
+                choose(scenario, SIDE);
+                assertTrue("the streams never went side by side again", Reach.waitFor(scenario, a ->
+                        place(a, 1)[0] == place(a, 0)[2] && place(a, 1)[1] == place(a, 0)[1] && place(a, 0)[3] == screen[1]));
+                scenario.onActivity(a -> assertEquals("off", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_multiVertical", "")));
+            } finally {
+                scenario.onActivity(a -> restore.get().run());
+            }
+        }
+    }
+
+    /** Two streams left one above the other are that way again the next time multi-view starts. */
+    @Test
+    public void multiViewStartsInTheLayoutItWasLeftIn() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            AtomicReference<Runnable> restore = new AtomicReference<>();
+            scenario.onActivity(a -> {
+                SharedPreferences prefs = (SharedPreferences) Reach.field(a, "prefs");
+                restore.set(Reach.keep(prefs, "set_multiFocus", "set_multiVertical"));
+                prefs.edit().putString("set_multiFocus", "off").putString("set_multiVertical", "on").commit();
+            });
+            try {
+                List<Channel> two = Reach.playFullScreen(scenario, 2);
+                scenario.onActivity(a -> Reach.call(a, "addMultiViewStream", two, 1));
+                assertTrue("multi-view didn't start one above the other", Reach.waitFor(scenario, a ->
+                        (int) Reach.field(a, "splitCount") == 2 && place(a, 1)[1] == place(a, 0)[3] && place(a, 1)[1] > 0
+                                && place(a, 0)[0] == place(a, 1)[0]));
+                assertEquals(VERTICAL, layoutRow(scenario));
+            } finally {
+                scenario.onActivity(a -> restore.get().run());
+            }
+        }
+    }
+
+    /** Each corner stream health can go in has its icon in front: in the options pop-up, its list, and Settings. */
+    @Test
+    public void theCornersOfStreamHealthHaveTheirIcons() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            AtomicReference<Runnable> restore = new AtomicReference<>();
+            scenario.onActivity(a -> {
+                SharedPreferences prefs = (SharedPreferences) Reach.field(a, "prefs");
+                restore.set(Reach.keep(prefs, "set_health", "set_healthCorner"));
+                prefs.edit().putString("set_health", "on").putString("set_healthCorner", "top-right").commit();
+            });
+            try {
+                Reach.playFullScreen(scenario, 1);
+                scenario.onActivity(a -> {
+                    Reach.call(a, "showQuickMenu");
+                    Reach.call(a, "showHealthMenu", 0);
+                    assertEquals("◳  Top right", text(row(a, "Stream health position"), 1));
+                    row(a, "Stream health position").requestFocus();
+                    Reach.call(a, "chooseHealthCorner");
+                    assertEquals(Arrays.asList("◰  Top left", "◳  Top right", "◱  Bottom left", "◲  Bottom right"), titles(a));
+                    assertSame("the list starts on the corner in use", row(a, "◳  Top right"), a.getCurrentFocus());
+                    row(a, "◱  Bottom left").performClick();
+                    assertEquals("back in stream health's rows, with the new corner", "◱  Bottom left", text(row(a, "Stream health position"), 1));
+                    assertEquals("bottom-left", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_healthCorner", ""));
+                    Reach.call(a, "hideQuickMenu");
+                });
+                Reach.exitFullScreen(scenario);
+                scenario.onActivity(a -> {
+                    Reach.call(a, "showSettings");
+                    List<String> texts = new ArrayList<>();
+                    texts((View) Reach.field(a, "root"), texts);
+                    assertTrue("Settings' row doesn't say its corner after its icon: " + texts, texts.contains("◱  Bottom left  ›"));
+                    assertFalse("the row says it without the icon", texts.contains("Bottom left  ›"));
+                });
+                // The website's list of choices is the browser's own: names alone, which it can show.
+                String site = Reach.read(scenario, a -> String.valueOf(Reach.call(Reach.field(a, "settingsModel"), "json")));
+                assertTrue(site, site.contains("[\"bottom-left\",\"Bottom left\"]") && site.contains("[\"top-right\",\"Top right\"]"));
+                for (String icon : new String[]{"◰", "◳", "◱", "◲"}) assertFalse("an icon the website can't draw: " + icon, site.contains(icon));
+            } finally {
+                scenario.onActivity(a -> restore.get().run());
+            }
+        }
+    }
+
+    /** Every text under a view, those of Settings' sections that aren't open too. */
+    private static void texts(View v, List<String> out) {
+        if (v instanceof TextView) out.add(((TextView) v).getText().toString());
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) texts(((ViewGroup) v).getChildAt(i), out);
+    }
+}

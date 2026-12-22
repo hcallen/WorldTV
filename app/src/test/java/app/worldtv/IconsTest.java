@@ -93,11 +93,14 @@ public class IconsTest {
         for (String[] icon : Icons.TABLE) assertTrue("nothing shows " + icon[0], found.contains(icon[0]));
     }
 
-    /** A character a TV's font may draw as a colour picture: symbols and emojis, not letters, arrows, key triangles or flags. */
+    /**
+     * A character a TV's font may draw as a colour picture, or in a shape of its own: symbols and emojis, and the
+     * squares with a part marked that stand for a layout or a corner (◧ to ◳). Not letters, arrows, key triangles or flags.
+     */
     private static boolean isPicture(int code) {
         if (PLAIN.indexOf(code) >= 0 || code >= 0x1F1E6 && code <= 0x1F1FF) return false;
         return code >= 0x1F000 && code < 0x20000 || code >= 0x2600 && code <= 0x27BF || code >= 0x2B00 && code <= 0x2BFF
-                || code >= 0x2300 && code <= 0x23FF || code == 'ℹ';
+                || code >= 0x2300 && code <= 0x23FF || code >= 0x25E7 && code <= 0x25F3 || code == 'ℹ';
     }
 
     /** The icon found is the emoji's own (found by halving the table, which must be in order). */

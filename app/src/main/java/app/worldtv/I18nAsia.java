@@ -162,6 +162,8 @@ final class I18nAsia {
         a("Layout", "布局", "レイアウト", "레이아웃", "लेआउट", "Bố cục", "เค้าโครง", "Tata letak");
         a("Grid", "网格", "グリッド", "격자", "ग्रिड", "Lưới", "ตาราง", "Kisi");
         a("Focus", "聚焦", "フォーカス", "집중", "फ़ोकस", "Tiêu điểm", "โฟกัส", "Fokus");
+        a("Side by side", "并排", "横並び", "나란히", "अगल-बगल", "Cạnh nhau", "เคียงข้างกัน", "Berdampingan");
+        a("Vertical", "上下", "縦並び", "위아래", "ऊपर-नीचे", "Trên dưới", "บนล่าง", "Atas bawah");
         a("Put in main view", "设为主画面", "メインに表示", "주 화면으로 표시", "मुख्य स्क्रीन पर दिखाएँ", "Đưa lên màn hình chính", "แสดงเป็นจอหลัก", "Jadikan layar utama");
         a("Add stream", "添加频道", "ストリームを追加", "스트림 추가", "स्ट्रीम जोड़ें", "Thêm kênh", "เพิ่มช่อง", "Tambah siaran");
         a("%d of %d streams", "%d / %d 个频道", "%d / %d 画面", "%d / %d개 스트림", "%2$d में से %1$d स्ट्रीम", "%d / %d kênh", "%d จาก %d ช่อง", "%d dari %d siaran");

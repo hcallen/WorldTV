@@ -2,11 +2,40 @@ package app.worldtv;
 
 /** Pane indices stay tied to players even when a side stream takes the large slot. */
 final class MultiLayout {
+    /** The layouts' names, as the options pop-up lists them. */
+    static final String SIDE = "Side by side", VERTICAL = "Vertical", GRID = "Grid", FOCUS = "Focus";
+
     private int main = -1;
     private int lastSide;
     private int splitLastTop;
+    /** Two streams without a large one are one above the other, not side by side. Three and four are a grid either way. */
+    private boolean stacked;
 
     boolean focus() { return main >= 0; }
+    boolean stacked() { return stacked; }
+    void stack(boolean on) { stacked = on; }
+
+    /** The layouts to choose from: two streams can sit side by side or one above the other, more make a grid. */
+    static String[] choices(int splitCount) {
+        return splitCount == 2 ? new String[]{SIDE, VERTICAL, FOCUS} : new String[]{GRID, FOCUS};
+    }
+
+    /** The layout this many streams are shown in. */
+    String name(int splitCount) {
+        return focus() ? FOCUS : splitCount != 2 ? GRID : stacked ? VERTICAL : SIDE;
+    }
+
+    /**
+     * Takes one of the choices; Focus makes the active stream the large one.
+     *
+     * @return false when the streams are in that layout already
+     */
+    boolean choose(String name, int splitCount, int active) {
+        if (name.equals(name(splitCount))) return false;
+        select(FOCUS.equals(name) ? active : -1);
+        if (splitCount == 2 && !FOCUS.equals(name)) stacked = VERTICAL.equals(name);
+        return true;
+    }
     int largeSlot() { return main; }
     boolean isSide(int slot) { return focus() && slot != main; }
 
@@ -41,7 +70,12 @@ final class MultiLayout {
         int halfW = rw / 2;
         int halfH = rh / 2;
         int[][] rects;
-        if (splitCount == 2) {
+        if (splitCount == 2 && stacked) {
+            rects = new int[][]{
+                    {0, 0, rw, halfH},
+                    {0, halfH, rw, rh - halfH},
+            };
+        } else if (splitCount == 2) {
             rects = new int[][]{
                     {0, 0, halfW, rh},
                     {halfW, 0, rw - halfW, rh},
@@ -63,9 +97,19 @@ final class MultiLayout {
         return rects;
     }
 
+    /** How high a 16:9 picture is in a pane: it keeps its shape, with black beside or above it. */
+    private static float pictureHeight(int[] rect) {
+        return Math.min(rect[2] * 9 / 16f, rect[3]);
+    }
+
+    /** How wide that picture is: what its captions are sized by, not the black beside it. */
+    static int pictureWidth(int[] rect) {
+        return Math.round(pictureHeight(rect) * 16 / 9f);
+    }
+
     /** The video height worth decoding for a pane: a little over its size, less when three or four play at once. */
     static int videoHeight(int[] rect, int rootWidth, int splitCount) {
-        int h = Math.round(Math.min(rect[2] * 9 / 16f, rect[3]) * 1.35f);
+        int h = Math.round(pictureHeight(rect) * 1.35f);
         if (splitCount >= 3 && rect[2] < rootWidth * 0.6f) h = Math.min(h, 576);
         return Math.max(StreamOptions.MIN_HEIGHT, h);
     }
@@ -84,8 +128,9 @@ final class MultiLayout {
         }
         int next = cur;
         if (splitCount == 2) {
-            if (dir == 1) next = 1;
-            else if (dir == 3) next = 0;
+            // Side by side: ▶ and ◀. One above the other: ▼ and ▲.
+            if (dir == (stacked ? 2 : 1)) next = 1;
+            else if (dir == (stacked ? 0 : 3)) next = 0;
         } else if (splitCount == 3) {
             // Layout: 0 (top-left), 1 (top-right), 2 (bottom-center)
             if (cur == 0) {

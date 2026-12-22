@@ -2392,8 +2392,27 @@ public class MainActivity extends Activity {
             {"Previous station", "🔙"}, {"Audio track", "🔊"}, {"Sleep timer", "🌙"}, {"Stream health", "📊"},
             {"Stream health position", "📍"}, {"Prime time", "🌇"}};
 
+    /**
+     * The choices that have an icon in front, wherever they are listed (the options pop-up and Settings): a layout
+     * or a corner is told quicker by its picture than by its name.
+     */
+    static final String[][] CHOICE_ICONS = {
+            {MultiLayout.SIDE, "◫"}, {MultiLayout.VERTICAL, "⬒"}, {MultiLayout.GRID, "🔲"}, {MultiLayout.FOCUS, "◧"},
+            {"Top left", "◰"}, {"Top right", "◳"}, {"Bottom left", "◱"}, {"Bottom right", "◲"}};
+
     /** What icon() gives for a label that isn't in its table. */
     private static final String NO_ICON = "•";
+
+    /** A label as every menu writes it: an icon, then its translated name. */
+    private static String iconLabel(String icon, String label) {
+        return icon + "  " + I18n.t(label);
+    }
+
+    /** A choice's translated name, after its icon when it has one. */
+    static String choiceLabel(String name) {
+        String icon = icon(CHOICE_ICONS, name);
+        return icon.equals(NO_ICON) ? I18n.t(name) : iconLabel(icon, name);
+    }
 
     /** The icon for label in one of the tables above, or a dot. */
     static String icon(String[][] table, String label) {
@@ -2413,7 +2432,7 @@ public class MainActivity extends Activity {
      */
     static String popupTitle(String label, String inside) {
         String icon = icon(OPTION_ICONS, label);
-        return (icon.equals(NO_ICON) ? inside : icon) + "  " + I18n.t(label);
+        return iconLabel(icon.equals(NO_ICON) ? inside : icon, label);
     }
 
     /** While Settings is built: the icon of the section, and of the part of it, the rows go in (for their pop-ups' titles). */
@@ -2427,7 +2446,7 @@ public class MainActivity extends Activity {
         final int index = settingsSections.size();
         // An entry like the left menu's: the same text, row, highlight and gap.
         TextView item = text(MENU_SP, TEXT, true);
-        item.setText(icon + "  " + I18n.t(label));
+        item.setText(iconLabel(icon, label));
         marquee(item, false);
         item.setGravity(Gravity.CENTER_VERTICAL);
         item.setBackground(menuItemBackground());
@@ -2680,7 +2699,7 @@ public class MainActivity extends Activity {
         Runnable refresh = () -> {
             UiWrites.setIfChanged(t[1], about.get());
             int i = Arrays.asList(values).indexOf(setting(key, def));
-            String label = I18n.t(labels[Math.max(i, 0)]);
+            String label = choiceLabel(labels[Math.max(i, 0)]);
             UiWrites.setIfChanged(t[2], list ? label + "  ›" : label);
         };
         refresh.run();
@@ -2691,21 +2710,22 @@ public class MainActivity extends Activity {
             if (onChange != null) onChange.run();
         };
         java.util.function.Supplier<String> now = () -> Arrays.asList(values).contains(setting(key, def)) ? setting(key, def) : def;
-        java.util.function.Supplier<List<String[]>> items = () -> {
+        // On the TV a choice has its icon in front; the website's list is the browser's own, of names alone.
+        java.util.function.Function<Boolean, List<String[]>> items = icons -> {
             List<String[]> out = new ArrayList<>();
             for (int i = 0; i < values.length; i++) {
                 String l = I18n.t(labels[i]);
-                out.add(new String[]{values[i], l, l});
+                out.add(new String[]{values[i], icons ? choiceLabel(labels[i]) : l, l});
             }
             return out;
         };
-        settingsModel.row(key, I18n.t(title), about).choices(items, now, set);
+        settingsModel.row(key, I18n.t(title), about).choices(() -> items.apply(false), now, set);
         row.setOnKeyListener((v, code, ev) -> {
             if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return true; // ← goes back to the sections
             if (!isOk(code)) return false;
             if (ev.getAction() != KeyEvent.ACTION_DOWN || ev.getRepeatCount() > 0) return true;
             if (list) {
-                showListPicker(popup, items.get(), 0, now.get(), val -> {
+                showListPicker(popup, items.apply(true), 0, now.get(), val -> {
                     if (!val.equals(now.get())) set.accept(val);
                 }, row);
             } else {
@@ -8474,7 +8494,7 @@ public class MainActivity extends Activity {
         }
         if (!multiView()) return;
         int large = left.optInt("large", -1);
-        multiLayout.select(large < splitCount ? large : -1);
+        layoutAsLeft(large < splitCount ? large : -1);
         splitActive = Math.max(0, Math.min(left.optInt("active"), splitCount - 1));
         layoutPlayer();
         applyVolume();
@@ -9672,7 +9692,7 @@ public class MainActivity extends Activity {
             if (several) chips[2] = iconChip(row, "sort", sortLabel, !sort.equals(GroupSort.OWN), () -> sortGroup(chips[2], name, pop));
             chips[1] = iconChip(row, "edit", editLabel, false, () -> editGroup(chips[1], name, pop));
             if (multi) {
-                iconChip(row, "multi", icon(OPTION_ICONS, "Layout") + "  " + I18n.t("Open in multi-view"), false,
+                iconChip(row, "multi", iconLabel(icon(OPTION_ICONS, "Layout"), "Open in multi-view"), false,
                         () -> openInMultiView(groupInOrder(name, radioList))); // as the group is listed when it is chosen
             }
             // Something from this group, as in Search & browse.
@@ -9883,7 +9903,7 @@ public class MainActivity extends Activity {
         }
         // In a group listed in its own order, the row can be moved to another place in it.
         boolean movable = canMove(c, returnTo);
-        if (movable) items.add(0, new String[]{"move", MOVE_ICON + "  " + I18n.t("Move up or down"), ""});
+        if (movable) items.add(0, new String[]{"move", iconLabel(MOVE_ICON, "Move up or down"), ""});
         // A first group without typing.
         if (names.isEmpty()) items.add(new String[]{"first", "＋  " + I18n.t("Favorites"), ""});
         items.add(new String[]{"new", "＋  " + I18n.t("New group"), ""});
@@ -10758,10 +10778,10 @@ public class MainActivity extends Activity {
             p.limitTo(tile == null ? 0 : MultiLayout.videoHeight(tile, rw, splitCount));
             if (rects != null) {
                 int[] r = rects[i];
-                p.place(r[0], r[1], r[2], r[3], captionSize(r[2], rw));
+                p.place(r[0], r[1], r[2], r[3], captionSize(MultiLayout.pictureWidth(r), rw));
             } else if (small != null) {
                 int[] r = small[i];
-                p.place(r[0], r[1], r[2], r[3], captionSize(r[2], previewWidth(), PREVIEW_CAPTION_SP, 10));
+                p.place(r[0], r[1], r[2], r[3], captionSize(MultiLayout.pictureWidth(r), previewWidth(), PREVIEW_CAPTION_SP, 10));
             } else if (fullscreen) {
                 p.place(0, 0, MATCH, MATCH, 26);
             } else {
@@ -10916,7 +10936,7 @@ public class MainActivity extends Activity {
             refreshSettingsRows();
             showHealthMenu(0);
         });
-        quickRow(I18n.t("Stream health position"), I18n.t(StreamHealth.cornerName(healthCorner())), this::chooseHealthCorner);
+        quickRow(I18n.t("Stream health position"), choiceLabel(StreamHealth.cornerName(healthCorner())), this::chooseHealthCorner);
         quickMenuRows.getChildAt(Math.min(focus, quickMenuRows.getChildCount() - 1)).requestFocus();
     }
 
@@ -11509,9 +11529,30 @@ public class MainActivity extends Activity {
         showQuickChoices(option("Sleep timer"), labels, cur, true, true, i -> setSleepTimer(SLEEP_PRESETS[i]));
     }
 
+    /** The layouts this many streams can have, each after its icon. The pop-up closes on a choice, to show it. */
+    private void chooseLayout() {
+        String[] names = MultiLayout.choices(splitCount);
+        List<String> labels = new ArrayList<>();
+        for (String name : names) labels.add(choiceLabel(name));
+        showQuickChoices(option("Layout"), labels, Arrays.asList(names).indexOf(multiLayout.name(splitCount)), i -> {
+            hideQuickMenu();
+            if (!multiLayout.choose(names[i], splitCount, splitActive)) return;
+            PrefWrites.putIfChanged(prefs, "set_multiFocus", multiLayout.focus() ? "on" : "off");
+            PrefWrites.putIfChanged(prefs, "set_multiVertical", multiLayout.stacked() ? "on" : "off");
+            layoutPlayer();
+            showSplitBar();
+        });
+    }
+
+    /** The layout as it was left: with a large stream or none, and two streams side by side or one above the other. */
+    private void layoutAsLeft(int large) {
+        multiLayout.select(large);
+        multiLayout.stack(on("multiVertical", false));
+    }
+
     private void chooseHealthCorner() {
         List<String> labels = new ArrayList<>();
-        for (String name : StreamHealth.CORNER_NAMES) labels.add(I18n.t(name));
+        for (String name : StreamHealth.CORNER_NAMES) labels.add(choiceLabel(name));
         showQuickChoices(option("Stream health position"), labels,
                 Arrays.asList(StreamHealth.CORNERS).indexOf(healthCorner()), i -> {
                     prefs.edit().putString("set_healthCorner", StreamHealth.CORNERS[i]).apply();
@@ -11843,15 +11884,7 @@ public class MainActivity extends Activity {
                 hideQuickMenu();
                 removeActiveMultiViewStream();
             });
-            String grid = I18n.t("Grid"), focus = I18n.t("Focus");
-            String layouts = multiLayout.focus() ? grid + "    ✓ " + focus : "✓ " + grid + "    " + focus;
-            quickRow(option("Layout"), layouts, () -> {
-                hideQuickMenu();
-                multiLayout.select(multiLayout.focus() ? -1 : splitActive);
-                prefs.edit().putString("set_multiFocus", multiLayout.focus() ? "on" : "off").apply();
-                layoutPlayer();
-                showSplitBar();
-            });
+            quickRow(option("Layout"), choiceLabel(multiLayout.name(splitCount)), this::chooseLayout);
             if (multiLayout.isSide(splitActive)) {
                 quickRow(option("Put in main view"), null, () -> {
                     hideQuickMenu();
@@ -13112,7 +13145,7 @@ public class MainActivity extends Activity {
         if (current() == null || current().radio || splitCount >= MAX_SPLIT) return; // also into the preview, at start
         hideSplitPicker();
         if (!multiView()) {
-            multiLayout.select(on("multiFocus", false) ? 0 : -1);
+            layoutAsLeft(on("multiFocus", false) ? 0 : -1);
             setInfoVisible(false);
             ui.removeCallbacks(hideInfo);
         }

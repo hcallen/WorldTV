@@ -801,7 +801,9 @@ public class WorldTVAuditTest {
             long ms = (System.nanoTime() - start) / 1_000_000;
             assertTrue(reply, reply.startsWith("HTTP/1.1 200 OK"));
             assertTrue("answered after " + ms + " ms", ms < 4_000);
-            // Each stuck device was hung up on with its backup unfinished.
+            // Each stuck device was hung up on with its backup unfinished. Every reply's time is up first: one that
+            // is read just before it is would get its whole backup after all.
+            assertTrue("a reply nobody took was still being written", Fakes.waitUntil(() -> threadsIn(worker, BackupServer.class, "writeResponse") == 0, 3_000));
             for (Socket s : stuck) {
                 s.setSoTimeout(3_000);
                 long got = 0;

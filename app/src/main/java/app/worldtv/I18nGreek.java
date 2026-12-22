@@ -164,6 +164,8 @@ final class I18nGreek {
         g("Layout", "Διάταξη");
         g("Grid", "Πλέγμα");
         g("Focus", "Εστίαση");
+        g("Side by side", "Δίπλα δίπλα");
+        g("Vertical", "Κάθετα");
         g("Put in main view", "Εμφάνιση ως κύρια");
         g("Add stream", "Προσθήκη ροής");
         g("%d of %d streams", "%d από %d ροές");

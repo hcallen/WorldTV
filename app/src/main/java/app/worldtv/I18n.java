@@ -524,6 +524,8 @@ final class I18n {
         m("Layout", "Diseño", "Disposition", "Layout", "Layout", "Disposizione");
         m("Grid", "Cuadrícula", "Grille", "Raster", "Grade", "Griglia");
         m("Focus", "Enfoque", "Focus", "Fokus", "Foco", "Primo piano");
+        m("Side by side", "Lado a lado", "Côte à côte", "Nebeneinander", "Lado a lado", "Affiancati");
+        m("Vertical", "Vertical", "Verticale", "Übereinander", "Vertical", "Verticale");
         m("Put in main view", "Ampliar este canal", "Afficher en grand", "Als Hauptbild zeigen", "Exibir em destaque", "Mostra in primo piano");
         m("Add stream", "Añadir canal", "Ajouter un flux", "Stream hinzufügen", "Adicionar canal", "Aggiungi canale");
         m("%d of %d streams", "%d de %d canales", "%d sur %d flux", "%d von %d Streams", "%d de %d canais", "%d di %d canali");

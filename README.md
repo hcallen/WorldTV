@@ -13,52 +13,52 @@ WorldTV is a small Android TV app that plays public TV channels and internet rad
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe, with the United States selected and the filters above it" width="100%"><br>The globe, with the United States chosen</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-time-zones.jpg" alt="The globe with time zones and the Prime time filter on: each country in its time zone&#x27;s color, and the local time where it is prime time" width="100%"><br>The globe as a time zone map, with local times where it's prime time</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe, with the United States selected and the filters above it" width="100%"><br>Browse by country on the globe</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-time-zones.jpg" alt="The globe with time zones and the Prime time filter on: each country in its time zone&#x27;s color, and the local time where it is prime time" width="100%"><br>Turn the globe into a time zone map and see where it's prime time</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-us-zones.jpg" alt="The globe with the United States selected, split into its time zones with the time in each" width="100%"><br>A country with several time zones shows the time in each</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland, with only countries that have News channels lit" width="100%"><br>The globe zoomed in on Finland, with only the countries that have News channels lit</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-us-zones.jpg" alt="The globe with the United States selected, split into its time zones with the time in each" width="100%"><br>See the local time in each zone of a country that has several</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland, with only countries that have News channels lit" width="100%"><br>Filter the globe, here to countries with News channels, and zoom in on one</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: channels down the side and their programs along a timeline, with the current one partly filled in" width="100%"><br>The Guide, with what's on now, how far along it is and what's next</td>
-<td width="50%" valign="top"><img src="docs/screenshots/tv-guide-later.jpg" alt="The Guide moved on to programs later in the day" width="100%"><br>Later in the Guide, which goes up to three days ahead</td>
+<td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: channels down the side and their programs along a timeline, with the current one partly filled in" width="100%"><br>See what's on now and what's next in the Guide</td>
+<td width="50%" valign="top"><img src="docs/screenshots/tv-guide-later.jpg" alt="The Guide moved on to programs later in the day" width="100%"><br>Look up to three days ahead in the Guide</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for &quot;japan&quot;: the country Japan above matching channels, with country, category and language filters" width="100%"><br>A search for "japan" finds the country as well as channels</td>
-<td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio Search &amp; browse with France and Jazz chosen in the filters" width="100%"><br>Radio, with France and Jazz chosen in the filters</td>
+<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for &quot;japan&quot;: the country Japan above matching channels, with country, category and language filters" width="100%"><br>Search by name for channels and countries</td>
+<td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio Search &amp; browse with France and Jazz chosen in the filters" width="100%"><br>Browse radio stations by country, genre and language</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The left menu open over the list of channels, with Search &amp; browse focused" width="100%"><br>The menu open over the list, with the TV / Radio switch at the top</td>
-<td width="50%" valign="top"><img src="docs/screenshots/streams.jpg" alt="Choosing which of a channel&#x27;s streams to watch, each with its name and quality" width="100%"><br>Picking one of a channel's streams</td>
+<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The left menu open over the list of channels, with Search &amp; browse focused" width="100%"><br>Switch between TV and Radio from the menu</td>
+<td width="50%" valign="top"><img src="docs/screenshots/streams.jpg" alt="Choosing which of a channel&#x27;s streams to watch, each with its name and quality" width="100%"><br>Pick which of a channel's streams to watch</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/my-channels.jpg" alt="My channels, with an Add a channel row and channels imported from a playlist" width="100%"><br>My channels, with channels added from a playlist</td>
-<td width="50%" valign="top"><img src="docs/screenshots/stats.jpg" alt="The Stats page with the yearly recap, a 14-day chart and habits" width="100%"><br>Stats, with the yearly recap, a 14-day chart and streaks</td>
+<td width="50%" valign="top"><img src="docs/screenshots/my-channels.jpg" alt="My channels, with an Add a channel row and channels imported from a playlist" width="100%"><br>Add your own stream links and playlists in My channels</td>
+<td width="50%" valign="top"><img src="docs/screenshots/stats.jpg" alt="The Stats page with the yearly recap, a 14-day chart and habits" width="100%"><br>Follow your watching in Stats, with a 14-day chart and streaks</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/recap.jpg" alt="The yearly recap: time tuned in, days, streak, countries and month by month" width="100%"><br>The yearly recap: time tuned in, days, longest streak and countries</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The countries you&#x27;ve tuned in to, listed beside the globe with their ranks" width="100%"><br>The countries you've tuned in to, ranked beside the globe</td>
+<td width="50%" valign="top"><img src="docs/screenshots/recap.jpg" alt="The yearly recap: time tuned in, days, streak, countries and month by month" width="100%"><br>Look back on your year in the recap</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The countries you&#x27;ve tuned in to, listed beside the globe with their ranks" width="100%"><br>See the countries you've tuned in to, ranked on the globe</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br>Settings, with the Playback section open</td>
-<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br>Search &amp; browse in Japanese, one of 14 menu languages</td>
+<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br>Change how WorldTV plays and browses in Settings</td>
+<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br>Use WorldTV in one of 14 languages, here Japanese</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions on a wildlife channel in full screen" width="100%"><br>Closed captions on a channel in full screen</td>
-<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a wildlife channel with captions, with stream health shown in a corner" width="100%"><br>The options in full screen, with stream health in the corner</td>
+<td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions on a wildlife channel in full screen" width="100%"><br>Turn on closed captions</td>
+<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a wildlife channel with captions, with stream health shown in a corner" width="100%"><br>Change quality, captions and groups while you watch, and show stream health</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br>Four channels playing at once in multi-view</td>
-<td width="50%" valign="top"><img src="docs/screenshots/stream-picker.jpg" alt="Change channel for one stream in multi-view, filtered to Sports channels from every country" width="100%"><br>Changing one stream in multi-view, with the same search and filters as Search &amp; browse</td>
+<td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br>Watch up to four channels at once in multi-view</td>
+<td width="50%" valign="top"><img src="docs/screenshots/stream-picker.jpg" alt="Change channel for one stream in multi-view, filtered to Sports channels from every country" width="100%"><br>Swap one stream in multi-view, with the same search and filters</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br>A radio station in full screen, with its artwork, the current song and a clock</td>
-<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br>A group of news channels, with its Sort, Edit and Random buttons</td>
+<td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br>See the station's artwork, the current song and a clock while radio plays</td>
+<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br>Save channels in groups you can sort, edit and play at random</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br>The companion website, open on its Stats page</td>
-<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up offering a newer version" width="100%"><br>The update pop-up, with the new version's release notes</td>
+<td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br>Check your stats and manage WorldTV from a phone or computer</td>
+<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up offering a newer version" width="100%"><br>Update from inside the app</td>
 </tr>
 </table>
 

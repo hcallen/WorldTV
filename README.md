@@ -1,110 +1,111 @@
 # WorldTV
 
-Free live TV and radio from around the world, for Google TV, Android TV and Amazon Fire TV.
+**Free live TV and radio from around the world, built for TV remotes: Google TV, Android TV and Amazon Fire TV.**
 
-> Have a Roku? There's a separate Roku version at [hcallen/WorldTV-Roku](https://github.com/hcallen/WorldTV-Roku).
+> **Roku TV user?** There is a separate native BrightScript/SceneGraph Roku build at **[hcallen/WorldTV-Roku](https://github.com/hcallen/WorldTV-Roku)**.
 
-WorldTV is a small Android TV app that plays public TV channels and internet radio stations from every country. You can search and filter by country and category, spin a globe to see what's on somewhere else, or add your own stream links and playlists. The idea came from [Famelack](https://famelack.com).
+WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack.com), that plays public live TV channels and internet radio stations from every country. Search and browse by country and category, spin a 3D globe, or add your own stream links and playlists.
 
 > [!IMPORTANT]
-> WorldTV hosts no video or audio. It only plays publicly listed streams.
+> **WorldTV hosts no video or audio; it only plays publicly listed streams.**
 
 ![Search & browse showing Outdoor channels in the United States, with country, category and language filters, a live preview and the on-screen key hints](docs/screenshots/guide.jpg)
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe, with the United States selected and the filters above it" width="100%"><br>Browse by country on the globe</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-time-zones.jpg" alt="The globe with time zones and the Prime time filter on: each country in its time zone&#x27;s color, and the local time where it is prime time" width="100%"><br>Turn the globe into a time zone map and see where it's prime time</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe, with the United States selected and the filters above it" width="100%"><br><b>Globe:</b> hop from country to country</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-time-zones.jpg" alt="The globe with time zones and the Prime time filter on: each country in its time zone&#x27;s color, and the local time where it is prime time" width="100%"><br><b>Time zones and prime time:</b> where it&#x27;s prime time now, with the local time</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-us-zones.jpg" alt="The globe with the United States selected, split into its time zones with the time in each" width="100%"><br>See the local time in each zone of a country that has several</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland, with only countries that have News channels lit" width="100%"><br>Filter the globe, here to countries with News channels, and zoom in on one</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-us-zones.jpg" alt="The globe with the United States selected, split into its time zones with the time in each" width="100%"><br>Countries that span several time zones show each one</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland, with only countries that have News channels lit" width="100%"><br>Zooms in to fit the country, with the same filters (here, News)</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: channels down the side and their programs along a timeline, with the current one partly filled in" width="100%"><br>See what's on now and what's next in the Guide</td>
-<td width="50%" valign="top"><img src="docs/screenshots/tv-guide-later.jpg" alt="The Guide moved on to programs later in the day" width="100%"><br>Look up to three days ahead in the Guide</td>
+<td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: channels down the side and their programs along a timeline, with the current one partly filled in" width="100%"><br><b>Guide:</b> what's on now, how far along it is, and what's next</td>
+<td width="50%" valign="top"><img src="docs/screenshots/tv-guide-later.jpg" alt="The Guide moved on to programs later in the day" width="100%"><br>Programs up to three days ahead</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for &quot;japan&quot;: the country Japan above matching channels, with country, category and language filters" width="100%"><br>Search by name for channels and countries</td>
-<td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio Search &amp; browse with France and Jazz chosen in the filters" width="100%"><br>Browse radio stations by country, genre and language</td>
+<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for “japan”: the country Japan above matching channels, with country, category and language filters" width="100%"><br><b>Search &amp; browse:</b> a country above matching channels, narrowed by country, category and language</td>
+<td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio Search &amp; browse with France and Jazz chosen in the filters" width="100%"><br><b>Radio:</b> browse by country, genre or language</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The left menu open over the list of channels, with Search &amp; browse focused" width="100%"><br>Switch between TV and Radio from the menu</td>
-<td width="50%" valign="top"><img src="docs/screenshots/streams.jpg" alt="Choosing which of a channel&#x27;s streams to watch, each with its name and quality" width="100%"><br>Pick which of a channel's streams to watch</td>
+<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The left menu open over the list of channels, with Search &amp; browse focused" width="100%"><br><b>Menu:</b> the TV / Radio switch has its own row</td>
+<td width="50%" valign="top"><img src="docs/screenshots/streams.jpg" alt="Choosing which of a channel&#x27;s streams to watch, each with its name and quality" width="100%"><br><b>Several streams?</b> Choose the one you want</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/my-channels.jpg" alt="My channels, with an Add a channel row and channels imported from a playlist" width="100%"><br>Add your own stream links and playlists in My channels</td>
-<td width="50%" valign="top"><img src="docs/screenshots/stats.jpg" alt="The Stats page with the yearly recap, a 14-day chart and habits" width="100%"><br>Follow your watching in Stats, with a 14-day chart and streaks</td>
+<td width="50%" valign="top"><img src="docs/screenshots/my-channels.jpg" alt="My channels, with an Add a channel row and channels imported from a playlist" width="100%"><br><b>My channels / My stations:</b> add your own links and playlists</td>
+<td width="50%" valign="top"><img src="docs/screenshots/stats.jpg" alt="The Stats page with the yearly recap, a 14-day chart and habits" width="100%"><br><b>Stats:</b> a 14-day chart, streaks, countries and more</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/recap.jpg" alt="The yearly recap: time tuned in, days, streak, countries and month by month" width="100%"><br>Look back on your year in the recap</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The countries you&#x27;ve tuned in to, listed beside the globe with their ranks" width="100%"><br>See the countries you've tuned in to, ranked on the globe</td>
+<td width="50%" valign="top"><img src="docs/screenshots/recap.jpg" alt="The yearly recap: time tuned in, days, streak, countries and month by month" width="100%"><br><b>Your year in WorldTV:</b> a recap of the year so far</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The countries you&#x27;ve tuned in to, listed beside the globe with their ranks" width="100%"><br><b>Countries explored:</b> on the globe, for TV, radio or both</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br>Change how WorldTV plays and browses in Settings</td>
-<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br>Use WorldTV in one of 14 languages, here Japanese</td>
+<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings</b>, grouped into sections</td>
+<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>14 menu languages</b>, with translated country names</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions on a wildlife channel in full screen" width="100%"><br>Turn on closed captions</td>
-<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a wildlife channel with captions, with stream health shown in a corner" width="100%"><br>Change quality, captions and groups while you watch, and show stream health</td>
+<td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions on a wildlife channel in full screen" width="100%"><br><b>Closed captions</b> in full screen</td>
+<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a wildlife channel with captions, with stream health shown in a corner" width="100%"><br><b>Full-screen options:</b> add a stream, change the channel, set the quality and captions, switch streams, manage groups, show stream health and more</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br>Watch up to four channels at once in multi-view</td>
-<td width="50%" valign="top"><img src="docs/screenshots/stream-picker.jpg" alt="Change channel for one stream in multi-view, filtered to Sports channels from every country" width="100%"><br>Swap one stream in multi-view, with the same search and filters</td>
+<td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br><b>Multi-view:</b> watch up to 4 channels at once</td>
+<td width="50%" valign="top"><img src="docs/screenshots/stream-picker.jpg" alt="Change channel for one stream in multi-view, filtered to Sports channels from every country" width="100%"><br><b>Change channel:</b> swap any stream in multi-view, with the same search and filters</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br>See the station's artwork, the current song and a clock while radio plays</td>
-<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br>Save channels in groups you can sort, edit and play at random</td>
+<td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br><b>Radio Now Playing:</b> station logo, live song info, clock &amp; OLED shift</td>
+<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br><b>Groups:</b> sort your channels and stations your way</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br>Check your stats and manage WorldTV from a phone or computer</td>
-<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up offering a newer version" width="100%"><br>Update from inside the app</td>
+<td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br><b>Companion website:</b> stats, groups, settings and backups from a phone or computer</td>
+<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up offering a newer version" width="100%"><br><b>Updates</b> from inside the app</td>
 </tr>
 </table>
 
 ## Features
 
 ### Watching and listening
-- Thousands of public TV channels from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), and tens of thousands of radio stations from [radio-browser.info](https://www.radio-browser.info).
-- A live preview plays beside the list while you look for something else. Under it you can see what's on now, and how often and how long you've watched that channel. The Guide shows the same.
-- In full screen you can flip up and down through the list. Channels that don't work are skipped.
-- Multi-view plays up to 4 channels at once, or different streams of the same channel: side by side, one above the other, in a grid, or with one of them large. A whole group opens in it with one press, and it keeps playing in the preview when you go back to the list.
-- When a channel has several streams you pick one by name and quality, and can switch at any time.
-- A stream that gets stuck is reloaded, or WorldTV moves on to the channel's next one. Streams that failed can be hidden from the lists.
-- Captions, quality and the audio track can be changed while you watch, and you can set how captions look.
-- Even volume balances loud and quiet channels and stations.
-- Channels that broadcast MP2 sound play with it on every TV, including TVs that can't decode it themselves.
-- A sleep timer stops playback after the time you set.
-- Stream health shows resolution, bitrate and buffer in the corner you choose.
-- While a radio station plays, the screen shows the song with its album art, the station's logo and a clock.
-- WorldTV opens where you left off, or always in TV or in Radio.
+- **Live TV:** thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), from news and sports to movies, music and local stations.
+- **Radio:** tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the song with its album art, the station's logo and a clock.
+- **Live preview:** watch or listen beside the list while you look for something else. It shows what's on now, and how many times and for how long you've watched it; the Guide does too.
+- **Channel surfing:** go up and down the list in full screen. Broken channels are skipped.
+- **Multi-view:** watch up to 4 channels, or different streams of one channel, at once in the layout you like, or open a whole group with one press. They keep playing in the preview when you go back to the list.
+- **Several streams per channel:** choose by name and quality, and switch anytime.
+- **Automatic recovery:** a stuck stream reloads, or WorldTV moves on to the channel's next one. Streams that fail can be hidden from the lists.
+- **Captions, quality and audio track:** change them while watching, and set how captions look.
+- **Even volume:** balances loud and quiet channels and stations.
+- **Sound on every TV:** plays broadcast MP2 sound even on TVs that can't decode it themselves.
+- **Sleep timer:** stops playback after the time you set.
+- **Stream health:** resolution, bitrate and buffer, in the corner you choose.
+- **Opens where you left off,** or always in TV or Radio.
 
 ### Finding things
-- Search & browse looks up channels by name and narrows them by country, category and language. Each choice shows how many channels it has, and your filters are remembered.
-- The Guide shows what's on now, how far along it is and what's next, up to three days ahead, with descriptions. You can search it by program or channel.
-- The globe lets you go through channels and stations country by country, with the same filters. It can also turn into a time zone map, with the local time in each country and the real zones inside the larger ones.
-- Prime time marks where it's prime time right now, in the lists and on the globe, and can narrow browsing and the Guide to those places. You set the hours.
-- Recently added leaves only the channels and stations with newly added streams. You choose how long they count as new.
-- Popular worldwide lists the most listened-to radio stations.
-- Groups are your own TV and radio lists, down to the exact stream of a channel. Each group can be in your own order, A to Z, or sorted by what you watch most often or longest.
-- Recent lists the channels and stations you played last.
-- Random plays something that matches the filters you've set.
-- My channels and My stations take your own stream links, or whole `.m3u` and `.pls` playlists.
+- **🔍 Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
+- **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions. Search it by program or channel.
+- **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
+- **🕒 Time zones:** turn the globe into a time zone map, with the local time in each country and the real zones inside the big ones.
+- **🔥 Popular worldwide:** the most listened-to radio stations.
+- **📁 Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: custom, A–Z, or by what you watch most often or longest.
+- **🕘 Recent:** the channels and stations you played last.
+- **🌇 Prime time:** see where it's prime time right now, in the lists and on the globe, and browse only those places, in the Guide too. You choose the hours.
+- **🆕 Recently added:** browse only the channels and stations with newly added streams. You choose how long they count as new.
+- **🎲 Random:** a surprise pick that matches the filters you've chosen.
+- **➕ My channels / My stations:** add stream links, or whole `.m3u` and `.pls` playlists.
 
-### With a remote
-- Key hints on each screen say what the buttons do there.
-- Long lists are sorted A to Z, and you can jump through them by letter.
-- The menu folds to a narrow strip of icons while you browse, which leaves more room for the list.
-- Icons are plain white, and logos sit on a background that keeps them readable.
-- The app is about 2 MB and runs well on small streaming sticks.
+### Made for a remote
+- **Key hints** on screen, so you always know what each button does.
+- **Jump by letter** through long lists, which are sorted A–Z.
+- **More room for the list:** the menu folds to a slim row of icons while you browse.
+- **Easy on the eyes:** clear white icons, and logos on a background that keeps them readable.
+- **Light and fast:** an app of about 2 MB that runs well on small streaming sticks.
 
-### Everything else
-- Stats cover time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap. All of it stays on the TV.
-- The menus come in 14 languages: English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
-- The companion website lets you change settings, add channels, look at stats and groups, and save or restore backups from a phone or computer on your home network. Scan the QR code in **Settings → About & updates** to open it.
-- Two TVs on your home network can copy settings, groups and channels from one to the other.
-- Updates install from inside the app and keep your settings and lists.
-- There are no accounts, ads or tracking.
+### Stats, languages and more
+- **📊 Stats:** time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
+- **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
+- **Companion website:** change settings, add channels, see stats and groups, and save or restore backups from a phone or computer on your home network. Scan the QR code in **Settings → About & updates** to open it.
+- **Sync with another TV:** copy your settings, groups and channels between TVs on your home network.
+- **Updates** from inside the app, keeping your settings and lists.
+- **Private:** no accounts, ads or tracking.
 
 ## Install
 
@@ -161,19 +162,19 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 
 ## Privacy
 
-- WorldTV has no accounts, ads or tracking, and collects no data about you.
-- Your settings, groups, own channels, Recent, stats and diagnostics stay on the TV unless you back up, sync or download them.
-- Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and from radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, and updates come from GitHub. Like any website, these services can see your internet address.
-- Program listings for the Guide and the full-screen channel info come from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io.
-- While WorldTV is open, any device on your home network can use the companion website to see this TV's name, model, Android version and address, view stats and Recent, change settings, add channels and download backups.
-- Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.
+- **No accounts, ads or tracking:** WorldTV collects no data about you.
+- **Kept on the TV:** settings, groups, your channels, Recent, stats and diagnostics stay there unless you back up, sync or download them.
+- **Over the internet:** channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives radio searches. Streams, logos and song artwork come from their own servers, and updates come from GitHub. Like any website, these services can see your internet address.
+- **Program guide:** listings for the Guide and the full-screen channel info come from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io.
+- **On your home network:** while WorldTV is open, any device at home can use the companion website to see this TV's name, model, Android version and address, view stats and Recent, change settings, add channels and download backups.
+- **Other TVs:** other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.
 
 ## Notes
 
-- Releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
-- Country names in English follow the data sources (Turkiye, for example). Search also accepts other familiar names such as "turkey", "czechia" and "holland".
-- The translations are in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java), [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java) and [`I18nGreek.java`](app/src/main/java/app/worldtv/I18nGreek.java). Corrections are welcome.
-- The lists are cached and downloaded again once a week by default (**Settings → Sync & data → Refresh lists**). **Refresh lists now**, in the same place, fetches them right away, and so does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.
+- **Signing:** releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: they install fine, but not over a copy signed with the release key.
+- **Country names** in English follow the data sources (for example, Turkiye). Search also accepts other familiar names ("turkey", "czechia", "holland").
+- **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java), [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java) and [`I18nGreek.java`](app/src/main/java/app/worldtv/I18nGreek.java); corrections are welcome.
+- **Lists** are cached and downloaded again once a week by default (**Settings → Sync & data → Refresh lists**). **Refresh lists now**, in the same place, fetches them right away. So does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.
 
 ## Credits
 

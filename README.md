@@ -80,17 +80,17 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **Opens where you left off,** or always in TV or Radio.
 
 ### Finding things
-- **🔍 Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
-- **📅 Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions. Search it by program or channel.
-- **🌍 Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
-- **🕒 Time zones:** turn the globe into a time zone map, with the local time in each country and the real zones inside the big ones.
-- **🔥 Popular worldwide:** the most listened-to radio stations.
-- **📁 Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: custom, A–Z, or by what you watch most often or longest.
-- **🕘 Recent:** the channels and stations you played last.
-- **🌇 Prime time:** see where it's prime time right now, in the lists and on the globe, and browse only those places, in the Guide too. You choose the hours.
-- **🆕 Recently added:** browse only the channels and stations with newly added streams. You choose how long they count as new.
-- **🎲 Random:** a surprise pick that matches the filters you've chosen.
-- **➕ My channels / My stations:** add stream links, or whole `.m3u` and `.pls` playlists.
+- **Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
+- **Guide:** what's on now, how far along it is and what's next, up to three days ahead, with descriptions. Search it by program or channel.
+- **Globe:** spin a 3D globe and explore channels and stations country by country, with the same filters.
+- **Time zones:** turn the globe into a time zone map, with the local time in each country and the real zones inside the big ones.
+- **Popular worldwide:** the most listened-to radio stations.
+- **Groups:** your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: custom, A–Z, or by what you watch most often or longest.
+- **Recent:** the channels and stations you played last.
+- **Prime time:** see where it's prime time right now, in the lists and on the globe, and browse only those places, in the Guide too. You choose the hours.
+- **Recently added:** browse only the channels and stations with newly added streams. You choose how long they count as new.
+- **Random:** a surprise pick that matches the filters you've chosen.
+- **My channels / My stations:** add stream links, or whole `.m3u` and `.pls` playlists.
 
 ### Made for a remote
 - **Key hints** on screen, so you always know what each button does.
@@ -100,7 +100,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **Light and fast:** an app of about 2 MB that runs well on small streaming sticks.
 
 ### Stats, languages and more
-- **📊 Stats:** time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
+- **Stats:** time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
 - **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
 - **Companion website:** change settings, add channels, see stats and groups, and save or restore backups from a phone or computer on your home network. Scan the QR code in **Settings → About & updates** to open it.
 - **Sync with another TV:** copy your settings, groups and channels between TVs on your home network.

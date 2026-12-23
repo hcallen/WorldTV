@@ -714,10 +714,10 @@ public class MainActivity extends Activity {
         // One line each: too long, it scrolls by (three times), not onto more lines (owner, 2026-12-18).
         nowMeta = marquee(text(14, MUTED, false), true);
         right.addView(nowMeta);
-        // The program on now, under the stream's info: all of it, over as many lines as it takes, never scrolling
-        // (owner, 2026-12-20). Only if the keys under it would be pushed off the screen does it end in "…" (fitPreviewProgram).
+        // The program on now, under the stream's info: all of it, over as many lines as it takes (owner, 2026-12-20).
+        // One so long that it would push the keys under it off the screen keeps to the lines there are and moves up
+        // through them, three times at most (owner, 2026-12-23; fitPreviewProgram).
         nowProgram = text(14, MUTED, false);
-        nowProgram.setEllipsize(TextUtils.TruncateAt.END);
         // Set apart from the stream's info above and the watched line below (owner, 2026-12-20: they ran together).
         nowProgram.setPadding(0, dp(10), 0, 0);
         nowProgram.setVisibility(View.GONE);
@@ -957,7 +957,7 @@ public class MainActivity extends Activity {
         } else {
             // The channel / station list (also the default before anything has focus).
             h.add(I18n.t("OK  ·  play in the preview"));
-            if (current() != null) h.add(I18n.t("▶ / OK again  ·  watch full screen"));
+            if (current() != null) h.add(I18n.t("▶ or OK again  ·  watch full screen"));
             int at = channelList.getSelectedItemPosition() - shownCountries.size();
             boolean movable = at >= 0 && at < shown.size() && canMove(shown.get(at), channelList);
             boolean own = at >= 0 && at < shown.size() && currentGroup != null && currentGroup.type == Group.CUSTOM && customs.contains(shown.get(at));
@@ -1644,7 +1644,7 @@ public class MainActivity extends Activity {
         subheader("Changing channels");
         choice("infoSecs", "Channel info in full screen", "How long the name stays up after changing channel",
                 new String[]{"3", "5", "10"}, new String[]{secs(3), secs(5), secs(10)}, "5", null);
-        choice("skipBrokenZap", "Skip broken channels while surfing", "When changing channels with ▲ / ▼, automatically try the next one if a stream fails",
+        choice("skipBrokenZap", "Skip broken channels while surfing", "When changing channels with ▲ or ▼, automatically try the next one if a stream fails",
                 ON_OFF, new String[]{"On", "Off"}, "on", null);
         choice("stallSecs", "Give up on a stream after", "How long to wait before trying the backup stream",
                 new String[]{"10", "15", "25", "40"},
@@ -2898,7 +2898,7 @@ public class MainActivity extends Activity {
     /** The list's keys under its title, or the note in their place; written only when they change. */
     private void showListPickerKeys(boolean letters, String note) {
         String hold = listPickerLongPick == null ? null : listPickerHoldKey != null ? listPickerHoldKey : I18n.t("Hold OK  ·  remove");
-        UiWrites.setIfChanged(listPickerHint, note == null ? KeyHints.row(letters ? I18n.t("◀ ▶ / hold ▲ ▼  jump by letter") : null,
+        UiWrites.setIfChanged(listPickerHint, note == null ? KeyHints.row(letters ? I18n.t("◀ ▶ or Hold ▲ ▼  jump by letter") : null,
                 listPickerMenu ? I18n.t("◀  ·  show the menu") : null, I18n.t("OK  select  ·  BACK  cancel"), hold)
                 : hold == null ? note : android.text.TextUtils.concat(note, "\n", KeyHints.row(hold))); // the note, then what Hold OK does
     }
@@ -11199,7 +11199,8 @@ public class MainActivity extends Activity {
 
     /**
      * As many lines for the program as the column has room for under everything else in it, the keys included: they
-     * don't depend on it, so this settles after one more layout. A program that fits shows whole.
+     * don't depend on it, so this settles after one more layout. A program that fits shows whole; a longer one moves
+     * up through those lines (ArrowText.scrollLines).
      */
     private void fitPreviewProgram() {
         if (nowProgram.getVisibility() == View.GONE || rightPane.getHeight() <= 0) return;
@@ -11208,12 +11209,23 @@ public class MainActivity extends Activity {
             View child = rightPane.getChildAt(i);
             if (child == nowProgram || child.getVisibility() == View.GONE) continue;
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) child.getLayoutParams();
-            others += child.getHeight() + lp.topMargin + lp.bottomMargin;
+            others += wantedHeight(child) + lp.topMargin + lp.bottomMargin;
         }
         int room = rightPane.getHeight() - rightPane.getPaddingTop() - rightPane.getPaddingBottom() - others
                 - nowProgram.getPaddingTop() - nowProgram.getPaddingBottom();
         int lines = Math.max(1, room / Math.max(1, nowProgram.getLineHeight()));
-        if (nowProgram.getMaxLines() != lines) nowProgram.setMaxLines(lines);
+        ((ArrowText) nowProgram).scrollLines(lines);
+    }
+
+    /**
+     * The height a view asks for, also where its column had less left to give it: a text that was cut short still
+     * holds all its lines. The keys are last in the column, so they are what a long program would cut.
+     */
+    private static int wantedHeight(View v) {
+        android.text.Layout text = v instanceof TextView ? ((TextView) v).getLayout() : null;
+        if (text == null) return v.getHeight();
+        TextView t = (TextView) v;
+        return Math.max(v.getHeight(), text.getHeight() + t.getCompoundPaddingTop() + t.getCompoundPaddingBottom());
     }
 
     /** In front of the watched line under the preview and in the Guide: Recent's icon. */

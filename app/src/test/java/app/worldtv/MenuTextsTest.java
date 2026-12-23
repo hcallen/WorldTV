@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -286,6 +287,41 @@ public class MenuTextsTest {
         });
     }
 
+    /**
+     * Two keys that do the same thing are joined by "or", in each language's own word, never by "/" (owner, 2026-12-23:
+     * the hints had both). A "/" that isn't between keys, as in "the TV / Radio switch", stays.
+     */
+    @Test
+    public void twoKeysForOneActionAreJoinedByOr() {
+        Map<String, String> or = new TreeMap<>();
+        String[] words = {"es", "o", "fr", "ou", "de", "oder", "pt", "ou", "it", "o", "el", "ή", "zh", "或", "ja", "または", "ko", "또는",
+                "hi", "या", "vi", "hoặc", "th", "หรือ", "id", "atau"};
+        for (int i = 0; i < words.length; i += 2) or.put(words[i], words[i + 1]);
+        assertEquals("a word for every language", I18n.COLUMNS.length, or.size());
+        Pattern slashed = Pattern.compile("[▲▼◀▶] / | / [▲▼◀▶]");
+        assertTrue(slashed.matcher("◀ ▶ / hold ▲ ▼  jump by letter").find());
+        assertTrue(slashed.matcher("with ▲ / ▼, automatically").find());
+        assertFalse(slashed.matcher("Hold ▲  ·  jump to the TV / Radio switch").find());
+        int[] joined = {0};
+        assertNone((lang, en, text) -> {
+            if (slashed.matcher(en).find() || slashed.matcher(text).find()) return "keys joined by /";
+            if (!en.contains("  ")) return null;
+            List<String[]> want = KeyHints.parse(en), got = KeyHints.parse(text);
+            for (int i = 0; i < want.size() && i < got.size(); i++) {
+                String wantKey = want.get(i)[0], key = got.get(i)[0];
+                if (wantKey == null || key == null) continue;
+                if (wantKey.contains("/") || key.contains("/")) return "the key " + key + " has a /";
+                if (!wantKey.contains(" or ")) continue;
+                joined[0]++;
+                // Chinese, Japanese and Thai write no space after their word when a word of theirs follows.
+                String word = " " + or.get(lang) + (Arrays.asList("zh", "ja", "th").contains(lang) ? "" : " ");
+                if (!key.contains(word)) return "the key " + key + " without" + word;
+            }
+            return null;
+        });
+        assertTrue("the hints with two keys were looked at: " + joined[0], joined[0] >= 6 * I18n.COLUMNS.length);
+    }
+
     /** OK is what the remote says: in Latin letters everywhere, not the Greek or Russian ones that look the same. */
     @Test
     public void okIsInLatinLetters() {
@@ -341,7 +377,7 @@ public class MenuTextsTest {
         assertEquals("[OK]άνοιγμα [ΠΙΣΩ]κλείσιμο", keys("OK  open   ·   BACK  close"));
         assertEquals("[Κράτα OK]επιλογές", keys("Hold OK  options"));
         assertEquals("[▲ στην κορυφή]μετάβαση στα φίλτρα", keys("▲ at the top  ·  go to the filters"));
-        assertEquals("[▶ / ξανά OK]προβολή σε πλήρη οθόνη", keys("▶ / OK again  ·  watch full screen"));
+        assertEquals("[▶ ή ξανά OK]προβολή σε πλήρη οθόνη", keys("▶ or OK again  ·  watch full screen"));
         // The key BACK is always ΠΙΣΩ.
         assertNone((lang, en, text) -> lang.equals("el") && en.contains("BACK") != text.contains("ΠΙΣΩ") ? "the key BACK" : null);
     }

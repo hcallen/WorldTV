@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.text.TextUtils;
@@ -123,6 +124,121 @@ public class PreviewInfoTest {
     }
 
     /** The same line in the Guide, of the channel highlighted (owner, 2026-12-18); none for one never watched. */
+    /** The keys under the preview, whole: every line of them inside their view, and that view inside the column. */
+    private static String keysCut(MainActivity a) {
+        TextView keys = (TextView) Reach.field(a, "hintsView");
+        View column = (View) Reach.field(a, "rightPane");
+        if (keys.getLayout() == null || keys.getText().length() == 0) return "no keys";
+        int wanted = keys.getLayout().getHeight() + keys.getCompoundPaddingTop() + keys.getCompoundPaddingBottom();
+        if (keys.getHeight() < wanted) return "the keys have " + keys.getHeight() + " of the " + wanted + " they need";
+        return keys.getBottom() > column.getHeight() - column.getPaddingBottom() ? "the keys end below the column" : null;
+    }
+
+    /**
+     * A program too long for the column keeps to the lines there are, so every key under it stays on the screen (found
+     * 2026-12-23: the last keys were cut off), and moves up through those lines three times, then rests at its start
+     * ending in "…" (owner, 2026-12-23). One that fits shows whole and never moves.
+     */
+    @Test
+    public void aLongProgramScrollsThreeTimesAndNeverCutsTheKeysUnderIt() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Channel never = new Channel(false, "preview-info-test", "Preview info test");
+            never.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
+            scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(never), 0, false));
+            assertTrue("the browse screen isn't showing", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "fullscreen") && settled(a)));
+            scenario.onActivity(a -> assertNull("cut before there is any program", keysCut(a)));
+
+            // Far too long: it takes the lines there are, with all its text still there to move to.
+            assertTrue("the long program didn't settle", Reach.waitFor(scenario, a -> shows(a, lines(40)) && settled(a)));
+            int[] window = new int[1];
+            scenario.onActivity(a -> {
+                TextView program = (TextView) Reach.field(a, "nowProgram");
+                assertNull(keysCut(a));
+                window[0] = program.getMaxLines();
+                assertTrue("it has " + window[0] + " lines", window[0] >= 1 && window[0] < 40);
+                assertEquals("lines of it are missing, or it is higher than its lines", 40, program.getLineCount());
+                int high = program.getHeight() - program.getPaddingTop() - program.getPaddingBottom();
+                assertTrue("it is " + high + " high, not its " + window[0] + " lines", high >= program.getLayout().getLineTop(window[0])
+                        && high < program.getLayout().getLineTop(window[0] + 1));
+                assertEquals("it set off before anyone could read its start", 0, program.getScrollY());
+            });
+            // Out of sight it stands still (nothing is drawn for a hidden screen), and back in sight it starts over.
+            // The app may put its own (empty) program back meanwhile, for a channel that has none: then once more.
+            boolean stoodStill = false;
+            for (int attempt = 0; attempt < 3 && !stoodStill; attempt++) {
+                assertTrue("it never moved", Reach.waitFor(scenario, a -> shows(a, lines(40)) && ((View) Reach.field(a, "nowProgram")).getScrollY() > 0, 12_000));
+                int[] at = new int[1];
+                scenario.onActivity(a -> {
+                    ((View) Reach.field(a, "rightPane")).setVisibility(View.INVISIBLE);
+                    at[0] = ((View) Reach.field(a, "nowProgram")).getScrollY();
+                });
+                boolean moved = Reach.waitFor(scenario, a -> ours(a, lines(40)) && ((View) Reach.field(a, "nowProgram")).getScrollY() != at[0], 4000);
+                boolean[] undisturbed = new boolean[1];
+                scenario.onActivity(a -> {
+                    undisturbed[0] = ours(a, lines(40));
+                    ((View) Reach.field(a, "rightPane")).setVisibility(View.VISIBLE);
+                    if (undisturbed[0]) assertEquals("shown again, it didn't start over", 0, ((View) Reach.field(a, "nowProgram")).getScrollY());
+                });
+                if (!undisturbed[0]) continue;
+                assertTrue("it went on moving while hidden, from " + at[0], !moved && at[0] > 0);
+                stoodStill = true;
+            }
+            assertTrue("the app kept replacing the program: nothing could be told", stoodStill);
+            assertTrue("shown again, it never moved", Reach.waitFor(scenario, a -> shows(a, lines(40)) && ((View) Reach.field(a, "nowProgram")).getScrollY() > 0, 12_000));
+
+            // One line too many: three times up that line and back, then it rests at its start and says there is more.
+            int[] starts = new int[1];
+            boolean[] up = new boolean[1];
+            assertTrue("it never came to rest", Reach.waitFor(scenario, a -> {
+                TextView program = (TextView) Reach.field(a, "nowProgram");
+                if (!shows(a, lines(window[0] + 1))) return false;
+                assertTrue("past its last line: " + program.getScrollY(), program.getScrollY() <= program.getLineHeight());
+                if (up[0] && program.getScrollY() == 0) starts[0]++;
+                up[0] = program.getScrollY() > 0;
+                return program.getEllipsize() == TextUtils.TruncateAt.END && program.getScrollY() == 0 && settled(a);
+            }, 45_000));
+            scenario.onActivity(a -> {
+                TextView program = (TextView) Reach.field(a, "nowProgram");
+                assertEquals("times it went by", 3, starts[0]);
+                assertNull(keysCut(a));
+                assertTrue("resting, it doesn't end in …", program.getLayout().getEllipsisCount(program.getLineCount() - 1) > 0);
+            });
+            assertTrue("it moved again after its three times", !Reach.waitFor(scenario, a -> ((View) Reach.field(a, "nowProgram")).getScrollY() > 0, 5000));
+
+            // One that fits: whole, and still.
+            assertTrue("the short program didn't settle", Reach.waitFor(scenario, a -> shows(a, lines(1)) && settled(a)
+                    && ((TextView) Reach.field(a, "nowProgram")).getLineCount() == 1));
+            assertTrue("a program that fits moved", !Reach.waitFor(scenario, a -> ((View) Reach.field(a, "nowProgram")).getScrollY() > 0, 5000));
+            scenario.onActivity(a -> {
+                TextView program = (TextView) Reach.field(a, "nowProgram");
+                assertNull(keysCut(a));
+                assertEquals("a program that fits is cut short", 0, program.getLayout().getEllipsisCount(0));
+            });
+        }
+    }
+
+    /** A made-up program of so many lines (a real one's length can't be chosen). */
+    private static String lines(int count) {
+        StringBuilder out = new StringBuilder("A program with a lot to say");
+        for (int i = 2; i <= count; i++) out.append("\nand line ").append(i).append(" about it");
+        return out.toString();
+    }
+
+    private static boolean ours(MainActivity a, String program) {
+        TextView line = (TextView) Reach.field(a, "nowProgram");
+        return line.getVisibility() == View.VISIBLE && program.contentEquals(line.getText());
+    }
+
+    /** Puts a program under the preview (the test's channel has none of its own), and says whether it is there. */
+    private static boolean shows(MainActivity a, String program) {
+        TextView line = (TextView) Reach.field(a, "nowProgram");
+        if (ours(a, program)) return true;
+        line.setText(program);
+        line.setVisibility(View.VISIBLE);
+        return false;
+    }
+
     @Test
     public void theGuideSaysHowOftenAndHowLongTheChannelHighlightedWasWatched() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {

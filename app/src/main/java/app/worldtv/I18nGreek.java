@@ -57,7 +57,7 @@ final class I18nGreek {
         g("Pick a channel", "Επίλεξε κανάλι");
         g("OK  ·  play in the preview", "OK  ·  αναπαραγωγή στην προεπισκόπηση");
         g("Hold ▲  ·  jump to the TV / Radio switch", "Κράτα ▲  ·  μετάβαση στον διακόπτη TV / Ραδιόφωνο");
-        g("▶ / OK again  ·  watch full screen", "▶ / ξανά OK  ·  προβολή σε πλήρη οθόνη");
+        g("▶ or OK again  ·  watch full screen", "▶ ή ξανά OK  ·  προβολή σε πλήρη οθόνη");
         g("◀  list", "◀  λίστα");
         g("Last 14 days", "Τελευταίες 14 ημέρες");
         g("Habits", "Συνήθειες");
@@ -95,11 +95,11 @@ final class I18nGreek {
         g("That station isn't working. Trying another…", "Αυτός ο σταθμός δεν λειτουργεί. Δοκιμή άλλου…");
         g("All countries", "Όλες οι χώρες");
         g("Any", "Οποιαδήποτε");
-        g("◀ ▶ / hold ▲ ▼  jump by letter", "◀ ▶ / κράτα ▲ ▼  μετάβαση ανά γράμμα");
+        g("◀ ▶ or Hold ▲ ▼  jump by letter", "◀ ▶ ή κράτα ▲ ▼  μετάβαση ανά γράμμα");
         g("OK  select  ·  BACK  cancel", "OK  επιλογή  ·  ΠΙΣΩ  ακύρωση");
         g("Broadcast language", "Γλώσσα μετάδοσης");
         g("Skip broken channels while surfing", "Παράλειψη καναλιών που δεν λειτουργούν");
-        g("When changing channels with ▲ / ▼, automatically try the next one if a stream fails", "Όταν αλλάζεις κανάλι με ▲ / ▼ και μια ροή αποτύχει, δοκιμάζεται αυτόματα το επόμενο");
+        g("When changing channels with ▲ or ▼, automatically try the next one if a stream fails", "Όταν αλλάζεις κανάλι με ▲ ή ▼ και μια ροή αποτύχει, δοκιμάζεται αυτόματα το επόμενο");
         g("That channel isn't working. Skipping to next…", "Αυτό το κανάλι δεν λειτουργεί. Μετάβαση στο επόμενο…");
         g("That station isn't working. Skipping to next…", "Αυτός ο σταθμός δεν λειτουργεί. Μετάβαση στον επόμενο…");
         g("Sleep timer", "Χρονοδιακόπτης ύπνου");

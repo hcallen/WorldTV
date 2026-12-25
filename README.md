@@ -18,7 +18,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/globe-us-zones.jpg" alt="The globe with the United States selected, split into its time zones with the time in each" width="100%"><br><b>Time zones inside a country:</b> Each zone with its own local time</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland, with only countries that have News channels lit" width="100%"><br><b>Globe filters:</b> Only countries with News channels lit, zoomed in on the one you chose</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland, with only countries that have News channels lit" width="100%"><br><b>Globe filters:</b> Only the countries that match stay lit, zoomed in on the one you chose</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: Channels down the side and their programs along a timeline, with the current one partly filled in" width="100%"><br><b>Guide:</b> What's on now, how far along it is, and what's next</td>
@@ -41,8 +41,8 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 <td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The countries you&#x27;ve tuned in to, listed beside the globe with their ranks" width="100%"><br><b>Countries explored:</b> Ranked on the globe, for TV, radio or both</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings:</b> Grouped into sections, here Playback</td>
-<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>14 menu languages:</b> Here Japanese, with translated country names</td>
+<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings:</b> Grouped into sections</td>
+<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>14 menu languages:</b> The whole app translated, country names included</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions on a wildlife channel in full screen" width="100%"><br><b>Closed captions:</b> In full screen, on streams that include them</td>

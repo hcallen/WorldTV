@@ -25,7 +25,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 <td width="50%" valign="top"><img src="docs/screenshots/tv-guide-later.jpg" alt="The Guide moved on to programs later in the day" width="100%"><br><b>Guide, later on:</b> Programs up to three days ahead</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for “japan”: The country Japan above matching channels, with country, category and language filters" width="100%"><br><b>Search &amp; browse:</b> Finds countries and channels by name, with country, category and language filters</td>
+<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for “japan”: The country Japan above matching channels, with country, category and language filters" width="100%"><br><b>Search &amp; browse:</b> Search by name, or filter by country, category and language</td>
 <td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio Search &amp; browse with France and Jazz chosen in the filters" width="100%"><br><b>Radio:</b> Browse stations by country, genre or language</td>
 </tr>
 <tr>

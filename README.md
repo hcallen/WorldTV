@@ -37,7 +37,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 <td width="50%" valign="top"><img src="docs/screenshots/stats.jpg" alt="The Stats page with the yearly recap, a 14-day chart and habits" width="100%"><br><b>Stats:</b> Your yearly recap, a 14-day chart and streaks</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/recap.jpg" alt="The yearly recap: Time tuned in, days, streak, countries and month by month" width="100%"><br><b>Your year in WorldTV:</b> Time tuned in, days, longest streak and countries explored</td>
+<td width="50%" valign="top"><img src="docs/screenshots/recap.jpg" alt="The yearly recap: Time tuned in, data used, days, streak, countries and month by month" width="100%"><br><b>Your year in WorldTV:</b> Time tuned in, data used, days, longest streak and countries explored</td>
 <td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The countries you&#x27;ve tuned in to, listed beside the globe with their ranks" width="100%"><br><b>Countries explored:</b> Ranked on the globe, for TV, radio or both</td>
 </tr>
 <tr>

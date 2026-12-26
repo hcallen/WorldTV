@@ -255,12 +255,16 @@ public class GlobeDrawTest {
             g = southAmerica();
             g.setPrimeTimesOnly(true);
             assertEquals("4 to 5 AM: only Colombia, chosen", Arrays.asList("18:30"), times(texts(g)));
-            // In a country with several time zones too: 8 PM in New York is 7 PM in Chicago.
+            // In a country with several time zones too: 8 PM in New York is 7 PM in Chicago. (9 PM further east is
+            // prime time as well: its time shows where it finds room, since 2026-12-25 a little aside too.)
             PrimeTime.range(20 * 60, 23 * 60);
             at("2026-12-20T01:00:00Z");
             g = globe(new Scene("", "CU", -90, 35, 1, false).withTimes());
             g.setPrimeTimesOnly(true);
-            assertEquals(Arrays.asList("20:00"), times(texts(g)));
+            List<String> shown = times(texts(g));
+            assertTrue("New York's and Cuba's 8 PM: " + shown, shown.contains("20:00"));
+            assertTrue("Chicago's 7 PM isn't prime time: " + shown, !shown.contains("19:00"));
+            for (String time : shown) assertTrue("only 8 to 11 PM: " + shown, time.compareTo("20:00") >= 0 && time.compareTo("23:00") < 0);
             return null;
         });
     }

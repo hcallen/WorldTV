@@ -128,10 +128,10 @@ public class BrowseRailTest {
             });
 
             // ▲ from row 0 lands on the lit Country filter chip (or searchBox if no filter is lit).
-            press(KeyEvent.KEYCODE_DPAD_UP);
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             boolean landedOnFilter = Reach.read(scenario, a -> a.getCurrentFocus() != null
                     && a.getCurrentFocus().getParent() == filters(a, "browseCountryRow"));
-            if (landedOnFilter) press(KeyEvent.KEYCODE_DPAD_LEFT);
+            if (landedOnFilter) Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("highlighting search icon should expand and focus searchBox", Reach.waitFor(scenario, a ->
                     ((View) Reach.field(a, "searchBox")).getVisibility() == View.VISIBLE
                             && ((View) Reach.field(a, "searchBox")).hasFocus()
@@ -144,7 +144,7 @@ public class BrowseRailTest {
             assertEquals("expanding 🔍 must not shift the channel list vertically", listTop[0], listTop[1]);
 
             // ▶ moves from the open searchBox to the Country filter chip: the box folds to its 🔍 (owner, 2026-12-19).
-            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ didn't reach the Country filter", Reach.waitFor(scenario, a ->
                     filters(a, "browseCountryRow").getChildAt(0).hasFocus() && !((View) Reach.field(a, "browseBar")).isLayoutRequested()));
             scenario.onActivity(a -> {
@@ -152,16 +152,16 @@ public class BrowseRailTest {
                 assertEquals("🔍 didn't come back", View.VISIBLE, ((View) Reach.field(a, "searchChip")).getVisibility());
             });
             // ◀ opens it again, and ▶ folds it again.
-            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ didn't open the box again", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "searchBox")).hasFocus()));
-            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ left the box open the second time", Reach.waitFor(scenario, a ->
                     filters(a, "browseCountryRow").getChildAt(0).hasFocus()
                             && ((View) Reach.field(a, "searchBox")).getVisibility() == View.GONE));
             // So does leaving the row from the box itself.
-            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ didn't open the box a third time", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "searchBox")).hasFocus()));
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ from the box left it open", Reach.waitFor(scenario, a -> Reach.channelList(a).hasFocus()
                     && ((View) Reach.field(a, "searchBox")).getVisibility() == View.GONE));
 
@@ -183,7 +183,7 @@ public class BrowseRailTest {
                     Reach.read(scenario, a -> ((TextView) filters(a, "browseCountryRow").getChildAt(randomIdx)).getText().toString()));
 
             // ▼ returns straight to the list, keeping filter icons visible and searchBox collapsed.
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ returns to channelList", Reach.waitFor(scenario, a ->
                     Reach.channelList(a).hasFocus()
                             && ((View) Reach.field(a, "searchBox")).getVisibility() == View.GONE
@@ -204,10 +204,10 @@ public class BrowseRailTest {
             Reach.tv(scenario);
             Reach.focusTopChannel(scenario);
             assertTrue("the list never took the highlight", Reach.waitFor(scenario, a -> Reach.channelList(a).hasFocus() && menuOver(a) <= 0));
-            press(KeyEvent.KEYCODE_DPAD_UP);
-            if (!"searchBox".equals(focused(scenario))) press(KeyEvent.KEYCODE_DPAD_LEFT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+            if (!"searchBox".equals(focused(scenario))) Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertEquals("reaching the left end of the filter row should expand and focus searchBox", "searchBox", focused(scenario));
-            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("← from searchBox should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus() && menuOver(a) > 0));
         }
     }
@@ -220,14 +220,14 @@ public class BrowseRailTest {
     public void theRemoteSwitchesBetweenTvAndRadio() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openMenuOverSearch(scenario);
-            press(KeyEvent.KEYCODE_DPAD_UP);
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             assertEquals("▲ from the menu's top", "modeTv", focused(scenario));
-            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertEquals("▶ from TV", "modeRadio", focused(scenario));
-            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertEquals("◀ from Radio", "modeTv", focused(scenario));
-            press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK on Radio should switch to it", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "radioMode")));
             assertTrue("the menu should stay open", Reach.read(scenario, a -> menuOver(a) > 0));
             assertTrue("Radio's menu never loaded", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(a, "radioCountries")).isEmpty()));
@@ -237,8 +237,8 @@ public class BrowseRailTest {
                 Reach.call(a, "setRadioGroups", Reach.field(a, "radioCountries")); // as when they arrive a moment later
             });
             assertEquals("the menu filling in must not take the highlight off the switch", "modeRadio", focused(scenario));
-            press(KeyEvent.KEYCODE_DPAD_LEFT);
-            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK on TV should switch back", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "radioMode")));
         }
     }
@@ -248,7 +248,7 @@ public class BrowseRailTest {
     public void backClosesTheOpenMenuAndLeavesOnlyFromTheClosedOne() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openMenuOverSearch(scenario);
-            press(KeyEvent.KEYCODE_BACK);
+            Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should close the menu", Reach.waitFor(scenario, a -> menuOver(a) <= 0));
             assertEquals("the highlight goes to the list", "channelList", focused(scenario));
             assertEquals("WorldTV stays open", Lifecycle.State.RESUMED, scenario.getState());
@@ -261,11 +261,11 @@ public class BrowseRailTest {
                 Reach.call(a, "focusLeft");
                 ((View) Reach.field(a, "modeTv")).requestFocus();
             });
-            press(KeyEvent.KEYCODE_BACK);
+            Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should close the menu over an empty list", Reach.waitFor(scenario, a -> menuOver(a) <= 0));
             assertEquals("WorldTV stays open", Lifecycle.State.RESUMED, scenario.getState());
 
-            press(KeyEvent.KEYCODE_BACK);
+            Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK with the menu closed should leave WorldTV", Reach.waitUntil(() -> scenario.getState() != Lifecycle.State.RESUMED, 5000));
         }
     }
@@ -280,11 +280,6 @@ public class BrowseRailTest {
             Reach.leftMenu(a).setSelection(0);
         });
         assertTrue("the menu never opened", Reach.waitFor(scenario, a -> menuOver(a) > 0 && Reach.leftMenu(a).getSelectedItemPosition() == 0));
-    }
-
-    private static void press(int key) {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(key);
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
     }
 
     /** Which of the browse screen's views has the highlight. */

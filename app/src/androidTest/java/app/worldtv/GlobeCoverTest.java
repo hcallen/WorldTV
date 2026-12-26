@@ -246,6 +246,91 @@ public class GlobeCoverTest {
         }
     }
 
+    /**
+     * A wide time ("11:57 AM") doesn't leave the time zone beside it without its own (owner, 2026-12-25): the United
+     * States' Mountain time was missing for as long as the Pacific's had two digits for its hour. At every hour of the
+     * day each of the chosen country's four time zones side by side has its time, on it, and no two times touch. The
+     * app's own globe beside its card, as on the TV; real time zones.
+     */
+    @Test
+    public void aWideTimeLeavesTheTimeZoneBesideItItsOwn() {
+        String[] ids = {"America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles"};
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "US"));
+            assertTrue("the globe never showed", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing")
+                    && ((GlobeView) Reach.field(a, "globe")).selected() != null, 60_000));
+            scenario.onActivity(a -> {
+                ((View) Reach.field(a, "globe")).requestFocus();
+                android.view.ViewGroup row = (android.view.ViewGroup) Reach.field(a, "globeFilterRow");
+                Reach.call(a, "toggleGlobeZones", row.getChildAt(row.getChildCount() - 1)); // Time zones on
+            });
+            try {
+                assertTrue("no times", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(Reach.field(a, "globe"), "timeLabels")).isEmpty(), 10_000));
+                settledZoom(scenario); // closer, for the time zones
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                for (int hour = 0; hour < 24; hour++) {
+                    long now = java.time.Instant.parse(String.format(java.util.Locale.ROOT, "2026-12-25T%02d:57:00Z", hour)).toEpochMilli();
+                    scenario.onActivity(a -> {
+                        GlobeView globe = (GlobeView) Reach.field(a, "globe");
+                        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US);
+                        PrimeTime.clock = () -> now;
+                        globe.setTimes(format); // as the app writes them where the clock has 12 hours, told anew for this hour
+                        List<String> seen = new java.util.ArrayList<>();
+                        List<float[]> where = new java.util.ArrayList<>();
+                        globe.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)) {
+                            @Override
+                            public void drawText(String text, float x, float y, android.graphics.Paint paint) {
+                                seen.add(text);
+                                where.add(new float[]{x, y});
+                            }
+                        });
+                        GlobeView.Country us = globe.selected();
+                        assertEquals("US", us.code);
+                        float[] view = globe.onScreenNow(us);
+                        double l0 = Math.toRadians((double) Reach.field(globe, "viewLon")), p0 = Math.toRadians((double) Reach.field(globe, "viewLat"));
+                        for (String id : ids) {
+                            GlobeView.Zone zone = null;
+                            for (GlobeView.Zone z : us.zones) if (z.id.equals(id)) zone = z;
+                            assertTrue(id + " isn't one of the US's time zones", zone != null);
+                            float[] p = (float[]) Reach.call(globe, "onScreen", zone.lx, zone.ly, zone.lz, view[4], view[5], view[6],
+                                    (float) Math.cos(l0), (float) Math.sin(l0), (float) Math.cos(p0), (float) Math.sin(p0));
+                            float x = p[0], y = p[1];
+                            format.setTimeZone(java.util.TimeZone.getTimeZone(id));
+                            String time = format.format(new java.util.Date(now));
+                            boolean there = false;
+                            for (int i = 0; i < seen.size() && !there; i++) {
+                                there = seen.get(i).equals(time) && Math.hypot(where.get(i)[0] - x, where.get(i)[1] - y) < 40;
+                            }
+                            assertTrue(id + " has no " + time + " at " + x + "," + y + ": " + seen, there);
+                        }
+                        float[] placed = (float[]) Reach.field(globe, "placed");
+                        int n = (int) Reach.field(globe, "placedCount"), stride = 6;
+                        // Each is drawn with round ends: a line as long as its straight part, as thick as it is high.
+                        for (int i = 0; i < n; i += stride) {
+                            for (int j = i + stride; j < n; j += stride) {
+                                float straight = placed[i + 4] - placed[i + 5] + placed[j + 4] - placed[j + 5];
+                                double apart = Math.hypot(Math.max(0, Math.abs(placed[i] - placed[j]) - straight), placed[i + 1] - placed[j + 1]);
+                                assertTrue(time(now) + ": the times at " + placed[i] + "," + placed[i + 1] + " and " + placed[j] + "," + placed[j + 1] + " touch",
+                                        apart > placed[i + 5] + placed[j + 5]);
+                            }
+                        }
+                    });
+                }
+            } finally {
+                Reach.resetPrimeTime();
+                scenario.onActivity(a -> {
+                    android.view.ViewGroup row = (android.view.ViewGroup) Reach.field(a, "globeFilterRow");
+                    Reach.call(a, "toggleGlobeZones", row.getChildAt(row.getChildCount() - 1)); // off again, as it was
+                });
+            }
+        }
+    }
+
+    private static String time(long utc) {
+        return java.time.Instant.ofEpochMilli(utc).toString();
+    }
+
     /** A label's box on screen around x, y, grown by margin on every side. */
     private static android.graphics.Region box(float x, float y, float halfW, float halfH, float margin) {
         return new android.graphics.Region((int) Math.floor(x - halfW - margin), (int) Math.floor(y - halfH - margin),

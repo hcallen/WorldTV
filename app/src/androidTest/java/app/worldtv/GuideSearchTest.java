@@ -66,7 +66,7 @@ public class GuideSearchTest {
             open(scenario);
             assertEquals("among the rows", "icon", search(scenario));
             int rows = Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "guideList")).top);
-            press(KeyEvent.KEYCODE_DPAD_UP);
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             assertTrue("▲ from the first row should go to the search", on(scenario));
             assertEquals("highlighted", "box", search(scenario));
             assertEquals("the rows moved", rows, (int) Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "guideList")).top));
@@ -78,25 +78,25 @@ public class GuideSearchTest {
             String keys = keys(scenario);
             assertTrue("the keys: " + keys, keys.startsWith("OK search Type a name, then ✓ on the keyboard ▶ filters ▼ results ◀ show the menu"));
 
-            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ should go to the country", onFilter(scenario, 0));
             assertEquals("the highlight beside it", "icon", search(scenario));
             assertTrue("the keys: " + keys(scenario), keys(scenario).startsWith("OK choose ◀ ▶ move along the row ▼ results"));
-            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ should go back to the search", on(scenario));
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go to the rows", onRows(scenario));
             assertEquals("the highlight in the rows", "icon", search(scenario));
 
             // The menu opened from the box goes back to it; BACK from the box goes to the rows.
-            press(KeyEvent.KEYCODE_DPAD_UP);
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             assertTrue(on(scenario));
-            press(KeyEvent.KEYCODE_DPAD_LEFT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ in the empty box should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus(), 3_000));
-            press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ should go back to the search", on(scenario));
             assertEquals("back from the menu", "box", search(scenario));
-            press(KeyEvent.KEYCODE_BACK);
+            Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should go to the rows", onRows(scenario));
         }
     }
@@ -127,7 +127,7 @@ public class GuideSearchTest {
                 assertTrue("the country filter counts what the search leaves: " + countries, countries.endsWith(" " + want.size()));
             });
 
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go to what was found", onRows(scenario));
             int rows = Math.min(want.size(), 4);
             for (int i = 0; i < rows; i++) {
@@ -143,7 +143,7 @@ public class GuideSearchTest {
                     if (first != null && first.start > now) assertEquals("the time highlighted", first.start, cursor);
                     else assertTrue("on now", cursor <= now);
                 });
-                if (row + 1 < rows) press(KeyEvent.KEYCODE_DPAD_DOWN);
+                if (row + 1 < rows) Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             }
 
             scenario.onActivity(a -> chip(a, "clear").performClick());
@@ -179,11 +179,11 @@ public class GuideSearchTest {
                     return -1;
                 });
                 assertTrue(name + " isn't among what was found", row >= 0);
-                press(KeyEvent.KEYCODE_DPAD_DOWN);
+                Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
                 assertTrue(onRows(scenario));
-                for (int i = 0; i < row; i++) press(KeyEvent.KEYCODE_DPAD_DOWN);
+                for (int i = 0; i < row; i++) Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
                 assertTrue(name + " should start from now", Reach.read(scenario, a -> (long) Reach.field(a, "guideCursor") <= System.currentTimeMillis()));
-                press(KeyEvent.KEYCODE_DPAD_RIGHT);
+                Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
                 scenario.onActivity(a -> Reach.call(a, "listGuide")); // as a guide file that arrives can do
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                 assertTrue(name + ": ▶ should stay on the later program", Reach.read(scenario,
@@ -220,7 +220,7 @@ public class GuideSearchTest {
             int all = Reach.read(scenario, a -> Reach.guideChannels(a).size());
             type(scenario, "news");
             assertTrue("never listed", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() < all, 5_000));
-            press(KeyEvent.KEYCODE_SEARCH);
+            Reach.press(KeyEvent.KEYCODE_SEARCH);
             assertTrue("not in the Guide's box", on(scenario));
             scenario.onActivity(a -> {
                 assertTrue("the Guide closed", (boolean) Reach.call(a, "guideShowing"));
@@ -314,14 +314,14 @@ public class GuideSearchTest {
             open(scenario);
             type(scenario, "news");
             assertTrue("never listed", listed(scenario, "news"));
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue(onRows(scenario));
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             String was = Reach.read(scenario, GuideSearchTest::place);
             int listed = Reach.read(scenario, a -> Reach.guideChannels(a).size());
-            press(KeyEvent.KEYCODE_DPAD_CENTER); // plays in the corner
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER); // plays in the corner
             assertTrue("never played", Reach.waitFor(scenario, a -> Reach.call(a, "current") != null, 5_000));
-            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("never full screen", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen"), 5_000));
             Reach.exitFullScreen(scenario);
             assertTrue("not back in the rows", onRows(scenario));
@@ -454,10 +454,5 @@ public class GuideSearchTest {
 
     private static String keys(ActivityScenario<MainActivity> scenario) {
         return Reach.read(scenario, a -> ((TextView) Reach.field(a, "guideKeys")).getText().toString().replaceAll("[\\p{Zs}·]+", " "));
-    }
-
-    private static void press(int key) {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(key);
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
     }
 }

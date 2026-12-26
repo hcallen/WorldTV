@@ -2151,6 +2151,13 @@ public class MainActivity extends Activity {
     private FrameLayout updatePopup;
     private ScrollView updateNotesScroll;
     private TextView updateNotesTitle, updateNotes;
+    /**
+     * Release notes too long for the pop-up move up through it by themselves, three times at most, as a long program
+     * does under the preview (owner, 2026-12-25); ▲ and ▼ still move them by hand, and then they stay where they are put.
+     */
+    private LineMover updateNotesMover;
+    /** ▲ or ▼ has moved the notes since the pop-up opened. */
+    private boolean updateNotesByHand;
     private TextView updatePopupText, updateInstallButton, updateLaterButton;
 
     private void buildUpdatePopup() {
@@ -2162,7 +2169,28 @@ public class MainActivity extends Activity {
         updateNotesTitle = text(15, ACCENT, true);
         updateNotesTitle.setText(I18n.t("Release notes"));
         card.addView(updateNotesTitle);
-        updateNotesScroll = new ScrollView(this);
+        updateNotesScroll = new ScrollView(this) {
+            /** From their start when they come into sight, unless moved by hand, and never while hidden. */
+            @Override
+            public void onVisibilityAggregated(boolean visible) {
+                super.onVisibilityAggregated(visible);
+                if (updateNotesMover == null) return;
+                if (!visible) updateNotesMover.stop();
+                else if (!updateNotesByHand) updateNotesMover.restart();
+            }
+        };
+        updateNotesMover = new LineMover(updateNotesScroll) {
+            @Override
+            int over() {
+                if (updateNotes.getLayout() == null || updateNotesScroll.isLayoutRequested()) return NOT_YET;
+                return updateNotes.getHeight() - updateNotesScroll.getHeight();
+            }
+
+            @Override
+            int line() {
+                return updateNotes.getLineHeight();
+            }
+        };
         updateNotesScroll.setFocusable(false);
         updateNotesScroll.setScrollbarFadingEnabled(false);
         updateNotes = text(15, TEXT, false);
@@ -2175,8 +2203,7 @@ public class MainActivity extends Activity {
         card.addView(updateNotesScroll, notesParams);
         updateNotesScroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             boolean scrollable = updateNotes.getHeight() > b - t;
-            updateNotesTitle.setText(I18n.t("Release notes"));
-            if (scrollable) updateNotesTitle.append("   ▲ ▼");
+            UiWrites.setIfChanged(updateNotesTitle, I18n.t("Release notes") + (scrollable ? "   ▲ ▼" : ""));
         });
         TextView[] buttons = dialogButtons(card, I18n.t("Install now"), I18n.t("Later"), true);
         updateInstallButton = buttons[0];
@@ -2216,6 +2243,7 @@ public class MainActivity extends Activity {
         updateNotesScroll.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
         updateNotes.setText(updateRelease.notes);
         updateNotesScroll.scrollTo(0, 0);
+        updateNotesByHand = false;
         focusBeforePopup = getCurrentFocus();
         updatePopup.setVisibility(View.VISIBLE);
         toFront(updatePopup); // chosen on the website, it opens over the Guide, the globe or any other page
@@ -13976,6 +14004,8 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_UP:
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                     if (down && updateNotesScroll.isShown()) {
+                        updateNotesByHand = true;
+                        updateNotesMover.stop();
                         int step = Math.max(dp(32), updateNotesScroll.getHeight() * 2 / 3);
                         updateNotesScroll.scrollBy(0, k == KeyEvent.KEYCODE_DPAD_DOWN ? step : -step);
                     }

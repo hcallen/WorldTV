@@ -4,7 +4,7 @@ package app.worldtv;
  * How a text of several lines that is too long for its window moves through it (owner, 2026-12-23, for the program
  * under the preview, which would push the keys off the screen): it waits at its start, moves up at reading pace until
  * its last line shows, waits there and starts over. After PASSES times it rests at its start. Only times and
- * distances are worked out here; the view does the moving (ArrowText.scrollLines).
+ * distances are worked out here; LineMover does the moving (ArrowText.scrollLines, the update pop-up's release notes).
  */
 final class LineScroll {
     /** As often as a long title scrolls by. */

@@ -70,11 +70,6 @@ public class AuditScreenTest {
         return ((View) Reach.field(a, overlay)).getVisibility() == View.VISIBLE;
     }
 
-    private static void key(int code) {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code);
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-    }
-
     /** The first real channels with at least this many different streams, none geo-blocked. */
     private static List<Channel> withStreams(MainActivity a, int streams, int n) {
         return Reach.channels(a, c -> c.streams(-1).size() >= streams && Reach.unblocked(c)
@@ -95,7 +90,7 @@ public class AuditScreenTest {
                 Reach.call(a, "showGroupsOf", two.get(0), -1, a.getCurrentFocus(), null);
                 assertTrue(shows(a, "listPickerOverlay"));
             });
-            key(KeyEvent.KEYCODE_CHANNEL_UP);
+            Reach.press(KeyEvent.KEYCODE_CHANNEL_UP);
             scenario.onActivity(a -> {
                 assertEquals("CH+ didn't change the channel", two.get(1).key(), ((Channel) Reach.call(a, "current")).key());
                 assertFalse("the last channel's groups are still there", shows(a, "listPickerOverlay"));
@@ -643,9 +638,9 @@ public class AuditScreenTest {
                 ViewGroup root = (ViewGroup) popup.getParent();
                 assertTrue("the globe is over it", root.indexOfChild(popup) > root.indexOfChild((View) Reach.field(a, "globeOverlay")));
             });
-            key(KeyEvent.KEYCODE_DPAD_RIGHT);
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ didn't go to Later", Reach.read(scenario, a -> ((View) Reach.field(a, "updateLaterButton")).hasFocus()));
-            key(KeyEvent.KEYCODE_BACK);
+            Reach.press(KeyEvent.KEYCODE_BACK);
             scenario.onActivity(a -> {
                 assertFalse("BACK didn't close it", shows(a, "updatePopup"));
                 assertTrue("BACK closed the globe too", shows(a, "globeOverlay"));

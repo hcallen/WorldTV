@@ -54,11 +54,6 @@ public class SecondAuditDeviceTest {
         return ((View) Reach.field(a, overlay)).getVisibility() == View.VISIBLE;
     }
 
-    private static void key(int code) {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code);
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-    }
-
     // ------------------------------------------------------------------ the update pop-up
 
     /**
@@ -81,7 +76,7 @@ public class SecondAuditDeviceTest {
                     assertTrue("the list of TVs didn't open", (boolean) Reach.call(a, "listPickerShowing"));
                     assertFalse("the update pop-up is still open under the list", shows(a, "updatePopup"));
                 });
-                key(KeyEvent.KEYCODE_BACK);
+                Reach.press(KeyEvent.KEYCODE_BACK);
                 assertTrue("BACK didn't close the list of TVs", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "listPickerShowing"), 5_000));
             } finally {
                 scenario.onActivity(a -> {

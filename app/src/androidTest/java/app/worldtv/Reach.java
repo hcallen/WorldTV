@@ -256,6 +256,13 @@ final class Reach {
         throw new AssertionError("no " + method + " with " + args.length + " arguments");
     }
 
+    /** A press of a key on the remote, and whatever it sets going at once. */
+    static void press(int key) {
+        android.app.Instrumentation keys = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();
+        keys.sendKeyDownUpSync(key);
+        keys.waitForIdleSync();
+    }
+
     /** Holds a key down, as a remote does: a press with a few repeats, then the release. */
     static void hold(int key) {
         hold(key, 4);

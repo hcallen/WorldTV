@@ -47,9 +47,24 @@ final class ArrowText extends TextView {
 
     /** How many lines a longer text moves through (scrollLines); 0 for a text that never does. */
     private int window;
-    /** When the text set off, in uptime; -1 before it has. */
-    private long linesFrom = -1;
-    private final Runnable linesTick = this::moveLines;
+    private final LineMover lines = new LineMover(this) {
+        @Override
+        int over() {
+            android.text.Layout text = getLayout();
+            if (text == null || isLayoutRequested()) return NOT_YET;
+            return text.getHeight() - (getHeight() - getCompoundPaddingTop() - getCompoundPaddingBottom());
+        }
+
+        @Override
+        int line() {
+            return getLineHeight();
+        }
+
+        @Override
+        void rests(boolean tooLong) {
+            if (tooLong) setEllipsize(TextUtils.TruncateAt.END);
+        }
+    };
 
     /**
      * At most this many lines high. A text with more moves up through them (LineScroll) and then rests at its start,
@@ -67,31 +82,8 @@ final class ArrowText extends TextView {
     }
 
     private void restartLines() {
-        removeCallbacks(linesTick);
-        linesFrom = -1;
-        if (getScrollY() != 0) scrollTo(0, 0);
         if (getEllipsize() != null) setEllipsize(null); // whole again: the lines it moves to have to be there
-        if (isShown()) post(linesTick);
-    }
-
-    private void moveLines() {
-        android.text.Layout text = getLayout();
-        if (window <= 0 || !isShown()) return;
-        if (text == null || isLayoutRequested()) { // not laid out yet: once it is
-            postOnAnimation(linesTick);
-            return;
-        }
-        int over = text.getHeight() - (getHeight() - getCompoundPaddingTop() - getCompoundPaddingBottom());
-        long now = android.os.SystemClock.uptimeMillis();
-        if (linesFrom < 0) linesFrom = now;
-        int at = LineScroll.offset(now - linesFrom, over, getLineHeight());
-        if (at < 0) { // it fits, or has gone by often enough
-            if (getScrollY() != 0) scrollTo(0, 0);
-            if (over > 0) setEllipsize(TextUtils.TruncateAt.END);
-            return;
-        }
-        if (at != getScrollY()) scrollTo(0, at);
-        postDelayed(linesTick, LineScroll.untilNextMs(now - linesFrom, over, getLineHeight()));
+        lines.restart();
     }
 
     /** A scrolling text stops while its screen is hidden, and starts over when it comes back. */
@@ -101,7 +93,7 @@ final class ArrowText extends TextView {
         if (alwaysScroll) setSelected(visible);
         if (window <= 0) return;
         if (visible) restartLines();
-        else removeCallbacks(linesTick);
+        else lines.stop();
     }
 
     @Override

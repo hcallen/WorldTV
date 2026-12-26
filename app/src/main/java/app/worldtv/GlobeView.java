@@ -176,7 +176,7 @@ final class GlobeView extends View {
     private static final int RING_DP = 14;
     /** Where this frame's labels are (x, y, the room each takes to its side and above, then its half width and height), LABEL floats each. */
     private float[] placed = new float[0];
-    private static final int LABEL = 6;
+    static final int LABEL = 6;
     /** How many floats of placed this frame's labels fill. */
     private int placedCount;
     /** How many labels the chosen country's outline was asked about, in the frame drawn last. */
@@ -1178,13 +1178,69 @@ final class GlobeView extends View {
         if (at[0] != x || at[1] != y) at[0] = Math.max(across, Math.min(getWidth() - across, at[0]));
     }
 
-    /** The labels that fit beside each other: the chosen country's first, then in their order (the most watched, the largest). */
+    /** Whether a label may lie at x, y: wholly on the screen, and a time not over the chosen country unless it is its own. */
+    private boolean mayLieAt(Label label, Country c, float x, float y) {
+        float across = label.halfW, up = label.halfH;
+        if (x < across || x > getWidth() - across || y < up || y > getHeight() - up) return false;
+        return !label.time || c == selected || !coversChosen(x - across, y - up, x + across, y + up);
+    }
+
+    /** For inTheWay(): the labels' boxes don't matter, only their room. */
+    private static final float NO_BOX = Float.NEGATIVE_INFINITY;
+
+    /**
+     * Which of the labels placed (the first used floats of placed) one at x, y would be too close to; -1 for none. Too
+     * close is inside the oval that both their rooms make, or, for a label that is moved, with their boxes less than a
+     * gap apart both ways (boxW and boxH: its half width and height with that gap; NO_BOX for one at its own spot).
+     */
+    private static int inTheWay(float[] placed, int used, float x, float y, float roomW, float roomH, float boxW, float boxH) {
+        for (int o = 0; o < used; o += LABEL) {
+            float ax = Math.abs(x - placed[o]), ay = Math.abs(y - placed[o + 1]);
+            float dx = ax / (roomW + placed[o + 2]), dy = ay / (roomH + placed[o + 3]);
+            if (dx * dx + dy * dy < 1 || ax < boxW + placed[o + 4] && ay < boxH + placed[o + 5]) return o;
+        }
+        return -1;
+    }
+
+    /**
+     * Where a label wanted at x, y goes beside those placed, into at: there, or straight away from the one in its way,
+     * just far enough for both (out of its oval, and their boxes gap apart) and never more than reach (owner,
+     * 2026-12-25: a wide time such as "11:57 AM" left the time zone beside it without its own; now that one moves
+     * over the little it takes). False when it fits nowhere that near.
+     */
+    static boolean fitBeside(float[] placed, int used, float x, float y, float roomW, float roomH, float halfW, float halfH,
+                             float reach, float gap, float[] at) {
+        at[0] = x;
+        at[1] = y;
+        int o = inTheWay(placed, used, x, y, roomW, roomH, NO_BOX, NO_BOX);
+        if (o < 0) return true;
+        float dx = x - placed[o], dy = y - placed[o + 1], ax = Math.abs(dx), ay = Math.abs(dy);
+        if (reach <= 0 || ax == 0 && ay == 0) return false;
+        double oval = 1 / Math.hypot(dx / (roomW + placed[o + 2]), dy / (roomH + placed[o + 3])); // times as far: out of the oval
+        double boxes = Math.min(ax == 0 ? Double.MAX_VALUE : (halfW + gap + placed[o + 4]) / ax,
+                ay == 0 ? Double.MAX_VALUE : (halfH + gap + placed[o + 5]) / ay); // their boxes clear one way
+        float further = (float) (1.001 * Math.max(oval, boxes) - 1);
+        if (Math.hypot(dx * further, dy * further) > reach) return false;
+        at[0] = x + dx * further;
+        at[1] = y + dy * further;
+        return inTheWay(placed, used, at[0], at[1], roomW, roomH, halfW + gap, halfH + gap) < 0;
+    }
+
+    /** Times left out for another in their way, until the rest are placed: WAIT floats each (which label, x, y, how far it may move). */
+    private float[] waiting = new float[0];
+    private static final int WAIT = 4;
+
+    /**
+     * The labels that fit beside each other: the chosen country's first, then in their order (the most watched, the
+     * largest). Then the times that had another in their way, a little aside where that leaves them room: so none
+     * that fits at its own spot gives way to one that doesn't.
+     */
     private void drawLabels(Canvas canvas, List<Label> labels, float cx, float cy, float radius, float cl, float sl,
                             float cp, float sp, float density) {
         placedCount = outlineAsks = 0;
         if (labels.isEmpty()) return;
         if (placed.length < LABEL * labels.size()) placed = new float[LABEL * labels.size()];
-        int used = 0, selectedIndex = -1;
+        int used = 0, selectedIndex = -1, wait = 0;
         if (selected != null) {
             for (int i = 0; i < labels.size() && selectedIndex < 0; i++) if (labels.get(i).main && labels.get(i).code.equals(selected.code)) selectedIndex = i;
         }
@@ -1197,7 +1253,7 @@ final class GlobeView extends View {
             if (c == null) continue;
             Zone z = label.zone;
             float[] point = z == null ? onScreen(c, cx, cy, radius, cl, sl, cp, sp) : onScreen(z.lx, z.ly, z.lz, cx, cy, radius, cl, sl, cp, sp);
-            float x = point[0], y = point[1], across = label.halfW, up = label.halfH;
+            float x = point[0], y = point[1], across = label.halfW, up = label.halfH, reach = 0;
             if (point[2] <= 0) continue;
             if (label.time) {
                 float size = (float) Math.sin(Math.toRadians(Math.min(90, z == null ? c.radiusDeg : z.radiusDeg))) * radius;
@@ -1210,33 +1266,51 @@ final class GlobeView extends View {
                     besideChosen(spot, across, up, 4 * density);
                     x = spot[0];
                     y = spot[1];
-                } else if (c != selected && coversChosen(x - across, y - up, x + across, y + up)) continue; // another's
+                }
+                reach = Math.min(up, size * point[2] / 4); // still on its own land
             }
-            if (x < across || x > getWidth() - across || y < up || y > getHeight() - up) continue;
-            boolean crowded = false;
-            for (int o = 0; o < used && !crowded; o += LABEL) {
-                float dx = (x - placed[o]) / (label.roomW + placed[o + 2]), dy = (y - placed[o + 1]) / (label.roomH + placed[o + 3]);
-                crowded = dx * dx + dy * dy < 1;
+            if (!mayLieAt(label, c, x, y)) continue;
+            if (inTheWay(placed, used, x, y, label.roomW, label.roomH, NO_BOX, NO_BOX) < 0) {
+                used = put(canvas, label, c, x, y, used);
+            } else if (reach > 0) {
+                if (waiting.length < wait + WAIT) waiting = java.util.Arrays.copyOf(waiting, Math.max(4 * WAIT, 2 * waiting.length));
+                waiting[wait] = index;
+                waiting[wait + 1] = x;
+                waiting[wait + 2] = y;
+                waiting[wait + 3] = reach;
+                wait += WAIT;
             }
-            if (crowded) continue;
-            placed[used] = x;
-            placed[used + 1] = y;
-            placed[used + 2] = label.roomW;
-            placed[used + 3] = label.roomH;
-            placed[used + 4] = across;
-            placed[used + 5] = up;
-            used += LABEL;
-            placedCount = used;
-            fill.setColor(0xFA101927);
-            canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, fill);
-            boolean plain = label.time && !primeTimesOnly; // prime time's amber only with its filter on
-            marker.setColor(c == selected ? Color.WHITE : plain ? BORDER : label.edge);
-            canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, marker);
-            labelText.setColor(plain ? Color.WHITE : label.ink);
-            labelText.setTextSize(label.size);
-            canvas.drawText(label.text, x, y - (labelText.ascent() + labelText.descent()) / 2, labelText);
+        }
+        for (int w = 0; w < wait; w += WAIT) {
+            Label label = labels.get((int) waiting[w]);
+            Country c = byCode.get(label.code);
+            if (fitBeside(placed, used, waiting[w + 1], waiting[w + 2], label.roomW, label.roomH, label.halfW, label.halfH,
+                    waiting[w + 3], 2 * density, spot) && mayLieAt(label, c, spot[0], spot[1])) {
+                used = put(canvas, label, c, spot[0], spot[1], used);
+            }
         }
         marker.setColor(Color.WHITE);
+    }
+
+    /** Draws a label at x, y and notes it as placed after the first used floats of placed; how many are in use then. */
+    private int put(Canvas canvas, Label label, Country c, float x, float y, int used) {
+        float across = label.halfW, up = label.halfH;
+        placed[used] = x;
+        placed[used + 1] = y;
+        placed[used + 2] = label.roomW;
+        placed[used + 3] = label.roomH;
+        placed[used + 4] = across;
+        placed[used + 5] = up;
+        placedCount = used + LABEL;
+        fill.setColor(0xFA101927);
+        canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, fill);
+        boolean plain = label.time && !primeTimesOnly; // prime time's amber only with its filter on
+        marker.setColor(c == selected ? Color.WHITE : plain ? BORDER : label.edge);
+        canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, marker);
+        labelText.setColor(plain ? Color.WHITE : label.ink);
+        labelText.setTextSize(label.size);
+        canvas.drawText(label.text, x, y - (labelText.ascent() + labelText.descent()) / 2, labelText);
+        return placedCount;
     }
 
     private final float[] tmp = new float[3], spot = new float[2];

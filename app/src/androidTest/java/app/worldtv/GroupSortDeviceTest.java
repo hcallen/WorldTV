@@ -15,7 +15,6 @@ import android.widget.TextView;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Before;
@@ -97,11 +96,6 @@ public class GroupSortDeviceTest {
     /** Whether the keys on screen have this line, as the keys are written there. */
     private static boolean keysSay(MainActivity a, String line) {
         return keys(a).contains(KeyHints.lines(I18n.t(line)).toString());
-    }
-
-    private static void press(int key) {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(key);
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
     }
 
     @Test
@@ -202,7 +196,7 @@ public class GroupSortDeviceTest {
                 Reach.call(a, "longPressRow", 0);
                 Reach.choose(a, "move");
             });
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             scenario.onActivity(a -> {
                 assertEquals(1, (int) Reach.field(a, "movingRow"));
                 Reach.call(a, "newMarksMoved", true, true);
@@ -210,7 +204,7 @@ public class GroupSortDeviceTest {
                 assertTrue(rowName(a, 1), rowName(a, 1).startsWith(MainActivity.MOVE_ICON));
                 assertEquals(Arrays.asList(three.get(1).name, three.get(0).name, three.get(2).name), Waits.names(Reach.shown(a)));
             });
-            press(KeyEvent.KEYCODE_BACK);
+            Reach.press(KeyEvent.KEYCODE_BACK);
         } finally {
             added.run();
         }
@@ -234,8 +228,8 @@ public class GroupSortDeviceTest {
             // being moved, and stays so when OK is let go.
             holdOk();
             assertEquals("Move isn't the first choice", "move", Reach.read(scenario, a -> choices(a).get(0)));
-            press(KeyEvent.KEYCODE_DPAD_UP);
-            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             scenario.onActivity(a -> {
                 assertFalse("the choices are still open", (boolean) Reach.call(a, "listPickerShowing"));
                 assertEquals(0, (int) Reach.field(a, "movingRow"));
@@ -243,7 +237,7 @@ public class GroupSortDeviceTest {
                 assertTrue("the row doesn't show it is being moved", rowName(a, 0).startsWith(MainActivity.MOVE_ICON));
                 assertTrue(keys(a), keysSay(a, "▲ ▼  ·  move it") && keysSay(a, "BACK  ·  put it back"));
             });
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             scenario.onActivity(a -> {
                 assertEquals(Arrays.asList(a1, a0, a2), Waits.names(Reach.shown(a)));
                 assertEquals("the highlight didn't go with the row", 1, Reach.channelList(a).getSelectedItemPosition());
@@ -253,14 +247,14 @@ public class GroupSortDeviceTest {
                 // Not the group's order yet: only once it is left there.
                 assertEquals(Arrays.asList(a0, a1, a2), Waits.names(((ChannelGroups) Reach.field(a, "channelGroups")).list(ONE, false)));
             });
-            press(KeyEvent.KEYCODE_DPAD_DOWN);
-            press(KeyEvent.KEYCODE_DPAD_DOWN); // the end of the list: it stays
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN); // the end of the list: it stays
             scenario.onActivity(a -> {
                 assertEquals(Arrays.asList(a1, a2, a0), Waits.names(Reach.shown(a)));
                 assertEquals(2, Reach.channelList(a).getSelectedItemPosition());
                 assertTrue("the highlight left the list", Reach.channelList(a).hasFocus());
             });
-            press(KeyEvent.KEYCODE_DPAD_CENTER);
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             scenario.onActivity(a -> {
                 assertEquals("still moving", -1, (int) Reach.field(a, "movingRow"));
                 assertFalse("the row still shows it is being moved", rowName(a, 2).startsWith(MainActivity.MOVE_ICON));
@@ -278,9 +272,9 @@ public class GroupSortDeviceTest {
                 Reach.call(a, "longPressRow", 2);
                 Reach.choose(a, "move");
             });
-            press(KeyEvent.KEYCODE_DPAD_UP);
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             scenario.onActivity(a -> assertEquals(Arrays.asList(a1, a0, a2), Waits.names(Reach.shown(a))));
-            press(KeyEvent.KEYCODE_BACK);
+            Reach.press(KeyEvent.KEYCODE_BACK);
             scenario.onActivity(a -> {
                 assertEquals(-1, (int) Reach.field(a, "movingRow"));
                 assertEquals(Arrays.asList(a1, a2, a0), Waits.names(Reach.shown(a)));

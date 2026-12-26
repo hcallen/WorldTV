@@ -87,7 +87,7 @@ public class PopupWordsTest {
             Reach.playFullScreen(scenario, 2);
             String groups = I18n.t("Groups");
             AtomicReference<String> onList = new AtomicReference<>(), onTab = new AtomicReference<>(), tabShows = new AtomicReference<>();
-            AtomicReference<int[]> lines = new AtomicReference<>(new int[2]);
+            AtomicReference<int[]> heights = new AtomicReference<>(new int[2]), tops = new AtomicReference<>(new int[2]);
             try {
                 scenario.onActivity(a -> {
                     Reach.call(a, "showSplitPicker", false);
@@ -97,8 +97,9 @@ public class PopupWordsTest {
                 assertTrue("the pop-up's keys never laid out", Reach.waitFor(scenario, a -> keys(a).getLayout() != null && !keys(a).isLayoutRequested()));
                 scenario.onActivity(a -> {
                     onList.set(keys(a).getText().toString());
-                    lines.get()[0] = keys(a).getLineCount();
+                    heights.get()[0] = keys(a).getHeight();
                     View tab = ((ViewGroup) Reach.field(a, "splitPickerTabs")).getChildAt(1);
+                    tops.get()[0] = Reach.place((View) tab.getParent()).top; // the row: a highlighted tab is drawn larger
                     tab.requestFocus();
                     tabShows.set(((TextView) tab).getText().toString());
                 });
@@ -106,7 +107,8 @@ public class PopupWordsTest {
                         a -> !keys(a).getText().toString().equals(onList.get()) && keys(a).getLayout() != null && !keys(a).isLayoutRequested()));
                 scenario.onActivity(a -> {
                     onTab.set(keys(a).getText().toString().replace('\u00A0', ' '));
-                    lines.get()[1] = keys(a).getLineCount();
+                    heights.get()[1] = keys(a).getHeight();
+                    tops.get()[1] = Reach.place((View) Reach.field(a, "splitPickerTabs")).top;
                     Reach.call(a, "hideSplitPicker");
                 });
             } finally {
@@ -115,7 +117,11 @@ public class PopupWordsTest {
             assertFalse("the closed tab should show its icon alone: " + tabShows.get(), tabShows.get().contains(groups));
             assertFalse("no tab is named while the list has the highlight: " + onList.get(), onList.get().replace('\u00A0', ' ').contains(groups));
             assertTrue("the highlighted tab's name should show: " + onTab.get(), onTab.get().contains(groups));
-            assertEquals("the keys moved to another line count", lines.get()[0], lines.get()[1]);
+            // The tab's keys can be a line shorter than the list's (in English since their capitals, 2026-12-26, as
+            // in most languages before): they keep the room they had, so nothing under them moves.
+            assertTrue("the keys were never laid out", heights.get()[0] > 0);
+            assertEquals("the keys' room changed", heights.get()[0], heights.get()[1]);
+            assertEquals("the tabs moved", tops.get()[0], tops.get()[1]);
         }
     }
 

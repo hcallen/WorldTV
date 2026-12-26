@@ -38,6 +38,7 @@ final class StallWatch {
     /** A new stream (or backup stream) starts loading. */
     void start(long now) {
         played = false;
+        decoderRetried = false;
         frozenSeen = NONE;
         moved = 0;
         reloads.clear();
@@ -127,6 +128,26 @@ final class StallWatch {
     long retryAfterError(long now) {
         if (!takeReload(now)) return -1;
         return RETRY_STEP_MS * recentReloads(now);
+    }
+
+    /** Pause before a stream that hasn't played yet is started once more after the TV's decoder failed on it. */
+    static final long DECODER_RETRY_MS = 500;
+    private boolean decoderRetried;
+
+    /**
+     * The TV's decoder failed (it couldn't be started, or stopped working). That is as often the TV's doing as the
+     * stream's: a decoder still being handed over from the channel before, or one another app just took. So a stream
+     * that never played is started once more before it is given up (found in a TV's diagnostics, 2026-12-26: a
+     * channel that had played hours earlier was "not working" a second after it was chosen); one that played goes
+     * by {@link #retryAfterError}.
+     *
+     * @return the pause in ms before reloading, or -1 to give up
+     */
+    long retryAfterDecoderError(long now) {
+        if (played) return retryAfterError(now);
+        if (decoderRetried) return -1;
+        decoderRetried = true;
+        return DECODER_RETRY_MS;
     }
 
     /** A stream that played this long did work: what stops it after that isn't taken as the stream not working. */

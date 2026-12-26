@@ -788,6 +788,9 @@ final class Stats {
         return out.size() > n ? out.subList(0, n) : out;
     }
 
+    /** How many a list of the most watched holds: channels, stations, countries, and the streams that failed most. */
+    static final int TOP = 5;
+
     /** Country code → time, TV and radio together, largest first. */
     List<Map.Entry<String, Long>> topCountries(int n) {
         return countriesBy(0, n);
@@ -848,10 +851,13 @@ final class Stats {
                     .put("top", topRows(radio, 0)).put("yearTop", topRows(radio, year)));
         }
         JSONArray countries = new JSONArray(), failures = new JSONArray();
-        for (Map.Entry<String, Long> e : countriesBy(0, 0)) {
-            countries.put(new JSONArray().put(e.getKey()).put(e.getValue()));
+        // The top countries, as the app's Stats lists them: each written out with its flag before its name, so the
+        // website needs no copy of either (owner, 2026-12-26: they replace its list of every country explored).
+        for (Map.Entry<String, Long> e : topCountries(TOP)) {
+            String code = e.getKey(), name = I18n.countryInEnglish(code); // as the app's own lists name it
+            countries.put(new JSONArray().put(code).put(e.getValue()).put(Util.flag(code) + "  " + (name.isEmpty() ? code : name)));
         }
-        for (Failing f : failing(5)) {
+        for (Failing f : failing(TOP)) {
             failures.put(new JSONArray().put(displayName(f.entry, f.stream)).put(f.fails).put(f.tries));
         }
         // Written out here, as the app shows them, so the website needs no copy of formatBytes.
@@ -868,7 +874,7 @@ final class Stats {
 
     private JSONArray topRows(boolean radio, int year) {
         JSONArray rows = new JSONArray();
-        for (Play p : plays(radio, year, 5)) rows.put(new JSONArray().put(displayName(p.entry, p.stream)).put(p.ms));
+        for (Play p : plays(radio, year, TOP)) rows.put(new JSONArray().put(displayName(p.entry, p.stream)).put(p.ms));
         return rows;
     }
 

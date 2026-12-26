@@ -150,11 +150,11 @@ public class ExploredTabsTest {
             scenario.onActivity(a -> ((View) Reach.field(a, "globe")).requestFocus());
             assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 10_000));
             double far = Reach.read(scenario, a -> (double) Reach.field(Reach.field(a, "globe"), "zoom"));
-            assertTrue(Reach.read(scenario, a -> ((TextView) Reach.field(a, "exploredKeysText")).getText().toString().replace('\u00A0', ' ')).contains("zoom in"));
+            assertTrue(Reach.read(scenario, a -> ((TextView) Reach.field(a, "exploredKeysText")).getText().toString().replace('\u00A0', ' ')).contains("Zoom in"));
             Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 10_000));
             assertEquals("Hold OK didn't zoom in", far * 3, Reach.read(scenario, a -> (double) Reach.field(Reach.field(a, "globe"), "zoom")), 0.01);
-            assertTrue(Reach.read(scenario, a -> ((TextView) Reach.field(a, "exploredKeysText")).getText().toString().replace('\u00A0', ' ')).contains("zoom out"));
+            assertTrue(Reach.read(scenario, a -> ((TextView) Reach.field(a, "exploredKeysText")).getText().toString().replace('\u00A0', ' ')).contains("Zoom out"));
             assertFalse("Hold OK listed what you played", Reach.read(scenario, a -> (boolean) Reach.call(a, "listPickerShowing")));
             scenario.onActivity(a -> {
                 assertEquals("the list: France", 1, ((List<?>) Reach.field(a, "explored")).size());

@@ -151,7 +151,6 @@ public class AuditPopupTest {
      */
     @Test
     public void aRadioCountrysRowGivesNoCountWhileAGenreIsSet() {
-        PrimeTime.clock = () -> java.time.Instant.parse("2026-12-20T09:00:00Z").toEpochMilli(); // 10 AM there: no prime time icon on the row
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             radioStations(scenario);
             RadioBrowse[] browse = new RadioBrowse[1];
@@ -181,7 +180,6 @@ public class AuditPopupTest {
                     ((EditText) Reach.field(a, "searchBox")).setText("");
                     Reach.call(a, "switchMode", false);
                 });
-                Reach.resetPrimeTime();
             }
         }
     }

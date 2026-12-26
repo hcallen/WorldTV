@@ -30,3 +30,26 @@ test('streaks of one day say "1 day"', () => {
     assert.equal(browser.days(12), '12 days');
     assert.ok(!/\+' days'/.test(script), 'a count of days written without days()');
 });
+
+// Owner (2026-12-26): "replace 'Countries explored' with the top countries and include the country's flag before
+// their name". The TV sends each as it shows it; the page lists them under the app's heading, with their times.
+test('Stats lists the top countries, each with its flag before its name', () => {
+    const browser = page_(), box = browser.document.createElement('div'), min = 60000;
+    const mode = {total: 0, week: 0, count: 0, year: 0, top: [], yearTop: []}, none = {bars: [[0, 0]], step: 15 * min};
+    browser.renderStats(box, {tv: mode, radio: mode, days: none, months: none, streak: 0, best: 0, average: 0, failures: [],
+        data: {today: '0 B', week: '0 B', month: '0 B', total: '0 B', year: '0 B', split: ''},
+        countries: [['NZ', 125 * min, '🇳🇿  New Zealand'], ['CA', 40 * min, '🇨🇦  Canada']],
+        year: 2026, active: 0, yearBest: 0, busiest: '', peak: 0});
+    const titles = [], rows = [];
+    (function walk(node) {
+        for (const child of node.children || []) {
+            if (child.tagName === 'H2') titles.push(child.textContent);
+            if (child.className === 'hrow') rows.push(child.children.map(c => c.textContent));
+            walk(child);
+        }
+    })(box);
+    assert.ok(titles.includes('Top countries'), 'no Top countries among ' + titles.join(', '));
+    assert.ok(!titles.some(t => t.startsWith('Countries explored')), 'Countries explored is still there');
+    assert.ok(rows.some(r => r[0] === '🇳🇿  New Zealand' && r[1] === '2 h 5 min'), 'New Zealand\'s row: ' + JSON.stringify(rows));
+    assert.ok(rows.some(r => r[0] === '🇨🇦  Canada' && r[1] === '40 min'), 'Canada\'s row: ' + JSON.stringify(rows));
+});

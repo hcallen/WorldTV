@@ -99,7 +99,7 @@ public class ListLoadingTest {
                 String failed = Reach.read(scenario, ListLoadingTest::says);
                 assertEquals(0, (int) Reach.read(scenario, a -> Reach.channelList(a).getCount()));
                 assertTrue("it doesn't say the list couldn't be had: " + failed, failed.contains(I18n.t("Couldn't load the channel list.")));
-                assertTrue("it doesn't name Refresh: " + failed, failed.contains(I18n.t("Check the internet connection, then choose “Refresh channel list”.")));
+                assertTrue("it doesn't name Refresh: " + failed, failed.contains(I18n.t("Check the internet connection, then select “Refresh channel list”.")));
                 assertFalse("it says it is loading", failed.contains(I18n.t("Loading…")));
 
                 scenario.onActivity(a -> Reach.set(a, "tvLoading", true)); // on its way

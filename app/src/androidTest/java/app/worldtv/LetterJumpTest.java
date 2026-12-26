@@ -109,7 +109,7 @@ public class LetterJumpTest {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
             assertTrue("the radio stations never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 100));
             focusTop(scenario);
-            assertTrue("other radio lists should offer letter jumps: " + hints(scenario), hints(scenario).contains("jump by letter"));
+            assertTrue("other radio lists should offer letter jumps: " + hints(scenario), hints(scenario).contains("Jump by letter"));
 
             scenario.onActivity(a -> {
                 ListView m = Reach.leftMenu(a);
@@ -135,7 +135,7 @@ public class LetterJumpTest {
             scenario.onActivity(a -> bar.set(((View) Reach.field(a, "browseBar")).getVisibility()));
             assertEquals("Popular worldwide shouldn't show filters", View.GONE, bar.get().intValue());
             assertFalse("Popular worldwide's hints shouldn't mention filters: " + hints(scenario),
-                    hints(scenario).contains("filter"));
+                    hints(scenario).toLowerCase(java.util.Locale.ROOT).contains("filter"));
             List<int[]> rows = Reach.hold(scenario, KeyEvent.KEYCODE_DPAD_DOWN, 2500, Reach::channelList);
             movesRowByRow(rows, 10);
             assertEquals("no letter should show over Popular worldwide", "hidden", badge(scenario));

@@ -14,7 +14,8 @@ import java.util.List;
 
 /**
  * The lines that say what the remote's keys do. Each key is drawn as a small keycap, so it can't be mistaken
- * for part of its description. Texts are written as "OK  open   ·   BACK  close" or "OK  ·  open".
+ * for part of its description. Texts are written as "OK  open   ·   BACK  close" or "OK  ·  open"; what a key does
+ * is shown starting with a capital, "OK  Open", in every language that has them (owner, 2026-12-26), however it is written.
  */
 final class KeyHints {
     private static final int CAP = 0x2EFFFFFF, KEY = Palette.TEXT; // the key's name is as bright as a title
@@ -59,15 +60,15 @@ final class KeyHints {
         return b;
     }
 
-    /** The {key, description} pairs in a text; the key is null for a plain remark. */
+    /** The {key, description} pairs in a text, each description as it is shown; the key is null for a plain remark. */
     static List<String[]> parse(String text) {
         List<String[]> out = new ArrayList<>();
         String[] parts = text.trim().split("\\s+·\\s+|\\s{3,}");
         for (int i = 0; i < parts.length; i++) {
             int gap = parts[i].indexOf("  ");
-            if (gap > 0) out.add(new String[]{parts[i].substring(0, gap), parts[i].substring(gap).trim()});
-            else if (i + 1 < parts.length && !parts[i + 1].contains("  ")) out.add(new String[]{parts[i], parts[++i]});
-            else out.add(new String[]{null, parts[i]});
+            if (gap > 0) out.add(new String[]{parts[i].substring(0, gap), I18n.capital(parts[i].substring(gap).trim())});
+            else if (i + 1 < parts.length && !parts[i + 1].contains("  ")) out.add(new String[]{parts[i], I18n.capital(parts[++i])});
+            else out.add(new String[]{null, I18n.capital(parts[i])});
         }
         return out;
     }

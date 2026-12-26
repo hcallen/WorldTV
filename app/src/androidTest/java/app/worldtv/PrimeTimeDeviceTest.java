@@ -10,6 +10,7 @@ import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -107,9 +108,12 @@ public class PrimeTimeDeviceTest {
         return scenario;
     }
 
-    /** The country filter marks where it is prime time now; the lists of channels don't (owner, 2026-12-20). */
+    /**
+     * Nothing in a list says where it is prime time now: not the lists of channels (owner, 2026-12-20), nor the country
+     * filter's entries, nor a country's row found by a search (owner, 2026-12-26: both had the icon until then).
+     */
     @Test
-    public void theCountryFilterIsMarkedWhereItIsPrimeTimeNowAndTheChannelsArent() {
+    public void noRowIsMarkedWhereItIsPrimeTimeNow() {
         try (ActivityScenario<MainActivity> scenario = launch()) {
             String france = line(scenario, "FR");
             assertTrue(france, france.startsWith("🇫🇷 France  ·  "));
@@ -117,18 +121,45 @@ public class PrimeTimeDeviceTest {
             scenario.onActivity(a -> Reach.chip(a, "browseCountryRow", "country").performClick());
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             String row = pickerRow(scenario, "FR");
-            assertTrue(row, row.matches("🇫🇷 +France  ·  \\d+  ·  " + MARK));
-            assertFalse("the icon alone: " + row, row.contains("Prime time"));
-            assertFalse(pickerRow(scenario, "US").contains(MARK));
-            assertFalse(pickerRow(scenario, "*").contains(MARK));
-
-            // Two hours on it is over in France and has begun nowhere a row is: the rows on screen say so by themselves.
-            paris(23, 0);
-            scenario.onActivity(a -> ((Runnable) Reach.field(a, "primeTick")).run());
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-            assertFalse(pickerRow(scenario, "FR").contains(MARK));
+            assertTrue("its flag, name and number, nothing after: " + row, row.matches("🇫🇷 +France  ·  \\d+"));
+            for (String code : new String[]{"DE", "IT", "ES", "US", "*"}) { // 9 PM in the first three too
+                String other = pickerRow(scenario, code);
+                assertFalse("an icon in the country filter: " + other, other.contains(MARK));
+            }
             scenario.onActivity(a -> Reach.call(a, "hideListPicker"));
+            try {
+                String found = countryRow(scenario, "France", "FR");
+                assertTrue("what it is, how many, and what OK does, nothing after: " + found, found.matches("Country  ·  \\d+ channels  ·  OK to open"));
+            } finally {
+                noSearch(scenario);
+            }
         }
+    }
+
+    /** The line under a country's name in Search & browse's list, once a search for it has put it first: the row on screen. */
+    private static String countryRow(ActivityScenario<MainActivity> scenario, String name, String code) {
+        scenario.onActivity(a -> {
+            ((EditText) Reach.field(a, "searchBox")).setText(name);
+            Reach.call(a, "runSearch", name);
+        });
+        assertTrue("the search never found " + name, Reach.waitFor(scenario, a -> {
+            List<?> rows = (List<?>) Reach.field(a, "shownCountries");
+            return !rows.isEmpty() && code.equals(((Group) rows.get(0)).id);
+        }, 30_000));
+        scenario.onActivity(a -> Reach.channelList(a).setSelection(0));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        return Reach.read(scenario, a -> {
+            ListView list = Reach.channelList(a);
+            assertEquals(0, list.getFirstVisiblePosition());
+            return ((TextView[]) list.getChildAt(0).getTag())[1].getText().toString();
+        });
+    }
+
+    private static void noSearch(ActivityScenario<MainActivity> scenario) {
+        scenario.onActivity(a -> {
+            ((EditText) Reach.field(a, "searchBox")).setText("");
+            Reach.call(a, "runSearch", "");
+        });
     }
 
     private static String globeCountry(MainActivity a) {
@@ -264,11 +295,14 @@ public class PrimeTimeDeviceTest {
     public void theRangeChosenInSettingsCounts() {
         Reach.prefs("worldtv").edit().putString("set_primeFrom", "870").putString("set_primeTo", "930").commit(); // 2:30 to 3:30 PM
         try (ActivityScenario<MainActivity> scenario = launch()) {
-            scenario.onActivity(a -> Reach.chip(a, "browseCountryRow", "country").performClick());
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-            assertTrue("3 PM in the US", pickerRow(scenario, "US").contains(MARK));
-            assertFalse("9 PM in France", pickerRow(scenario, "FR").contains(MARK));
-            scenario.onActivity(a -> Reach.call(a, "hideListPicker"));
+            // 9 PM in Paris is 3 PM in New York: the hours WorldTV was started with are the ones that count.
+            assertTrue("3 PM in the US", Reach.read(scenario, a -> PrimeTime.now("US")));
+            assertFalse("9 PM in France", Reach.read(scenario, a -> PrimeTime.now("FR")));
+            scenario.onActivity(a -> Reach.chip(a, "browseCountryRow", "prime").performClick());
+            assertTrue("the pill doesn't go by them", Reach.waitFor(scenario, a -> {
+                Set<String> from = countries(shown(a));
+                return from.contains("US") && !from.contains("FR");
+            }));
         }
     }
 
@@ -484,7 +518,7 @@ public class PrimeTimeDeviceTest {
         assertEquals(new HashSet<>(), unknown);
     }
 
-    /** Radio's lists and country filter follow it too. */
+    /** Radio's lists and country filter follow it too: the filter by what it offers, with no icon either. */
     @Test
     public void stationsAndRadioCountriesFollowIt() {
         try (ActivityScenario<MainActivity> scenario = launch()) {
@@ -514,7 +548,7 @@ public class PrimeTimeDeviceTest {
                 }));
                 scenario.onActivity(a -> Reach.chip(a, "recentSearchRow", "country").performClick());
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-                assertTrue(pickerRow(scenario, "FR").contains(MARK));
+                assertFalse("an icon in Radio's country filter", pickerRow(scenario, "FR").contains(MARK));
                 scenario.onActivity(a -> {
                     @SuppressWarnings("unchecked")
                     List<String[]> items = (List<String[]>) Reach.field(a, "listPickerItems");
@@ -574,10 +608,10 @@ public class PrimeTimeDeviceTest {
                 assertEquals("after Clear", "clear", clear.getTag());
                 assertFalse("not lit", zones.isSelected());
                 zones.requestFocus();
-                assertEquals("OK show time zones ◀ move along the row ▲ ▼ ▶ back to the globe", keys(a));
+                assertEquals("OK Show time zones ◀ Navigate filters ▲ ▼ ▶ Navigate to the globe", keys(a));
                 zones.performClick();
                 assertTrue("lit", zones.isSelected());
-                assertEquals("OK hide time zones ◀ move along the row ▲ ▼ ▶ back to the globe", keys(a));
+                assertEquals("OK Hide time zones ◀ Navigate filters ▲ ▼ ▶ Navigate to the globe", keys(a));
                 assertTrue("kept", Reach.prefs("worldtv_state").contains("globeZones"));
                 Reach.call(a, "lightGlobe"); // a filter changed before the time zones are there
                 assertNull("no times until the zones inside countries are loaded", globeTime(a, "US"));

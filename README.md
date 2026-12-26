@@ -50,14 +50,14 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br><b>Multi-view:</b> Watch up to 4 channels at once</td>
-<td width="50%" valign="top"><img src="docs/screenshots/stream-picker.jpg" alt="Change channel for one stream in multi-view, filtered to Sports channels from every country" width="100%"><br><b>Change channel:</b> Swap any stream in multi-view, with the same search and filters</td>
+<td width="50%" valign="top"><img src="docs/screenshots/stream-picker.jpg" alt="Change channel for one stream in multi-view, filtered to News channels from every country" width="100%"><br><b>Change channel:</b> Swap any stream in multi-view, with the same search and filters</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br><b>Radio Now Playing:</b> The station's artwork, the song playing and a clock</td>
 <td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br><b>Companion website:</b> Stats, groups, settings and backups from a phone or computer</td>
+<td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br><b>Companion website:</b> Stats, settings and backups from a phone or computer</td>
 <td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up offering a newer version" width="100%"><br><b>Updates:</b> Installed from inside the app, with the release notes</td>
 </tr>
 </table>
@@ -87,7 +87,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **Popular worldwide:** The most listened-to radio stations.
 - **Groups:** Your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: Custom, A–Z, or by what you watch most often or longest.
 - **Recent:** The channels and stations you played last.
-- **Prime time:** See where it's prime time right now, in the lists and on the globe, and browse only those places, in the Guide too. You choose the hours.
+- **Prime time:** See where it's prime time right now on the globe, and browse only those places, in the lists and the Guide too. You choose the hours.
 - **Recently added:** Browse only the channels and stations with newly added streams. You choose how long they count as new.
 - **Random:** A surprise pick that matches the filters you've chosen.
 - **My channels / My stations:** Add stream links, or whole `.m3u` and `.pls` playlists.
@@ -102,7 +102,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 ### Stats, languages and more
 - **Stats:** Time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
 - **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
-- **Companion website:** Change settings, add channels, see stats and groups, and save or restore backups from a phone or computer on your home network. Scan the QR code in **Settings → About & updates** to open it.
+- **Companion website:** Change settings, add channels, see stats, and save or restore backups from a phone or computer on your home network. Scan the QR code in **Settings → About & updates** to open it.
 - **Sync with another TV:** Copy your settings, groups and channels between TVs on your home network.
 - **Updates** from inside the app, keeping your settings and lists.
 - **Private:** No accounts, ads or tracking.
@@ -166,8 +166,8 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 - **Kept on the TV:** Settings, groups, your channels, Recent, stats and diagnostics stay there unless you back up, sync or download them.
 - **Over the internet:** Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives radio searches. Streams, logos and song artwork come from their own servers, and updates come from GitHub. Like any website, these services can see your internet address.
 - **Program guide:** Listings for the Guide and the full-screen channel info come from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io.
-- **On your home network:** While WorldTV is open, any device at home can use the companion website to see this TV's name, model, Android version and address, view stats and Recent, change settings, add channels and download backups.
-- **Other TVs:** Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.
+- **On your home network:** While WorldTV is open, any device at home can use the companion website to see this TV's name, model, Android version and address, view stats, change settings, add channels and download backups.
+- **Other TVs:** Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you select Allow on this TV.
 
 ## Notes
 

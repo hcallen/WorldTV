@@ -288,6 +288,34 @@ public class MenuTextsTest {
     }
 
     /**
+     * In every language, what each key does is shown starting with a capital where the writing has them (owner,
+     * 2026-12-26), and so is what to press in the messages that aren't lists of keys (paused, the sleep timer).
+     */
+    @Test
+    public void whatAKeyDoesStartsWithACapitalInEveryLanguage() {
+        int[] seen = {0};
+        assertNone((lang, en, text) -> {
+            if (!en.contains("  ")) return null;
+            for (String[] item : KeyHints.parse(text)) {
+                seen[0]++;
+                if (Character.isLowerCase(item[1].codePointAt(0))) return "shown as: " + item[1];
+            }
+            return null;
+        });
+        assertTrue("hardly a key looked at: " + seen[0], seen[0] > 500);
+        List<String> messages = Arrays.asList("Paused  ·  Press OK or Play to resume", "Paused  ·  Press Play to resume",
+                "Sleep timer ended  ·  Press OK or Play to resume");
+        int[] found = {0};
+        assertNone((lang, en, text) -> {
+            if (!messages.contains(en)) return null;
+            found[0]++;
+            String press = text.substring(text.indexOf("  ·  ") + 5); // shown as written, not through KeyHints
+            return Character.isLowerCase(press.codePointAt(0)) ? "as written: " + press : null;
+        });
+        assertEquals("each of them in every language", messages.size() * I18n.COLUMNS.length, found[0]);
+    }
+
+    /**
      * Two keys that do the same thing are joined by "or", in each language's own word, never by "/" (owner, 2026-12-23:
      * the hints had both). A "/" that isn't between keys, as in "the TV / Radio switch", stays.
      */
@@ -301,7 +329,7 @@ public class MenuTextsTest {
         Pattern slashed = Pattern.compile("[▲▼◀▶] / | / [▲▼◀▶]");
         assertTrue(slashed.matcher("◀ ▶ / hold ▲ ▼  jump by letter").find());
         assertTrue(slashed.matcher("with ▲ / ▼, automatically").find());
-        assertFalse(slashed.matcher("Hold ▲  ·  jump to the TV / Radio switch").find());
+        assertFalse(slashed.matcher("Hold ▲  ·  navigate to the TV / Radio switch").find());
         int[] joined = {0};
         assertNone((lang, en, text) -> {
             if (slashed.matcher(en).find() || slashed.matcher(text).find()) return "keys joined by /";
@@ -372,20 +400,19 @@ public class MenuTextsTest {
     @Test
     public void greekKeysAreNamedInTheirKeycaps() {
         I18n.set("el");
-        assertEquals("[OK ή ΠΙΣΩ]κλείσιμο", keys("OK or BACK  close"));
-        assertEquals("[OK]επιλογή [◀ ή ΠΙΣΩ]επιστροφή", keys("OK  choose  ·  ◀ or BACK  go back"));
-        assertEquals("[OK]άνοιγμα [ΠΙΣΩ]κλείσιμο", keys("OK  open   ·   BACK  close"));
-        assertEquals("[Κράτα OK]επιλογές", keys("Hold OK  options"));
-        assertEquals("[▲ στην κορυφή]μετάβαση στα φίλτρα", keys("▲ at the top  ·  go to the filters"));
-        assertEquals("[▶ ή ξανά OK]προβολή σε πλήρη οθόνη", keys("▶ or OK again  ·  watch full screen"));
+        assertEquals("[OK ή ΠΙΣΩ]Κλείσιμο", keys("OK or BACK  close"));
+        assertEquals("[OK]Επιλογή", keys("OK  select"));
+        assertEquals("[◀ ή ΠΙΣΩ]Επιστροφή", keys("◀ or BACK  go back"));
+        assertEquals("[OK]Άνοιγμα [ΠΙΣΩ]Κλείσιμο", keys("OK  open   ·   BACK  close"));
+        assertEquals("[Κράτα OK]Επιλογές", keys("Hold OK  options"));
+        assertEquals("[▲ στην κορυφή]Μετάβαση στα φίλτρα", keys("▲ at the top  ·  navigate to filters"));
+        assertEquals("[▶ ή ξανά OK]Προβολή σε πλήρη οθόνη", keys("▶ or OK again  ·  watch full screen"));
         // The key BACK is always ΠΙΣΩ.
         assertNone((lang, en, text) -> lang.equals("el") && en.contains("BACK") != text.contains("ΠΙΣΩ") ? "the key BACK" : null);
     }
 
     private static String keys(String en) {
-        List<String> out = new ArrayList<>();
-        for (String[] item : KeyHints.parse(I18n.t(en))) out.add((item[0] == null ? "" : "[" + item[0] + "]") + item[1]);
-        return String.join(" ", out);
+        return KeyHintsTest.shown(I18n.t(en));
     }
 
     /** Greek capitals have no accents, except Ή ("or"); a diaeresis stays. Other languages keep theirs. */

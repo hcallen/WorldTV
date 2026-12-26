@@ -140,8 +140,6 @@ final class BackupServer {
         /** Saves stats with what played until now: before a backup reads what is stored. */
         void saveStats() throws IOException;
 
-        String library() throws IOException;
-
         boolean set(String id, String value) throws IOException;
 
         boolean run(String id) throws IOException;
@@ -523,7 +521,7 @@ final class BackupServer {
             Site web = site;
             boolean sync = post && host != null && (route.equals("/sync/find")
                     || route.equals("/sync/copy") || route.equals("/sync/cancel"));
-            boolean data = web != null && (get ? route.equals("/stats.json") || route.equals("/library.json")
+            boolean data = web != null && (get ? route.equals("/stats.json")
                     || route.equals("/settings.json") || route.equals("/channels.json")
                     : post && (route.equals("/settings/set") || route.equals("/settings/run")
                             || route.equals("/channels/add") || route.equals("/channels/remove")));
@@ -727,9 +725,6 @@ final class BackupServer {
             switch (route) {
                 case "/stats.json":
                     answer = web.stats();
-                    break;
-                case "/library.json":
-                    answer = web.library();
                     break;
                 case "/settings.json":
                     answer = web.settings();

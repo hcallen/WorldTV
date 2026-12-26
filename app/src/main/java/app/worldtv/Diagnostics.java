@@ -133,6 +133,45 @@ final class Diagnostics {
         }
     }
 
+    /**
+     * A player error in plain words, for the line logged beside the player's own name for it (owner, 2026-12-26:
+     * "Error ERROR_CODE_PARSING_MANIFEST_MALFORMED, ParserException" was all a stream whose server sent an error page
+     * left behind). By the player's error code (androidx.media3.common.PlaybackException) and, for a refusal by the
+     * server, its HTTP status (0 when there was none).
+     */
+    static String inPlainWords(int errorCode, int httpStatus) {
+        switch (errorCode) {
+            case 1002: return "Playback fell too far behind the live stream";
+            case 1003: return "The player waited too long for the stream or for this TV";
+            case 2001: return "The stream's server couldn't be reached: no connection, or the server is down";
+            case 2002: return "The stream's server didn't answer in time";
+            case 2003: return "The stream's server sent something that isn't a stream";
+            case 2004:
+                if (httpStatus == 401 || httpStatus == 403) return "The stream's server refuses to send it (HTTP " + httpStatus + "): often limited to a region, or it wants a sign-in";
+                if (httpStatus == 404 || httpStatus == 410) return "The stream is no longer at its address (HTTP " + httpStatus + ")";
+                if (httpStatus == 429) return "The stream's server is turning requests away for now (HTTP 429)";
+                if (httpStatus >= 500) return "The stream's server has a fault of its own (HTTP " + httpStatus + ")";
+                return "The stream's server answered with an error" + (httpStatus > 0 ? " (HTTP " + httpStatus + ")" : "");
+            case 2007: return "The stream's address is plain HTTP, which this TV doesn't allow";
+            case 3001: return "The stream's data is damaged or cut short";
+            case 3002: return "The stream's server sent something that isn't a playlist, often an error page: the stream is probably off at its source";
+            case 3003: return "The stream is in a format WorldTV doesn't play";
+            case 3004: return "The stream's playlist asks for something WorldTV doesn't support";
+            case 4001: return "This TV couldn't start a decoder for the stream's picture or sound";
+            case 4003: return "This TV's decoder failed on the stream's picture or sound";
+            case 4004: return "The stream's picture or sound is more than this TV's decoder can handle";
+            case 4005: return "This TV has no decoder for the stream's picture or sound";
+            case 4006: return "Another app took the decoder this stream was using";
+            default:
+                if (errorCode >= 2000 && errorCode < 3000) return "The stream stopped arriving: a network or server problem";
+                if (errorCode >= 3000 && errorCode < 4000) return "The stream's data couldn't be read";
+                if (errorCode >= 4000 && errorCode < 5000) return "This TV couldn't decode the stream's picture or sound";
+                if (errorCode >= 5000 && errorCode < 6000) return "This TV's sound output failed";
+                if (errorCode >= 6000 && errorCode < 7000) return "The stream is copy-protected and can't be played here";
+                return "The player stopped without saying more";
+        }
+    }
+
     private static String oneLine(String s) {
         return s.replaceAll("\\s+", " ").trim();
     }

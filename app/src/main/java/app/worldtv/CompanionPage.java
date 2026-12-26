@@ -68,7 +68,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 </style></head><body>
 <div class='app'><aside><div class='brand'><img class='logo' src='/worldtv/icon.png' alt=''><div><b>WorldTV</b><small id='tvName'></small><small id='tvModel'></small></div></div>
 <div class='hint'><i class='dot'></i>Connected</div>
-<nav id='nav'><a href='#channels'><i>➕</i>Add channels</a><a href='#library'><i>📁</i>Groups &amp; Recent</a><a href='#backup'><i>💾</i>Backup &amp; sync</a><a href='#diagnostics'><i>🩺</i>Diagnostics</a><a href='#stats'><i>📊</i>Stats</a><span>Settings</span></nav></aside><main>
+<nav id='nav'><a href='#channels'><i>➕</i>Add channels</a><a href='#backup'><i>💾</i>Backup &amp; sync</a><a href='#diagnostics'><i>🩺</i>Diagnostics</a><a href='#stats'><i>📊</i>Stats</a><span>Settings</span></nav></aside><main>
 
 <section id='t_channels' hidden><h1>Add channels</h1><p class='desc'>Add your own TV channels and radio stations. They appear in My channels and My stations on the TV.</p>
 <div class='card'><fieldset class='seg' aria-label='What to add'><label><input type='radio' name='kind' value='tv' checked> TV channel</label><label><input type='radio' name='kind' value='radio'> Radio station</label></fieldset>
@@ -84,8 +84,6 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 
 <section id='t_stats' hidden><button class='plain' style='float:right;margin:4px 0 0' id='refreshStats'>Refresh</button>
 <h1>Stats</h1><p>Viewing and listening on this TV</p><div id='statsMsg' role='status'></div><div id='statsRows'></div></section>
-<section id='t_library' hidden><button class='plain' style='float:right;margin:4px 0 0' id='refreshLibrary'>Refresh</button>
-<h1>Groups &amp; Recent</h1><p>Saved channels and stations on this TV</p><div id='libraryMsg' role='status'></div><div id='libraryRows'></div></section>
 <section id='t_settings' hidden><h1 id='setTitle'></h1><div id='setRows'></div><div id='setMsg' role='status'></div></section>
 
 <section id='t_backup' hidden><h1>Backup &amp; sync</h1>
@@ -146,10 +144,10 @@ const revision={settings:'',channels:''},drawn={};
 function differs(part,data){const j=JSON.stringify(data);if(drawn[part]===j)return false;drawn[part]=j;return true}
 function show(){
  const h=decodeURIComponent(location.hash.slice(1));const n=h.startsWith('settings-')?+h.slice(9):-1;
- const t=n>=0?'settings':['backup','diagnostics','stats','library'].includes(h)?h:'channels';
- for(const x of ['channels','settings','backup','diagnostics','stats','library'])$('t_'+x).hidden=x!==t;
+ const t=n>=0?'settings':['backup','diagnostics','stats'].includes(h)?h:'channels';
+ for(const x of ['channels','settings','backup','diagnostics','stats'])$('t_'+x).hidden=x!==t;
  for(const a of $('nav').querySelectorAll('a')){const on=a.hash==='#'+(n>=0?'settings-'+n:t),was=a.classList.contains('on');a.classList.toggle('on',on);if(on){a.setAttribute('aria-current','page');if(!was)a.scrollIntoView({block:'nearest',inline:'center'})}else a.removeAttribute('aria-current')}
- if(h!==tab){window.scrollTo(0,0);$('setMsg').textContent='';if(t==='diagnostics')load();if(t==='stats'||t==='library')snapshot(t)}
+ if(h!==tab){window.scrollTo(0,0);$('setMsg').textContent='';if(t==='diagnostics')load();if(t==='stats')stats()}
  tab=h;if(n>=0)drawSettings(n)}
 window.addEventListener('hashchange',show);
 
@@ -197,30 +195,20 @@ function renderStats(box,d){
  if(d.data.split)u.push(['TV / Radio',d.data.split]);
  box.append(card('Data used',u)); // after Habits, as in the app
  if(d.countries.length){
-  const names=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
-  const rows=times(d.countries).map(([c,t],i)=>['#'+(i+1)+' · '+(names&&/^[A-Z]{2}$/.test(c)?names.of(c):c),t]);
-  box.append(card('Countries explored · '+rows.length,rows))}
+  // The app's own Top countries (owner, 2026-12-26): each as the app wrote it, its flag before its name.
+  box.append(card('Top countries',times(d.countries.map(([,ms,place])=>[place,ms]))))}
  box.append(el('h2',d.year+' in WorldTV','grp'),chart('Month by month',d.months,true));
  const recap=[['Data used',d.data.year],['Active days',d.active],['Longest streak',days(d.yearBest)]]; // as in the app's recap
  if(d.busiest)recap.push(['Busiest day · '+d.busiest,duration(d.peak)]);
  box.append(card('Year highlights',recap));pair(mode('TV',d.tv,true),mode('Radio',d.radio,true))}
-function renderLibrary(box,sections){
- if(!sections.length)box.append(el('p','No groups yet. Recently played is off.'));
- for(const s of sections){
-  const block=el('details');block.append(el('summary',s.mode+' · '+s.title+' · '+s.rows.length));
-  if(!s.rows.length)block.append(el('p','Nothing here yet.'));
-  for(const [name,about] of s.rows)block.append(el('b',name),el('p',about));
-  box.append(block)}}
-async function snapshot(type){
- const button=$(type==='stats'?'refreshStats':'refreshLibrary'),msg=type+'Msg',box=$(type+'Rows');
+async function stats(){
+ const button=$('refreshStats'),box=$('statsRows');
  if(button.disabled)return;
- button.disabled=true;$(msg).textContent='Loading…';box.replaceChildren();
- try{const data=await ask('/'+type+'.json',msg);if(!data)return;
-  if(type==='stats')renderStats(box,data);else renderLibrary(box,data);
-  $(msg).textContent=''}
- catch(e){$(msg).textContent=FAILED}finally{button.disabled=false}}
-$('refreshStats').onclick=()=>snapshot('stats');
-$('refreshLibrary').onclick=()=>snapshot('library');
+ button.disabled=true;$('statsMsg').textContent='Loading…';box.replaceChildren();
+ try{const data=await ask('/stats.json','statsMsg');if(!data)return;
+  renderStats(box,data);$('statsMsg').textContent=''}
+ catch(e){$('statsMsg').textContent=FAILED}finally{button.disabled=false}}
+$('refreshStats').onclick=stats;
 
 async function loadSettings(signal){
  const d=await ask('/settings.json','setMsg',null,signal);if(!d)return;
@@ -378,7 +366,7 @@ async function load(){const d=await ask('/diagnostics.json','diagMsg');if(!d)ret
  const box=$('sessions');box.textContent='';
  const at=t=>new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
  if(!d.sessions.length)box.appendChild(el('p','Nothing saved.'));
- d.sessions.forEach((s,i)=>{const e=el('details');e.open=i===0;const lines=s.events.trim()?s.events.trim().split(String.fromCharCode(10)).length:0;
+ d.sessions.forEach(s=>{const e=el('details');const lines=s.events.trim()?s.events.trim().split(String.fromCharCode(10)).length:0;
   let title=s.start?at(s.start)+' – '+new Date(s.end).toLocaleTimeString([],{timeStyle:'short'})+' · '+lines+(lines===1?' event':' events'):'Earlier crashes';
   const sum=el('summary',title);if(s.crashes.length)sum.appendChild(el('b',' · '+s.crashes.length+(s.crashes.length===1?' crash':' crashes'),'bad'));e.appendChild(sum);
   for(const c of s.crashes){const x=el('details');x.append(el('summary','Crash '+at(c.time)+' · '+c.headline),el('pre',c.text));e.appendChild(x)}
@@ -405,7 +393,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});$
 show();poll();
 </script></body></html>
 """).replace("MAX_BYTES", String.valueOf(BackupServer.MAX_BODY_BYTES))
-            // Its own menu's, the TV's name's, Settings' sections' and, in what it says about channels, 📁 and 🔒.
+            // Its own menu's, the TV's name's, Settings' sections' and, in what it says about TVs and channels, 📁 and 🔒.
             .replace("ICON_TABLE", Icons.script("➕📁💾🩺📊📺🌐🚀🔎🎬ℹ🔒"));
 
     /**

@@ -119,11 +119,11 @@ public class GlobeCoverTest {
                     && ((GlobeView) Reach.field(a, "globe")).selected().code.equals("DE"), 60_000));
             scenario.onActivity(a -> ((View) Reach.field(a, "globe")).requestFocus());
             double far = settledZoom(scenario);
-            assertTrue(globeKeys(scenario), globeKeys(scenario).contains("Hold OK") && globeKeys(scenario).contains("zoom in"));
+            assertTrue(globeKeys(scenario), globeKeys(scenario).contains("Hold OK") && globeKeys(scenario).contains("Zoom in"));
             Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
             double close = settledZoom(scenario);
             assertEquals("three times as close", far * 3, close, 0.01);
-            assertTrue(globeKeys(scenario), globeKeys(scenario).contains("zoom out"));
+            assertTrue(globeKeys(scenario), globeKeys(scenario).contains("Zoom out"));
             assertTrue("Hold OK opened the country", Reach.read(scenario, a -> (boolean) Reach.call(a, "globeShowing")));
             // The next country is close up too.
             scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode("FR", true));
@@ -137,7 +137,7 @@ public class GlobeCoverTest {
             Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
             double franceFar = settledZoom(scenario);
             assertEquals("France was close up as well", franceFar * 3, franceClose, 0.01);
-            assertTrue(globeKeys(scenario), globeKeys(scenario).contains("zoom in"));
+            assertTrue(globeKeys(scenario), globeKeys(scenario).contains("Zoom in"));
             // Close up again, then closed and opened: the usual distance.
             Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
             assertEquals(franceFar * 3, settledZoom(scenario), 0.01);
@@ -150,7 +150,7 @@ public class GlobeCoverTest {
                 ((View) Reach.field(a, "globe")).requestFocus();
                 ((GlobeView) Reach.field(a, "globe")).selectNone(false);
             });
-            assertTrue(globeKeys(scenario), Reach.waitFor(scenario, a -> !((android.widget.TextView) Reach.field(a, "globeKeys")).getText().toString().contains("zoom"), 3_000));
+            assertTrue(globeKeys(scenario), Reach.waitFor(scenario, a -> !((android.widget.TextView) Reach.field(a, "globeKeys")).getText().toString().contains("Zoom"), 3_000));
             double whole = settledZoom(scenario);
             Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
             assertEquals("All countries zoomed", whole, settledZoom(scenario), 0.001);

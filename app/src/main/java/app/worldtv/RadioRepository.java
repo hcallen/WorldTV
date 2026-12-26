@@ -739,41 +739,30 @@ final class RadioRepository {
             throws IOException {
         java.text.SimpleDateFormat times = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.ROOT);
         times.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-        // A change it can't know: it goes by the seconds then. One of its servers that has copied the others' whole
-        // history anew has years of it as of now (seen 2026-12-20: changes from January in the last week's log), and
-        // doesn't say what was new: another is asked. A log full of this window's own changes is simply too long,
-        // and would be as long on every server: each would be asked for its megabytes in vain.
-        JSONArray changes = ask("/json/stations/changed?lastchangeuuid=" + java.util.UUID.randomUUID()
-                + "&fallbackseconds=" + sinceMs / 1000 + "&limit=" + MAX_CHANGES, reply -> {
-            JSONArray a = array(reply);
-            if (a.length() < MAX_CHANGES) return a;
-            if (copiedAnew(a, now - sinceMs, times)) throw new TooManyChanges();
-            return null;
-        });
-        if (changes == null) throw new TooManyChanges();
+        List<Change> changes = changesSince(sinceMs, now, times);
         // The others have a few old changes copied late too: by the newest one's time, not by the TV's clock.
-        long[] at = new long[changes.length()];
         long newest = 0;
-        for (int i = 0; i < at.length; i++) newest = Math.max(newest, at[i] = changedAt(changes.optJSONObject(i), times));
+        for (Change c : changes) newest = Math.max(newest, c.at);
         // Every station kept new, as the directory has it now: one can stop working (its own checks) or move without
         // the log naming it (Codex, 2026-12-20).
         NewMarks marks = addedMarks;
-        Set<String> ids = new HashSet<>(), named = new HashSet<>(marks.within(now, newForMs));
-        for (int i = 0; i < changes.length(); i++) {
-            JSONObject o = changes.optJSONObject(i);
-            if (o == null || at[i] < newest - sinceMs) continue;
-            String id = Util.opt(o, "stationuuid");
+        Set<String> ids = new HashSet<>(), named = new HashSet<>(marks.within(now, newForMs)), changed = new HashSet<>();
+        for (Change c : changes) {
+            changed.add(c.id);
+            if (c.at < newest - sinceMs) continue;
             // One already new that it names again (edited, a new address, called new again): as it is now.
-            if (keeps(marks.at(id), now, newForMs)) named.add(id);
-            if (java.util.Arrays.asList(Util.opt(o, "source").split(",")).contains("new")) {
-                ids.add(id);
-                addedAt.merge(id, at[i] > 0 ? at[i] : newest > 0 ? newest : clock.getAsLong(), Math::min); // as the directory dates it
+            if (keeps(marks.at(c.id), now, newForMs)) named.add(c.id);
+            if (c.added) {
+                ids.add(c.id);
+                addedAt.merge(c.id, c.at > 0 ? c.at : newest > 0 ? newest : clock.getAsLong(), Math::min); // as the directory dates it
             }
         }
         List<Channel> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         Map<String, String> same = new HashMap<>();
-        for (int offset = 0; !ids.isEmpty() && offset < changes.length(); offset += PAGE) {
+        // No further than there are stations changed: a busy log names the same ones over and over, and a new one
+        // that doesn't work is on no page, however many are read.
+        for (int offset = 0; !ids.isEmpty() && offset < changed.size(); offset += PAGE) {
             JSONArray a = fetchArray("/json/stations/search?hidebroken=true&order=changetimestamp&reverse=true&offset=" + offset + "&limit=" + PAGE);
             for (Channel c : stations(a, seen, same)) {
                 if (ids.remove(c.id)) out.add(c);
@@ -788,7 +777,60 @@ final class RadioRepository {
         return out;
     }
 
-    /** A log with as many changes as can be read at once: more could be missing from it. */
+    /** How many times the log is read on from where a full reading of it ended, the first reading included. */
+    static final int MAX_CHANGE_READS = 10;
+
+    /** What is used of one change in the directory's log: the station, when, and whether it was added by it. */
+    private static final class Change {
+        final String id;
+        final long at;
+        final boolean added;
+
+        Change(JSONObject o, java.text.SimpleDateFormat times) {
+            id = Util.opt(o, "stationuuid");
+            at = changedAt(o, times);
+            added = java.util.Arrays.asList(Util.opt(o, "source").split(",")).contains("new");
+        }
+    }
+
+    /**
+     * The directory's log of changes from sinceMs ago, oldest first. A server gives no more than {@link #MAX_CHANGES}
+     * at once: a time with more of its own (seen 2026-12-26: 26,000 in a week, 15,000 of them in one day, which left
+     * a TV that asked for the first time with no new stations at all, "Couldn't load this list") is read on from
+     * the last change it gave, {@link #MAX_CHANGE_READS} readings at most. Only what is used of each change is
+     * kept, so one reading's megabytes are let go before the next.
+     */
+    private List<Change> changesSince(long sinceMs, long now, java.text.SimpleDateFormat times) throws IOException {
+        List<Change> out = new ArrayList<>();
+        // A change it can't know: it goes by the seconds then. One of its servers that has copied the others' whole
+        // history anew has years of it as of now (seen 2026-12-20: changes from January in the last week's log), and
+        // doesn't say what was new: another is asked.
+        String from = java.util.UUID.randomUUID().toString();
+        for (int reading = 0; reading < MAX_CHANGE_READS; reading++) {
+            boolean first = reading == 0;
+            String last = ask("/json/stations/changed?lastchangeuuid=" + from + "&fallbackseconds=" + sinceMs / 1000
+                    + "&limit=" + MAX_CHANGES, reply -> {
+                JSONArray a = array(reply);
+                boolean full = a.length() >= MAX_CHANGES;
+                if (first && full && copiedAnew(a, now - sinceMs, times)) throw new TooManyChanges();
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.optJSONObject(i);
+                    if (o != null) out.add(new Change(o, times));
+                }
+                if (!full) return null; // its end
+                JSONObject end = a.optJSONObject(a.length() - 1);
+                return end == null ? "" : Util.opt(end, "changeuuid"); // where it goes on
+            });
+            if (last == null) return out;
+            // It doesn't say where it ended, or ended where it started (a server that doesn't know that change and
+            // gives the same again): it can't be read on.
+            if (last.isEmpty() || last.equals(from)) break;
+            from = last;
+        }
+        throw new TooManyChanges();
+    }
+
+    /** A log with more changes than could be read: more could be missing from it. */
     static final class TooManyChanges extends IOException {
         TooManyChanges() {
             super("More changes than there can be");

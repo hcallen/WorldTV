@@ -70,6 +70,16 @@ final class I18n {
         return String.format(Locale.ROOT, t(en), args);
     }
 
+    /**
+     * A text with a capital first letter, in the languages that have them: the start of a line or of a key's
+     * description. The letter's own capital, so a Greek one keeps its accent ("Άνοιγμα"), which toUpperCase drops.
+     */
+    static String capital(String text) {
+        if (text == null || text.isEmpty()) return text;
+        int first = text.codePointAt(0), big = Character.toTitleCase(first);
+        return big == first ? text : new StringBuilder(text.length()).appendCodePoint(big).append(text, Character.charCount(first), text.length()).toString();
+    }
+
     static String upper(String en) {
         String s = t(en).toUpperCase(locale);
         return locale.getLanguage().equals("el") ? withoutTonos(s) : s;
@@ -136,13 +146,19 @@ final class I18n {
         if (code == null || code.length() != 2) return fallback;
         String c = Util.isoCode(code);
         if (col < 0) {
-            String n = catalogNames.get(c);
-            if (n == null) n = countryEnglish(c);
+            String n = countryInEnglish(c);
             return n.isEmpty() ? fallback : n;
         }
         String n = COUNTRY_NAMES.get(c);
         if (n == null) COUNTRY_NAMES.put(c, n = new Locale("", c).getDisplayCountry(locale));
         return n.isEmpty() || n.equalsIgnoreCase(c) ? fallback : n;
+    }
+
+    /** A country's name as the lists show it in English: the TV catalog's, else Android's; "" for a code neither knows. */
+    static String countryInEnglish(String code) {
+        if (code == null || code.length() != 2) return "";
+        String c = Util.isoCode(code), n = catalogNames.get(c);
+        return n != null ? n : countryEnglish(c);
     }
 
     /** The English country name, so English searches keep working in any language. */
@@ -413,11 +429,11 @@ final class I18n {
         m("Program or channel…", "Programa o canal…", "Programme, chaîne…", "Sendung oder Sender…", "Programa ou canal…", "Programma o canale…");
         m("Type a name…", "Escribe un nombre…", "Tapez un nom…", "Namen eingeben…", "Digite um nome…", "Scrivi un nome…");
         m("Nothing playing", "No se reproduce nada", "Rien en lecture", "Es läuft nichts", "Nada tocando", "Niente in riproduzione");
-        m("Pick a channel", "Elige un canal", "Choisissez une chaîne", "Wähle einen Sender", "Escolha um canal", "Scegli un canale");
+        m("Select a channel", "Selecciona un canal", "Sélectionnez une chaîne", "Wähle einen Sender aus", "Selecione um canal", "Seleziona un canale");
         m("OK  ·  play in the preview", "OK  ·  reproducir en la vista previa", "OK  ·  lire dans l'aperçu", "OK  ·  in der Vorschau abspielen", "OK  ·  tocar na prévia", "OK  ·  riproduci nell'anteprima");
-        m("Hold ▲  ·  jump to the TV / Radio switch", "Mantén ▲  ·  ir al selector TV / Radio", "▲ maintenu  ·  aller au choix TV / Radio", "▲ halten  ·  zum TV-/Radio-Schalter", "Segure ▲  ·  ir ao seletor TV / Rádio", "Tieni premuto ▲  ·  vai al selettore TV / Radio");
+        m("Hold ▲  ·  navigate to the TV / Radio switch", "Mantén ▲  ·  ir al selector TV / Radio", "▲ maintenu  ·  aller au choix TV / Radio", "▲ halten  ·  zum TV-/Radio-Schalter", "Segure ▲  ·  ir ao seletor TV / Rádio", "Tieni premuto ▲  ·  vai al selettore TV / Radio");
         m("▶ or OK again  ·  watch full screen", "▶ o OK otra vez  ·  ver a pantalla completa", "▶ ou OK encore  ·  regarder en plein écran", "▶ oder nochmal OK  ·  im Vollbild ansehen", "▶ ou OK de novo  ·  assistir em tela cheia", "▶ o OK di nuovo  ·  guarda a schermo intero");
-        m("◀  list", "◀  lista", "◀  liste", "◀  Liste", "◀  lista", "◀  elenco");
+        m("◀  navigate to the list", "◀  ir a la lista", "◀  aller à la liste", "◀  zur Liste", "◀  ir para a lista", "◀  vai all'elenco");
         m("Last 14 days", "Últimos 14 días", "14 derniers jours", "Letzte 14 Tage", "Últimos 14 dias", "Ultimi 14 giorni");
         m("Habits", "Hábitos", "Habitudes", "Gewohnheiten", "Hábitos", "Abitudini");
         m("Current streak", "Racha actual", "Série en cours", "Aktuelle Serie", "Sequência atual", "Serie attuale");
@@ -455,7 +471,7 @@ final class I18n {
         m("All countries", "Todos los países", "Tous les pays", "Alle Länder", "Todos os países", "Tutti i paesi");
         m("Any", "Cualquiera", "Toutes", "Alle", "Qualquer", "Qualsiasi");
         m("◀ ▶ or Hold ▲ ▼  jump by letter", "◀ ▶ o mantén ▲ ▼  saltar por letra", "◀ ▶ ou ▲ ▼ maintenu  sauter par lettre", "◀ ▶ oder ▲ ▼ halten  nach Buchstaben springen", "◀ ▶ ou segure ▲ ▼  pular por letra", "◀ ▶ o tieni premuto ▲ ▼  salta per lettera");
-        m("OK  select  ·  BACK  cancel", "OK  elegir  ·  ATRÁS  cancelar", "OK  choisir  ·  RETOUR  annuler", "OK  wählen  ·  ZURÜCK  abbrechen", "OK  escolher  ·  VOLTAR  cancelar", "OK  scegli  ·  INDIETRO  annulla");
+        m("OK  select  ·  BACK  cancel", "OK  seleccionar  ·  ATRÁS  cancelar", "OK  sélectionner  ·  RETOUR  annuler", "OK  auswählen  ·  ZURÜCK  abbrechen", "OK  selecionar  ·  VOLTAR  cancelar", "OK  seleziona  ·  INDIETRO  annulla");
         m("Broadcast language", "Idioma de emisión", "Langue de diffusion", "Sendesprache", "Idioma de transmissão", "Lingua di trasmissione");
         m("Skip broken channels while surfing", "Saltar canales caídos al hacer zapping", "Ignorer les chaînes en panne en zappant", "Defekte Sender beim Zappen überspringen", "Pular canais fora do ar ao mudar", "Salta i canali non funzionanti facendo zapping");
         m("When changing channels with ▲ or ▼, automatically try the next one if a stream fails", "Al cambiar de canal con ▲ o ▼, prueba el siguiente si falla la transmisión", "En changeant de chaîne avec ▲ ou ▼, passe automatiquement à la suivante si un flux échoue", "Beim Senderwechsel mit ▲ oder ▼ automatisch den nächsten versuchen, wenn ein Stream ausfällt", "Ao mudar de canal com ▲ ou ▼, tenta o próximo automaticamente se falhar", "Cambiando canale con ▲ o ▼, prova automaticamente il successivo se un flusso fallisce");
@@ -467,8 +483,8 @@ final class I18n {
         m("Sleep timer off", "Temporizador desactivado", "Minuterie désactivée", "Sleep-Timer aus", "Temporizador desativado", "Timer disattivato");
         m("Sleep timer: %d min", "Temporizador: %d min", "Minuterie : %d min", "Sleep-Timer: %d Min.", "Temporizador: %d min", "Timer: %d min");
         m("Sleep timer: stopping in 1 minute", "Temporizador: se detendrá en 1 minuto", "Minuterie : arrêt dans 1 minute", "Sleep-Timer: Stopp in 1 Minute", "Temporizador: parando em 1 minuto", "Timer: arresto tra 1 minuto");
-        m("Sleep timer ended  ·  press OK or Play to resume", "Temporizador terminado  ·  pulsa OK o Play para reanudar", "Minuterie terminée  ·  appuyez sur OK ou Play pour reprendre", "Sleep-Timer abgelaufen  ·  OK oder Play zum Fortsetzen", "Temporizador encerrado  ·  pressione OK ou Play para continuar", "Timer terminato  ·  premi OK o Play per riprendere");
-        m("OK  choose  ·  ◀ or BACK  go back", "OK  elegir  ·  ◀ o ATRÁS  volver", "OK  choisir  ·  ◀ ou RETOUR  revenir", "OK  wählen  ·  ◀ oder ZURÜCK  zurückgehen", "OK  escolher  ·  ◀ ou VOLTAR  voltar", "OK  scegli  ·  ◀ o INDIETRO  torna");
+        m("Sleep timer ended  ·  Press OK or Play to resume", "Temporizador terminado  ·  Pulsa OK o Play para continuar", "Minuterie terminée  ·  Appuyez sur OK ou Play pour reprendre", "Sleep-Timer abgelaufen  ·  OK oder Play drücken zum Fortsetzen", "Temporizador encerrado  ·  Pressione OK ou Play para continuar", "Timer terminato  ·  Premi OK o Play per riprendere");
+        m("◀ or BACK  go back", "◀ o ATRÁS  volver", "◀ ou RETOUR  revenir", "◀ oder ZURÜCK  zurückgehen", "◀ ou VOLTAR  voltar", "◀ o INDIETRO  torna");
         m("Previous channel", "Canal anterior", "Chaîne précédente", "Vorheriger Sender", "Canal anterior", "Canale precedente");
         m("Previous station", "Emisora anterior", "Station précédente", "Vorheriger Sender", "Estação anterior", "Stazione precedente");
         m("No previous station yet", "Aún no hay emisora anterior", "Aucune station précédente", "Noch kein vorheriger Sender", "Nenhuma estação anterior ainda", "Nessuna stazione precedente");
@@ -520,7 +536,7 @@ final class I18n {
         m("Audio track", "Pista de audio", "Piste audio", "Tonspur", "Faixa de áudio", "Traccia audio");
         m("Track %d", "Pista %d", "Piste %d", "Spur %d", "Faixa %d", "Traccia %d");
         m("Watch up to 4 channels at once", "Ver hasta 4 canales a la vez", "Regarder jusqu'à 4 chaînes à la fois", "Bis zu 4 Sender gleichzeitig ansehen", "Assistir a até 4 canais ao mesmo tempo", "Guarda fino a 4 canali contemporaneamente");
-        m("◀ ▲ ▼ ▶  pick stream", "◀ ▲ ▼ ▶  elegir pantalla", "◀ ▲ ▼ ▶  choisir un flux", "◀ ▲ ▼ ▶  Stream wählen", "◀ ▲ ▼ ▶  escolher tela", "◀ ▲ ▼ ▶  scegli schermo");
+        m("◀ ▲ ▼ ▶  select stream", "◀ ▲ ▼ ▶  seleccionar pantalla", "◀ ▲ ▼ ▶  sélectionner un flux", "◀ ▲ ▼ ▶  Stream auswählen", "◀ ▲ ▼ ▶  selecionar tela", "◀ ▲ ▼ ▶  seleziona schermo");
         m("Layout", "Diseño", "Disposition", "Layout", "Layout", "Disposizione");
         m("Grid", "Cuadrícula", "Grille", "Raster", "Grade", "Griglia");
         m("Focus", "Enfoque", "Focus", "Fokus", "Foco", "Primo piano");
@@ -535,8 +551,8 @@ final class I18n {
         m("Change channel", "Cambiar canal", "Changer de chaîne", "Kanal wechseln", "Trocar canal", "Cambia canale");
         m("OK  change stream", "OK  cambiar canal", "OK  changer de flux", "OK  Stream wechseln", "OK  trocar canal", "OK  cambia canale");
         m("OK or BACK  close", "OK o ATRÁS  cerrar", "OK ou RETOUR  fermer", "OK oder ZURÜCK  schließen", "OK ou VOLTAR  fechar", "OK o INDIETRO  chiudi");
-        m("Hold OK  options", "Mantén OK  opciones", "OK maintenu  options", "OK halten  Optionen", "Segure OK  opções", "Tieni OK  opzioni");
-        m("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back", "◀ ▶  pestañas  ·  OK  elegir  ·  ATRÁS  volver", "◀ ▶  onglets  ·  OK  choisir  ·  RETOUR  revenir", "◀ ▶  Reiter  ·  OK  wählen  ·  ZURÜCK  zurückgehen", "◀ ▶  abas  ·  OK  escolher  ·  VOLTAR  voltar", "◀ ▶  schede  ·  OK  scegli  ·  INDIETRO  torna");
+        m("Hold OK  options", "Mantén OK  opciones", "OK maintenu  options", "OK halten  Optionen", "Segure OK  opções", "Tieni premuto OK  opzioni");
+        m("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back", "◀ ▶  pestañas  ·  OK  seleccionar  ·  ATRÁS  volver", "◀ ▶  onglets  ·  OK  sélectionner  ·  RETOUR  revenir", "◀ ▶  Reiter  ·  OK  auswählen  ·  ZURÜCK  zurückgehen", "◀ ▶  abas  ·  OK  selecionar  ·  VOLTAR  voltar", "◀ ▶  schede  ·  OK  seleziona  ·  INDIETRO  torna");
         m("Random", "Al azar", "Au hasard", "Zufall", "Aleatório", "A caso");
         m("BACK  back, streams kept", "ATRÁS  volver, se quedan", "RETOUR  revenir, ils restent", "ZURÜCK  zurück, sie bleiben", "VOLTAR  voltar, ficam", "INDIETRO  indietro, restano");
         m("Companion website", "Sitio web complementario", "Site web compagnon", "Begleit-Website", "Site complementar", "Sito web associato");
@@ -553,7 +569,7 @@ final class I18n {
         m("Send this TV's setup to %s", "Enviar la configuración de este televisor a %s", "Envoyer la configuration de cette TV à %s", "Einrichtung dieses Fernsehers an %s senden", "Enviar a configuração desta TV para %s", "Invia la configurazione di questa TV a %s");
         m("The TV that receives it gets the other one's settings, groups, own channels, Recent and stats in place of its own.", "El televisor que la recibe cambia sus ajustes, grupos, canales propios, recientes y estadísticas por los del otro.", "La TV qui reçoit remplace ses réglages, groupes, chaînes perso, récents et statistiques par ceux de l'autre.", "Beim Empfänger werden Einstellungen, Gruppen, eigene Sender, Zuletzt gesehen und Statistik durch die des anderen ersetzt.", "A TV que recebe troca suas configurações, grupos, canais próprios, recentes e estatísticas pelos da outra.", "La TV che riceve sostituisce impostazioni, gruppi, canali propri, recenti e statistiche con quelli dell'altra.");
         m("Waiting for %s…", "Esperando a %s…", "En attente de %s…", "Warten auf %s…", "Aguardando %s…", "In attesa di %s…");
-        m("Choose Allow on that TV.", "Elige Permitir en ese televisor.", "Choisissez Autoriser sur cette TV-là.", "Wähle dort Zulassen.", "Escolha Permitir naquela TV.", "Scegli Consenti su quella TV.");
+        m("Select Allow on that TV.", "Selecciona Permitir en ese televisor.", "Sélectionnez Autoriser sur cette TV-là.", "Wähle dort Zulassen aus.", "Selecione Permitir naquela TV.", "Seleziona Consenti su quella TV.");
         m("Replace this TV's setup with the one from %s?", "¿Cambiar la configuración de este televisor por la de %s?", "Remplacer la configuration de cette TV par celle de %s ?", "Einrichtung dieses Fernsehers durch die von %s ersetzen?", "Trocar a configuração desta TV pela de %s?", "Sostituire la configurazione di questa TV con quella di %s?");
         m("Copy this TV's setup to %s?", "¿Copiar la configuración de este televisor a %s?", "Copier la configuration de cette TV vers %s ?", "Einrichtung dieses Fernsehers auf %s kopieren?", "Copiar a configuração desta TV para %s?", "Copiare la configurazione di questa TV su %s?");
         m("This TV's settings, groups, own channels, Recent and stats are replaced.", "Se reemplazan los ajustes, grupos, canales propios, recientes y estadísticas de este televisor.", "Les réglages, groupes, chaînes perso, récents et statistiques de cette TV sont remplacés.", "Einstellungen, Gruppen, eigene Sender, Zuletzt gesehen und Statistik dieses Fernsehers werden ersetzt.", "As configurações, grupos, canais próprios, recentes e estatísticas desta TV são substituídos.", "Impostazioni, gruppi, canali propri, recenti e statistiche di questa TV vengono sostituiti.");
@@ -594,7 +610,7 @@ final class I18n {
         m("TV channels", "Canales de TV", "Chaînes TV", "TV-Sender", "Canais de TV", "Canali TV");
         m("Loading the channel list…\nThe first launch takes a little longer.", "Cargando la lista de canales…\nLa primera vez tarda un poco más.", "Chargement de la liste des chaînes…\nLe premier lancement est un peu plus long.", "Senderliste wird geladen…\nDer erste Start dauert etwas länger.", "Carregando a lista de canais…\nA primeira vez demora um pouco mais.", "Caricamento dell'elenco dei canali…\nIl primo avvio richiede un po' più di tempo.");
         m("Couldn't load the channel list.", "No se pudo cargar la lista de canales.", "Impossible de charger la liste des chaînes.", "Die Senderliste konnte nicht geladen werden.", "Não foi possível carregar a lista de canais.", "Impossibile caricare l'elenco dei canali.");
-        m("Check the internet connection, then choose “Refresh channel list”.", "Revisa la conexión a internet y elige «Actualizar la lista de canales».", "Vérifiez la connexion internet, puis choisissez « Actualiser la liste des chaînes ».", "Prüfe die Internetverbindung und wähle dann „Senderliste aktualisieren“.", "Verifique a conexão com a internet e escolha “Atualizar a lista de canais”.", "Controlla la connessione a internet, poi scegli «Aggiorna l'elenco dei canali».");
+        m("Check the internet connection, then select “Refresh channel list”.", "Revisa la conexión a internet y selecciona «Actualizar la lista de canales».", "Vérifiez la connexion internet, puis sélectionnez « Actualiser la liste des chaînes ».", "Prüfe die Internetverbindung und wähle dann „Senderliste aktualisieren“ aus.", "Verifique a conexão com a internet e selecione “Atualizar a lista de canais”.", "Controlla la connessione a internet, poi seleziona «Aggiorna l'elenco dei canali».");
         m("Loading radio stations…", "Cargando emisoras…", "Chargement des stations…", "Radiosender werden geladen…", "Carregando estações…", "Caricamento delle stazioni…");
         m("Sorting channels…", "Ordenando canales…", "Tri des chaînes…", "Sender werden sortiert…", "Organizando canais…", "Ordinamento dei canali…");
         m("Downloading the channel list (%s)…", "Descargando la lista de canales (%s)…", "Téléchargement de la liste des chaînes (%s)…", "Senderliste wird heruntergeladen (%s)…", "Baixando a lista de canais (%s)…", "Download dell'elenco dei canali (%s)…");
@@ -615,8 +631,8 @@ final class I18n {
         m("This channel isn't working right now.\nIt may be offline or blocked in your region.", "Este canal no funciona ahora mismo.\nPuede estar caído o bloqueado en tu región.", "Cette chaîne ne fonctionne pas pour le moment.\nElle est peut-être hors ligne ou bloquée dans votre région.", "Dieser Sender funktioniert gerade nicht.\nEr ist evtl. offline oder in deiner Region gesperrt.", "Este canal não está funcionando agora.\nPode estar fora do ar ou bloqueado na sua região.", "Questo canale non funziona al momento.\nPotrebbe essere offline o bloccato nella tua zona.");
         m("This station isn't working right now.\nIt may be offline or blocked in your region.", "Esta emisora no funciona ahora mismo.\nPuede estar caída o bloqueada en tu región.", "Cette station ne fonctionne pas pour le moment.\nElle est peut-être hors ligne ou bloquée dans votre région.", "Dieser Sender funktioniert gerade nicht.\nEr ist evtl. offline oder in deiner Region gesperrt.", "Esta estação não está funcionando agora.\nPode estar fora do ar ou bloqueada na sua região.", "Questa stazione non funziona al momento.\nPotrebbe essere offline o bloccata nella tua zona.");
         m("Press ▲ or ▼ for another one.", "Pulsa ▲ o ▼ para otro.", "Appuyez sur ▲ ou ▼ pour en changer.", "Drücke ▲ oder ▼ für einen anderen.", "Pressione ▲ ou ▼ para outro.", "Premi ▲ o ▼ per un altro.");
-        m("Paused  ·  press OK or Play to resume", "En pausa  ·  pulsa OK o Play para continuar", "En pause  ·  appuyez sur OK ou Play pour reprendre", "Pausiert  ·  OK oder Play drücken zum Fortsetzen", "Pausado  ·  pressione OK ou Play para continuar", "In pausa  ·  premi OK o Play per riprendere");
-        m("Paused  ·  press Play to resume", "En pausa  ·  pulsa Play para continuar", "En pause  ·  appuyez sur Play pour reprendre", "Pausiert  ·  Play drücken zum Fortsetzen", "Pausado  ·  pressione Play para continuar", "In pausa  ·  premi Play per riprendere");
+        m("Paused  ·  Press OK or Play to resume", "En pausa  ·  Pulsa OK o Play para continuar", "En pause  ·  Appuyez sur OK ou Play pour reprendre", "Pausiert  ·  OK oder Play drücken zum Fortsetzen", "Pausado  ·  Pressione OK ou Play para continuar", "In pausa  ·  Premi OK o Play per riprendere");
+        m("Paused  ·  Press Play to resume", "En pausa  ·  Pulsa Play para continuar", "En pause  ·  Appuyez sur Play pour reprendre", "Pausiert  ·  Play drücken zum Fortsetzen", "Pausado  ·  Pressione Play para continuar", "In pausa  ·  Premi Play per riprendere");
         m("Stream %d of %d", "Fuente %d de %d", "Flux %d sur %d", "Stream %d von %d", "Transmissão %d de %d", "Flusso %d di %d");
         m("▲ ▼  change channel", "▲ ▼  cambiar de canal", "▲ ▼  changer de chaîne", "▲ ▼  Sender wechseln", "▲ ▼  mudar de canal", "▲ ▼  cambia canale");
         m("▲ ▼  change station", "▲ ▼  cambiar de emisora", "▲ ▼  changer de station", "▲ ▼  Sender wechseln", "▲ ▼  mudar de estação", "▲ ▼  cambia stazione");
@@ -634,7 +650,7 @@ final class I18n {
         m("Hidden", "Oculto", "Masqué", "Ausgeblendet", "Oculto", "Nascosto");
         m("feed stopped updating", "la señal dejó de actualizarse", "le flux ne se met plus à jour", "Feed wird nicht mehr aktualisiert", "o sinal parou de atualizar", "il flusso non si aggiorna più");
         m("Live delay", "Retraso en directo", "Retard du direct", "Live-Verzögerung", "Atraso ao vivo", "Ritardo diretta");
-        m("Paused", "En pausa", "En pause", "Pausiert", "Em pausa", "In pausa");
+        m("Paused", "En pausa", "En pause", "Pausiert", "Pausado", "In pausa");
         m("Playback details in a corner of the screen", "Datos de reproducción en una esquina de la pantalla", "Détails de lecture dans un coin de l’écran", "Wiedergabedetails in einer Ecke des Bildschirms", "Detalhes da reprodução em um canto da tela", "Dettagli di riproduzione in un angolo dello schermo");
         m("Playback error", "Error de reproducción", "Erreur de lecture", "Wiedergabefehler", "Erro de reprodução", "Errore di riproduzione");
         m("Playing", "Reproduciendo", "Lecture", "Wiedergabe", "Reproduzindo", "In riproduzione");
@@ -656,28 +672,27 @@ final class I18n {
         m("About & updates", "Información y actualizaciones", "À propos et mises à jour", "Info & Updates", "Sobre e atualizações", "Info e aggiornamenti");
         m("Other TVs", "Otros televisores", "Autres téléviseurs", "Andere Fernseher", "Outras TVs", "Altri televisori");
         m("Sync & data", "Sincronización y datos", "Synchronisation et données", "Sync & Daten", "Sincronização e dados", "Sincronizzazione e dati");
-        m("Hold OK  ·  remove", "Mantén OK  ·  quitar", "Maintenir OK  ·  retirer", "OK halten  ·  entfernen", "Segure OK  ·  remover", "Tieni premuto OK  ·  rimuovi");
-        m("◀ ▶  ·  other filters", "◀ ▶  ·  otros filtros", "◀ ▶  ·  autres filtres", "◀ ▶  ·  andere Filter", "◀ ▶  ·  outros filtros", "◀ ▶  ·  altri filtri");
+        m("Hold OK  ·  remove", "Mantén OK  ·  quitar", "OK maintenu  ·  retirer", "OK halten  ·  entfernen", "Segure OK  ·  remover", "Tieni premuto OK  ·  rimuovi");
         m("◀ ▶  ·  more for this group", "◀ ▶  ·  más para este grupo", "◀ ▶  ·  plus pour ce groupe", "◀ ▶  ·  mehr für diese Gruppe", "◀ ▶  ·  mais para este grupo", "◀ ▶  ·  altro per questo gruppo");
-        m("◀ ▶  ·  move along the row", "◀ ▶  ·  moverse por la fila", "◀ ▶  ·  parcourir la rangée", "◀ ▶  ·  in der Reihe wechseln", "◀ ▶  ·  percorrer a fila", "◀ ▶  ·  scorrere la fila");
-        m("◀  ·  move along the row", "◀  ·  moverse por la fila", "◀  ·  parcourir la rangée", "◀  ·  in der Reihe wechseln", "◀  ·  percorrer a fila", "◀  ·  scorrere la fila");
-        m("▶  ·  move along the row", "▶  ·  moverse por la fila", "▶  ·  parcourir la rangée", "▶  ·  in der Reihe wechseln", "▶  ·  percorrer a fila", "▶  ·  scorrere la fila");
-        m("Hold ▲  filters and time zones", "Mantén ▲  filtros y zonas horarias", "Maintenir ▲  filtres et fuseaux horaires", "▲ halten  Filter und Zeitzonen", "Segure ▲  filtros e fusos horários", "Tieni premuto ▲  filtri e fusi orari");
+        m("◀ ▶  ·  navigate filters", "◀ ▶  ·  navegar por los filtros", "◀ ▶  ·  parcourir les filtres", "◀ ▶  ·  durch die Filter gehen", "◀ ▶  ·  navegar pelos filtros", "◀ ▶  ·  scorrere i filtri");
+        m("◀  ·  navigate filters", "◀  ·  navegar por los filtros", "◀  ·  parcourir les filtres", "◀  ·  durch die Filter gehen", "◀  ·  navegar pelos filtros", "◀  ·  scorrere i filtri");
+        m("▶  ·  navigate filters", "▶  ·  navegar por los filtros", "▶  ·  parcourir les filtres", "▶  ·  durch die Filter gehen", "▶  ·  navegar pelos filtros", "▶  ·  scorrere i filtri");
+        m("Hold ▲  navigate to filters and time zones", "Mantén ▲  ir a los filtros y zonas horarias", "▲ maintenu  aller aux filtres et fuseaux horaires", "▲ halten  zu Filtern und Zeitzonen", "Segure ▲  ir para os filtros e fusos horários", "Tieni premuto ▲  vai ai filtri e ai fusi orari");
         m("OK  ·  show time zones", "OK  ·  mostrar zonas horarias", "OK  ·  afficher les fuseaux horaires", "OK  ·  Zeitzonen zeigen", "OK  ·  mostrar fusos horários", "OK  ·  mostra i fusi orari");
         m("OK  ·  hide time zones", "OK  ·  ocultar zonas horarias", "OK  ·  masquer les fuseaux horaires", "OK  ·  Zeitzonen ausblenden", "OK  ·  ocultar fusos horários", "OK  ·  nascondi i fusi orari");
-        m("Hold OK  ·  zoom in", "Mantén OK  ·  acercar", "Maintenir OK  ·  rapprocher", "OK halten  ·  heranzoomen", "Segure OK  ·  aproximar", "Tieni premuto OK  ·  avvicina");
-        m("Hold OK  ·  zoom out", "Mantén OK  ·  alejar", "Maintenir OK  ·  éloigner", "OK halten  ·  herauszoomen", "Segure OK  ·  afastar", "Tieni premuto OK  ·  allontana");
-        m("OK  ·  choose", "OK  ·  elegir", "OK  ·  choisir", "OK  ·  auswählen", "OK  ·  escolher", "OK  ·  scegli");
+        m("Hold OK  ·  zoom in", "Mantén OK  ·  acercar", "OK maintenu  ·  rapprocher", "OK halten  ·  heranzoomen", "Segure OK  ·  aproximar", "Tieni premuto OK  ·  avvicina");
+        m("Hold OK  ·  zoom out", "Mantén OK  ·  alejar", "OK maintenu  ·  éloigner", "OK halten  ·  herauszoomen", "Segure OK  ·  afastar", "Tieni premuto OK  ·  allontana");
+        m("OK  select", "OK  seleccionar", "OK  sélectionner", "OK  auswählen", "OK  selecionar", "OK  seleziona");
 
         // ---- Globe
-        m("Pick a country", "Elige un país", "Choisissez un pays", "Wähle ein Land", "Escolha um país", "Scegli un paese");
+        m("Select a country", "Selecciona un país", "Sélectionnez un pays", "Wähle ein Land aus", "Selecione um país", "Seleziona un paese");
         m("◀ ▲ ▼ ▶  next country", "◀ ▲ ▼ ▶  país siguiente", "◀ ▲ ▼ ▶  pays suivant", "◀ ▲ ▼ ▶  nächstes Land", "◀ ▲ ▼ ▶  próximo país", "◀ ▲ ▼ ▶  paese successivo");
         m("OK  open   ·   BACK  close", "OK  abrir   ·   ATRÁS  cerrar", "OK  ouvrir   ·   RETOUR  fermer", "OK  öffnen   ·   ZURÜCK  schließen", "OK  abrir   ·   VOLTAR  fechar", "OK  apri   ·   INDIETRO  chiudi");
-        m("▼  back to the globe", "▼  volver al globo", "▼  retour au globe", "▼  zurück zum Globus", "▼  voltar ao globo", "▼  torna al globo");
-        m("▲ ▼  back to the globe", "▲ ▼  volver al globo", "▲ ▼  retour au globe", "▲ ▼  zurück zum Globus", "▲ ▼  voltar ao globo", "▲ ▼  torna al globo");
-        m("▲ ▼ ▶  back to the globe", "▲ ▼ ▶  volver al globo", "▲ ▼ ▶  retour au globe", "▲ ▼ ▶  zurück zum Globus", "▲ ▼ ▶  voltar ao globo", "▲ ▼ ▶  torna al globo");
+        m("▼  navigate to the globe", "▼  ir al globo", "▼  aller au globe", "▼  zum Globus", "▼  ir para o globo", "▼  vai al globo");
+        m("▲ ▼  navigate to the globe", "▲ ▼  ir al globo", "▲ ▼  aller au globe", "▲ ▼  zum Globus", "▲ ▼  ir para o globo", "▲ ▼  vai al globo");
+        m("▲ ▼ ▶  navigate to the globe", "▲ ▼ ▶  ir al globo", "▲ ▼ ▶  aller au globe", "▲ ▼ ▶  zum Globus", "▲ ▼ ▶  ir para o globo", "▲ ▼ ▶  vai al globo");
         m("No channels match these filters", "Ningún canal coincide con estos filtros", "Aucune chaîne ne correspond à ces filtres", "Keine Sender passen zu diesen Filtern", "Nenhum canal corresponde a estes filtros", "Nessun canale corrisponde a questi filtri");
-        m("▲ at the top  ·  TV or radio", "▲ arriba del todo  ·  TV o radio", "▲ tout en haut  ·  TV ou radio", "▲ ganz oben  ·  TV oder Radio", "▲ no topo  ·  TV ou rádio", "▲ in cima  ·  TV o radio");
+        m("▲ at the top  ·  navigate to TV or Radio", "▲ arriba del todo  ·  ir a TV o radio", "▲ tout en haut  ·  aller à TV ou radio", "▲ ganz oben  ·  zu TV oder Radio", "▲ no topo  ·  ir para TV ou rádio", "▲ in cima  ·  vai a TV o radio");
         m("▲ ▼  next country", "▲ ▼  país siguiente", "▲ ▼  pays suivant", "▲ ▼  nächstes Land", "▲ ▼  próximo país", "▲ ▼  paese successivo");
         m("OK  what you played there   ·   BACK  close", "OK  lo que viste allí   ·   ATRÁS  cerrar", "OK  ce que vous y avez lu   ·   RETOUR  fermer", "OK  was du dort gespielt hast   ·   ZURÜCK  schließen", "OK  o que você reproduziu lá   ·   VOLTAR  fechar", "OK  cosa hai riprodotto lì   ·   INDIETRO  chiudi");
 
@@ -802,24 +817,23 @@ final class I18n {
 
         // ---- On-screen key hints
         m("OK  ·  open", "OK  ·  abrir", "OK  ·  ouvrir", "OK  ·  öffnen", "OK  ·  abrir", "OK  ·  apri");
-        m("▶  ·  go into the list", "▶  ·  entrar en la lista", "▶  ·  aller dans la liste", "▶  ·  in die Liste", "▶  ·  entrar na lista", "▶  ·  vai all'elenco");
+        m("▶  ·  navigate to the list", "▶  ·  ir a la lista", "▶  ·  aller à la liste", "▶  ·  zur Liste", "▶  ·  ir para a lista", "▶  ·  vai all'elenco");
         m("BACK  ·  close the menu", "ATRÁS  ·  cerrar el menú", "RETOUR  ·  fermer le menu", "ZURÜCK  ·  Menü schließen", "VOLTAR  ·  fechar o menu", "INDIETRO  ·  chiudi il menu");
         m("▶ or BACK  ·  close the menu", "▶ o ATRÁS  ·  cerrar el menú", "▶ ou RETOUR  ·  fermer le menu", "▶ oder ZURÜCK  ·  Menü schließen", "▶ ou VOLTAR  ·  fechar o menu", "▶ o INDIETRO  ·  chiudi il menu");
         m("BACK  ·  exit", "ATRÁS  ·  salir", "RETOUR  ·  quitter", "ZURÜCK  ·  beenden", "VOLTAR  ·  sair", "INDIETRO  ·  esci");
         m("◀  ·  show the menu", "◀  ·  mostrar el menú", "◀  ·  afficher le menu", "◀  ·  Menü zeigen", "◀  ·  mostrar o menu", "◀  ·  mostra il menu");
         m("◀ or BACK  ·  show the menu", "◀ o ATRÁS  ·  mostrar el menú", "◀ ou RETOUR  ·  afficher le menu", "◀ oder ZURÜCK  ·  Menü zeigen", "◀ ou VOLTAR  ·  mostrar o menu", "◀ o INDIETRO  ·  mostra il menu");
         m("BACK  ·  show the menu", "ATRÁS  ·  mostrar el menú", "RETOUR  ·  afficher le menu", "ZURÜCK  ·  Menü zeigen", "VOLTAR  ·  mostrar o menu", "INDIETRO  ·  mostra il menu");
-        m("▲ at the top  ·  choose, sort or edit the group", "▲ arriba del todo  ·  elegir, ordenar o editar el grupo", "▲ tout en haut  ·  choisir, trier ou modifier le groupe", "▲ ganz oben  ·  Gruppe wählen, sortieren oder bearbeiten", "▲ no topo  ·  escolher, ordenar ou editar o grupo", "▲ in cima  ·  scegli, ordina o modifica il gruppo");
-        m("▲ at the top  ·  choose or edit the group", "▲ arriba del todo  ·  elegir o editar el grupo", "▲ tout en haut  ·  choisir ou modifier le groupe", "▲ ganz oben  ·  Gruppe wählen oder bearbeiten", "▲ no topo  ·  escolher ou editar o grupo", "▲ in cima  ·  scegli o modifica il gruppo");
-        m("▲ at the top  ·  go to the filters", "▲ arriba del todo  ·  ir a los filtros", "▲ tout en haut  ·  aller aux filtres", "▲ ganz oben  ·  zu den Filtern", "▲ no topo  ·  ir para os filtros", "▲ in cima  ·  vai ai filtri");
+        m("▲ at the top  ·  select, sort or edit the group", "▲ arriba del todo  ·  seleccionar, ordenar o editar el grupo", "▲ tout en haut  ·  sélectionner, trier ou modifier le groupe", "▲ ganz oben  ·  Gruppe auswählen, sortieren oder bearbeiten", "▲ no topo  ·  selecionar, ordenar ou editar o grupo", "▲ in cima  ·  seleziona, ordina o modifica il gruppo");
+        m("▲ at the top  ·  select or edit the group", "▲ arriba del todo  ·  seleccionar o editar el grupo", "▲ tout en haut  ·  sélectionner ou modifier le groupe", "▲ ganz oben  ·  Gruppe auswählen oder bearbeiten", "▲ no topo  ·  selecionar ou editar o grupo", "▲ in cima  ·  seleziona o modifica il gruppo");
+        m("▲ at the top  ·  navigate to filters", "▲ arriba del todo  ·  ir a los filtros", "▲ tout en haut  ·  aller aux filtres", "▲ ganz oben  ·  zu den Filtern", "▲ no topo  ·  ir para os filtros", "▲ in cima  ·  vai ai filtri");
         m("Hold ▲ ▼  ·  jump by letter", "Mantén ▲ ▼  ·  saltar por letra", "▲ ▼ maintenu  ·  sauter par lettre", "▲ ▼ halten  ·  nach Buchstaben springen", "Segure ▲ ▼  ·  pular por letra", "Tieni premuto ▲ ▼  ·  salta per lettera");
         m("◀ ▶  ·  TV or Radio", "◀ ▶  ·  TV o Radio", "◀ ▶  ·  TV ou Radio", "◀ ▶  ·  TV oder Radio", "◀ ▶  ·  TV ou Rádio", "◀ ▶  ·  TV o Radio");
-        m("▶  ·  filters", "▶  ·  filtros", "▶  ·  filtres", "▶  ·  Filter", "▶  ·  filtros", "▶  ·  filtri");
-        m("▼  ·  back to the menu", "▼  ·  volver al menú", "▼  ·  retour au menu", "▼  ·  zurück zum Menü", "▼  ·  voltar ao menu", "▼  ·  torna al menu");
+        m("▶  ·  navigate to filters", "▶  ·  ir a los filtros", "▶  ·  aller aux filtres", "▶  ·  zu den Filtern", "▶  ·  ir para os filtros", "▶  ·  vai ai filtri");
+        m("▼  ·  navigate to the menu", "▼  ·  ir al menú", "▼  ·  aller au menu", "▼  ·  zum Menü", "▼  ·  ir para o menu", "▼  ·  vai al menu");
         m("OK  ·  search", "OK  ·  buscar", "OK  ·  rechercher", "OK  ·  suchen", "OK  ·  pesquisar", "OK  ·  cerca");
-        m("Type a name, then ✓ on the keyboard", "Escribe un nombre y pulsa ✓ en el teclado", "Tapez un nom, puis ✓ sur le clavier", "Namen eingeben, dann ✓ auf der Tastatur", "Digite um nome e depois ✓ no teclado", "Scrivi un nome, poi ✓ sulla tastiera");
-        m("▼  ·  results", "▼  ·  resultados", "▼  ·  résultats", "▼  ·  Ergebnisse", "▼  ·  resultados", "▼  ·  risultati");
-        m("▼  ·  back to the list", "▼  ·  volver a la lista", "▼  ·  retour à la liste", "▼  ·  zurück zur Liste", "▼  ·  voltar à lista", "▼  ·  torna all'elenco");
+        m("▼  ·  navigate to results", "▼  ·  ir a los resultados", "▼  ·  aller aux résultats", "▼  ·  zu den Ergebnissen", "▼  ·  ir para os resultados", "▼  ·  vai ai risultati");
+        m("▼  ·  navigate to the list", "▼  ·  ir a la lista", "▼  ·  aller à la liste", "▼  ·  zur Liste", "▼  ·  ir para a lista", "▼  ·  vai all'elenco");
 
         m("Show captions", "Mostrar subtítulos", "Afficher les sous-titres", "Untertitel anzeigen", "Mostrar legendas", "Mostra sottotitoli");
         m("Size", "Tamaño", "Taille", "Größe", "Tamanho", "Dimensione");
@@ -862,18 +876,18 @@ final class I18n {
         m("Over the internet", "Por internet", "Sur Internet", "Über das Internet", "Pela internet", "Su Internet");
         m("Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Las listas vienen de iptv-org, Free-TV y Famelack (en GitHub) y radio-browser.info, que también recibe tus búsquedas de radio. Las emisiones, los logos y las portadas de las canciones vienen de sus propios servidores; las guías de programación, de GitHub y epg.kanya.io; las actualizaciones, de GitHub. Como cualquier web, pueden ver tu dirección de internet.", "Les listes viennent d'iptv-org, de Free-TV et de Famelack (sur GitHub) et de radio-browser.info, qui reçoit aussi vos recherches de radios. Les flux, les logos et les pochettes des chansons viennent de leurs propres serveurs, les guides des programmes de GitHub et d'epg.kanya.io, les mises à jour de GitHub. Comme tout site web, ils peuvent voir votre adresse Internet.", "Senderlisten kommen von iptv-org, Free-TV und Famelack (auf GitHub) und radio-browser.info, das auch deine Radiosuchen erhält. Streams, Logos und Song-Cover kommen von ihren eigenen Servern, Programmübersichten von GitHub und epg.kanya.io, Updates von GitHub. Wie jede Website können sie deine Internetadresse sehen.", "As listas vêm do iptv-org, do Free-TV e do Famelack (no GitHub) e do radio-browser.info, que também recebe suas buscas de rádio. Transmissões, logos e capas das músicas vêm dos próprios servidores; guias de programação, do GitHub e do epg.kanya.io; atualizações, do GitHub. Como qualquer site, eles podem ver seu endereço de internet.", "Gli elenchi vengono da iptv-org, Free-TV e Famelack (su GitHub) e da radio-browser.info, che riceve anche le tue ricerche radio. Flussi, loghi e copertine dei brani vengono dai rispettivi server, le guide TV da GitHub ed epg.kanya.io, gli aggiornamenti da GitHub. Come ogni sito, possono vedere il tuo indirizzo Internet.");
         m("On your home network", "En tu red doméstica", "Sur votre réseau domestique", "In deinem Heimnetz", "Na sua rede doméstica", "Sulla tua rete di casa");
-        m("While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats and Recent, change settings, add channels and download backups.",
-                "Mientras WorldTV está abierto, cualquier dispositivo de casa puede usar el sitio web complementario: ver el nombre, el modelo, la versión de Android y la dirección en la red doméstica de este televisor, ver las estadísticas y Recientes, cambiar los ajustes, añadir canales y descargar copias de seguridad.",
-                "Quand WorldTV est ouvert, tout appareil de la maison peut utiliser le site web compagnon : voir le nom, le modèle, la version d'Android et l'adresse sur le réseau domestique de ce téléviseur, voir les statistiques et Récents, modifier les réglages, ajouter des chaînes et télécharger des sauvegardes.",
-                "Solange WorldTV offen ist, kann jedes Gerät im Heimnetz die Begleit-Website nutzen: Name, Modell, Android-Version und Heimnetz-Adresse dieses Fernsehers sowie Statistiken und Zuletzt gesehen ansehen, Einstellungen ändern, Sender hinzufügen und Backups herunterladen.",
-                "Enquanto o WorldTV está aberto, qualquer aparelho da casa pode usar o site complementar: ver o nome, o modelo, a versão do Android e o endereço na rede doméstica desta TV, ver as estatísticas e Recentes, mudar as configurações, adicionar canais e baixar backups.",
-                "Quando WorldTV è aperto, ogni dispositivo di casa può usare il sito web associato: vedere nome, modello, versione di Android e indirizzo sulla rete di casa di questo televisore, vedere statistiche e Recenti, cambiare le impostazioni, aggiungere canali e scaricare i backup.");
-        m("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you choose Allow on this TV.",
-                "Otros televisores de casa con WorldTV pueden ver el nombre, el modelo y el número de grupos de este televisor. Solo reciben o reemplazan su configuración después de que elijas Permitir en este televisor.",
-                "Les autres téléviseurs de la maison avec WorldTV peuvent voir le nom, le modèle et le nombre de groupes de ce téléviseur. Ils ne reçoivent ou ne remplacent sa configuration qu'après que vous avez choisi Autoriser sur ce téléviseur.",
-                "Andere Fernseher im Heimnetz mit WorldTV sehen Name, Modell und Anzahl der Gruppen dieses Fernsehers. Sie erhalten oder ersetzen seine Einrichtung erst, wenn du auf diesem Fernseher Zulassen wählst.",
-                "Outras TVs da casa com o WorldTV podem ver o nome, o modelo e o número de grupos desta TV. Elas só recebem ou substituem a configuração dela depois que você escolhe Permitir nesta TV.",
-                "Gli altri televisori di casa con WorldTV possono vedere nome, modello e numero di gruppi di questo televisore. Ne ricevono o sostituiscono la configurazione solo dopo che hai scelto Consenti su questo televisore.");
+        m("While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats, change settings, add channels and download backups.",
+                "Mientras WorldTV está abierto, cualquier dispositivo de casa puede usar el sitio web complementario: ver el nombre, el modelo, la versión de Android y la dirección en la red doméstica de este televisor, ver las estadísticas, cambiar los ajustes, añadir canales y descargar copias de seguridad.",
+                "Quand WorldTV est ouvert, tout appareil de la maison peut utiliser le site web compagnon : voir le nom, le modèle, la version d'Android et l'adresse sur le réseau domestique de ce téléviseur, voir les statistiques, modifier les réglages, ajouter des chaînes et télécharger des sauvegardes.",
+                "Solange WorldTV offen ist, kann jedes Gerät im Heimnetz die Begleit-Website nutzen: Name, Modell, Android-Version und Heimnetz-Adresse dieses Fernsehers sowie Statistiken ansehen, Einstellungen ändern, Sender hinzufügen und Backups herunterladen.",
+                "Enquanto o WorldTV está aberto, qualquer aparelho da casa pode usar o site complementar: ver o nome, o modelo, a versão do Android e o endereço na rede doméstica desta TV, ver as estatísticas, mudar as configurações, adicionar canais e baixar backups.",
+                "Quando WorldTV è aperto, ogni dispositivo di casa può usare il sito web associato: vedere nome, modello, versione di Android e indirizzo sulla rete di casa di questo televisore, vedere le statistiche, cambiare le impostazioni, aggiungere canali e scaricare i backup.");
+        m("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you select Allow on this TV.",
+                "Otros televisores de casa con WorldTV pueden ver el nombre, el modelo y el número de grupos de este televisor. Solo reciben o reemplazan su configuración después de que selecciones Permitir en este televisor.",
+                "Les autres téléviseurs de la maison avec WorldTV peuvent voir le nom, le modèle et le nombre de groupes de ce téléviseur. Ils ne reçoivent ou ne remplacent sa configuration qu'après que vous avez sélectionné Autoriser sur ce téléviseur.",
+                "Andere Fernseher im Heimnetz mit WorldTV sehen Name, Modell und Anzahl der Gruppen dieses Fernsehers. Sie erhalten oder ersetzen seine Einrichtung erst, wenn du auf diesem Fernseher Zulassen auswählst.",
+                "Outras TVs da casa com o WorldTV podem ver o nome, o modelo e o número de grupos desta TV. Elas só recebem ou substituem a configuração dela depois que você seleciona Permitir nesta TV.",
+                "Gli altri televisori di casa con WorldTV possono vedere nome, modello e numero di gruppi di questo televisore. Ne ricevono o sostituiscono la configurazione solo dopo che hai selezionato Consenti su questo televisore.");
         m("WorldTV hosts no video or audio", "WorldTV no aloja vídeo ni audio", "WorldTV n'héberge ni vidéo ni audio", "WorldTV hostet weder Video noch Audio", "O WorldTV não hospeda vídeo nem áudio", "WorldTV non ospita video né audio");
         m("It only plays publicly listed streams.", "Solo reproduce fuentes públicas.", "Il lit seulement des flux publics.", "Es spielt nur öffentlich gelistete Streams.", "Só toca transmissões públicas.", "Riproduce solo flussi pubblici.");
 

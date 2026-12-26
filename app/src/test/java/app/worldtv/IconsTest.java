@@ -134,7 +134,7 @@ public class IconsTest {
             String emoji = keys.next();
             assertEquals(emoji, Icons.TABLE[Icons.find(emoji, 0)][1], icons.getString(emoji));
         }
-        StringBuilder shown = new StringBuilder(Channel.lockedText()).append("📁"); // Groups & Recent: a group's name
+        StringBuilder shown = new StringBuilder(Channel.lockedText()).append("📁"); // another TV's number of groups, in the list of TVs to sync with
         for (String[] section : MainActivity.SETTINGS_ICONS) shown.append(section[1]);
         shown.append(CompanionPage.HTML);
         for (int at = 0; at < shown.length(); at += Character.charCount(Character.codePointAt(shown, at))) {

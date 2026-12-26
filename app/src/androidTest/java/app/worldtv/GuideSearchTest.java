@@ -76,12 +76,12 @@ public class GuideSearchTest {
             }));
             if (Build.VERSION.SDK_INT >= 30) assertFalse("the keyboard mustn't open by itself", keyboard(scenario)); // older versions don't say
             String keys = keys(scenario);
-            assertTrue("the keys: " + keys, keys.startsWith("OK search Type a name, then ✓ on the keyboard ▶ filters ▼ results ◀ show the menu"));
+            assertTrue("the keys: " + keys, keys.startsWith("OK Search ▶ Navigate to filters ▼ Navigate to results ◀ Show the menu"));
 
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ should go to the country", onFilter(scenario, 0));
             assertEquals("the highlight beside it", "icon", search(scenario));
-            assertTrue("the keys: " + keys(scenario), keys(scenario).startsWith("OK choose ◀ ▶ move along the row ▼ results"));
+            assertTrue("the keys: " + keys(scenario), keys(scenario).startsWith("OK Select ◀ ▶ Navigate filters ▼ Navigate to results"));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ should go back to the search", on(scenario));
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);

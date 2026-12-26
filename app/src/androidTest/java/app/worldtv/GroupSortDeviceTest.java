@@ -371,13 +371,13 @@ public class GroupSortDeviceTest {
                 Reach.channelList(a).setSelection(0);
             });
             assertTrue(Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario,
-                    a -> keysSay(a, "▲ at the top  ·  choose, sort or edit the group") && keysSay(a, "Hold OK  ·  move it, or change its groups")));
+                    a -> keysSay(a, "▲ at the top  ·  select, sort or edit the group") && keysSay(a, "Hold OK  ·  move it, or change its groups")));
             for (String tag : new String[]{"group", "sort", "edit", "multi", "random"}) {
                 scenario.onActivity(a -> chip(a, false, tag).requestFocus());
-                String ok = tag.equals("multi") ? "OK  ·  open" : tag.equals("random") ? "OK  ·  play something from this list" : "OK  ·  choose";
+                String ok = tag.equals("multi") ? "OK  ·  open" : tag.equals("random") ? "OK  ·  play something from this list" : "OK  select";
                 assertTrue(tag + ": " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keysSay(a, ok)
-                        && keysSay(a, "◀ ▶  ·  more for this group") && keysSay(a, "▼  ·  back to the list")
-                        && !keysSay(a, "▼  ·  results") && !keysSay(a, "◀ ▶  ·  move along the row")));
+                        && keysSay(a, "◀ ▶  ·  more for this group") && keysSay(a, "▼  ·  navigate to the list")
+                        && !keysSay(a, "▼  ·  navigate to results") && !keysSay(a, "◀ ▶  ·  navigate filters")));
             }
             scenario.onActivity(a -> {
                 Reach.call(a, "longPressRow", 0);
@@ -394,8 +394,8 @@ public class GroupSortDeviceTest {
                     Reach.call(a, "chooseGroup", ONE, true);
                     chip(a, true, "sort").requestFocus();
                 });
-                assertTrue(Reach.read(scenario, a -> popKeys(a)), Reach.waitFor(scenario, a -> popKeys(a).contains(KeyHints.row(I18n.t("OK  ·  choose"),
-                        I18n.t("◀ ▶  ·  more for this group"), I18n.t("▼  ·  back to the list"), I18n.t("BACK  ·  close")).toString())));
+                assertTrue(Reach.read(scenario, a -> popKeys(a)), Reach.waitFor(scenario, a -> popKeys(a).contains(KeyHints.row(I18n.t("OK  select"),
+                        I18n.t("◀ ▶  ·  more for this group"), I18n.t("▼  ·  navigate to the list"), I18n.t("BACK  ·  close")).toString())));
             } finally {
                 scenario.onActivity(a -> {
                     if ((boolean) Reach.call(a, "splitPickerShowing")) Reach.call(a, "hideSplitPicker");
@@ -530,7 +530,7 @@ public class GroupSortDeviceTest {
                 Reach.channelList(a).setSelection(0);
             });
             assertTrue(Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario,
-                    a -> keysSay(a, "▲ at the top  ·  choose or edit the group") && !keysSay(a, "▲ at the top  ·  choose, sort or edit the group")));
+                    a -> keysSay(a, "▲ at the top  ·  select or edit the group") && !keysSay(a, "▲ at the top  ·  select, sort or edit the group")));
             scenario.onActivity(a -> {
                 ((ChannelGroups) Reach.field(a, "channelGroups")).toggle(ONE, several, 1);
                 Reach.call(a, "groupsChanged");
@@ -541,7 +541,7 @@ public class GroupSortDeviceTest {
                 assertEquals(Arrays.asList("group", "sort", "edit", "multi"), tags);
             });
             assertTrue(Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario,
-                    a -> keysSay(a, "▲ at the top  ·  choose, sort or edit the group")));
+                    a -> keysSay(a, "▲ at the top  ·  select, sort or edit the group")));
         }
     }
 

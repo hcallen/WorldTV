@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
@@ -134,6 +135,89 @@ public class LeftMenuTest {
             });
             assertEquals("every Settings section name should start at the same place", "lined up", starts.get());
         }
+    }
+
+    /**
+     * Owner (2026-12-26): "when going into settings, and then into one of the settings sections, can you collapse
+     * the settings menu like the left pane does. make sure that the two panes don't overlap eachother and look weird.
+     * Also, can the icons for the two menus line up". With the highlight in a section's settings the sections are a
+     * rail of their icons, as wide as the menu's, right beside it and before the settings, which get the room; back
+     * on the sections they are open with their names again. Open or folded, each section's icon is level with the
+     * menu's entry in that row.
+     */
+    @Test
+    public void settingsSectionsFoldToARailOfIconsLevelWithTheMenus() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario, "the TV menu never loaded", a -> true, "the left menu never laid out",
+                    a -> Reach.leftMenu(a).getChildCount() == Reach.leftMenu(a).getCount() && Reach.leftMenu(a).getChildAt(0).getHeight() > 0);
+            scenario.onActivity(a -> Reach.call(a, "showSettings"));
+            waitForSettings(scenario, nav -> nav.get(nav.size() - 1).getLayout() != null && nav.get(0).hasFocus());
+            String open = Reach.waitForQuiet(() -> Reach.read(scenario, LeftMenuTest::settingsPanes), 300, 5000);
+            int[] wide = Reach.read(scenario, a -> new int[]{Reach.place((View) Reach.field(a, "settingsSide")).width(),
+                    Reach.place((View) Reach.field(a, "settingsScroll")).width(), Reach.place((View) Reach.field(a, "leftPane")).width()});
+            assertTrue("open, the sections say their names: " + open, open.contains("names") && !open.contains("icons only"));
+            assertTrue("open: " + open, open.endsWith("in a row, level"));
+
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT); // into the section's settings
+            assertTrue("the highlight never went into the section", Reach.waitFor(scenario, a -> a.getCurrentFocus() != null && !nav(a).contains(a.getCurrentFocus())));
+            String folded = Reach.waitForQuiet(() -> Reach.read(scenario, LeftMenuTest::settingsPanes), 300, 5000);
+            int[] narrow = Reach.read(scenario, a -> new int[]{Reach.place((View) Reach.field(a, "settingsSide")).width(),
+                    Reach.place((View) Reach.field(a, "settingsScroll")).width()});
+            assertTrue("in a section the sections show their icons alone: " + folded, folded.contains("icons only") && !folded.contains("names"));
+            assertTrue("folded: " + folded, folded.endsWith("in a row, level"));
+            assertEquals("the sections' rail is as wide as the menu's", wide[2], narrow[0]);
+            assertTrue("the open sections are wider than their rail: " + wide[0] + " and " + narrow[0], wide[0] > 2 * narrow[0]);
+            assertEquals("the settings get the room the sections gave up", wide[1] + wide[0] - narrow[0], narrow[1]);
+
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT); // back to the sections
+            assertTrue("the highlight never came back to the sections", Reach.waitFor(scenario, a -> nav(a).contains(a.getCurrentFocus())));
+            assertEquals("open again as before", open, Reach.waitForQuiet(() -> Reach.read(scenario, LeftMenuTest::settingsPanes), 300, 5000));
+            scenario.onActivity(a -> Reach.call(a, "hideSettings"));
+        }
+    }
+
+    /**
+     * How the menu's rail, Settings' sections and the settings stand: whether the sections show names or icons only,
+     * then "in a row, level" when each pane starts where the one before ends and every section's icon is at the
+     * height of the menu's entry in the same row and in the middle of its rail when folded; else what is wrong.
+     */
+    private static String settingsPanes(MainActivity a) {
+        Rect menu = Reach.place((View) Reach.field(a, "leftPane")), sections = Reach.place((View) Reach.field(a, "settingsSide"));
+        Rect settings = Reach.place((View) Reach.field(a, "settingsScroll"));
+        List<TextView> nav = nav(a);
+        StringBuilder out = new StringBuilder();
+        boolean iconsOnly = true, names = true;
+        for (TextView item : nav) {
+            boolean icon = !item.getText().toString().contains(" ");
+            iconsOnly &= icon;
+            names &= !icon && item.getText().toString().trim().length() > 4;
+        }
+        out.append(iconsOnly ? "icons only" : names ? "names" : "a mix of names and icons").append(", ");
+        if (menu.right != sections.left) return out + "the sections start at " + sections.left + ", the menu ends at " + menu.right;
+        if (settings.left < sections.right) return out + "the settings start at " + settings.left + ", under the sections, which end at " + sections.right;
+        if (settings.left - sections.right > menu.width()) return out + "a gap of " + (settings.left - sections.right) + " before the settings";
+        int logoY = Reach.place(((ViewGroup) Reach.field(a, "menuHeader")).getChildAt(0)).centerY();
+        int headingY = glyphMiddleY((TextView) Reach.field(a, "settingsHeading"));
+        if (Math.abs(logoY - headingY) > 2) return out + "Settings' own icon is at " + headingY + ", the menu's logo at " + logoY;
+        ListView list = Reach.leftMenu(a);
+        if (list.getChildCount() < nav.size()) return out + "the menu has fewer rows than Settings has sections";
+        for (int i = 0; i < nav.size(); i++) {
+            TextView entry = label(list.getChildAt(i)), item = nav.get(i);
+            int menuY = glyphMiddleY(entry), sectionY = glyphMiddleY(item);
+            if (Math.abs(menuY - sectionY) > 1) return out + "section " + i + "'s icon is at " + sectionY + ", the menu's at " + menuY;
+            if (iconsOnly) {
+                // A name that can scroll is laid out on a very wide line, shown from where it is scrolled to.
+                int x = Reach.place(item).left + item.getTotalPaddingLeft() - item.getScrollX()
+                        + Math.round((item.getLayout().getLineLeft(0) + item.getLayout().getLineRight(0)) / 2);
+                if (Math.abs(x - sections.centerX()) > 1) return out + "section " + i + "'s icon is at " + x + " across, its rail's middle at " + sections.centerX();
+            }
+        }
+        return out + "in a row, level";
+    }
+
+    /** The height on screen of the middle of a text's first line, where its icon is. */
+    private static int glyphMiddleY(TextView t) {
+        return Reach.place(t).top + t.getTotalPaddingTop() + (t.getLayout().getLineTop(0) + t.getLayout().getLineBottom(0)) / 2;
     }
 
     /**

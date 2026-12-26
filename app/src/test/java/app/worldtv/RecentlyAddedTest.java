@@ -614,6 +614,77 @@ public class RecentlyAddedTest {
                 && asked.get(1).contains("&fallbackseconds=" + DAY / 1000 + "&"));
     }
 
+    /** A change as the directory's log has it: with its own id, by which the log is read on from it. */
+    private static String change(int n, String station, String source, String at) {
+        return change(station, source, at).replace("{", "{\"changeuuid\":\"c" + n + "\",");
+    }
+
+    /**
+     * Serves a log of {@code total} changes dated in December 2026, {@link RadioRepository#MAX_CHANGES} at a time:
+     * from its start when asked from a change it doesn't know, else from the one after. The stations it calls new
+     * are {@code added}, by the number of their change; when {@code endless}, it never comes to an end.
+     */
+    private RadioRepository busyDirectory(int total, List<Integer> added, boolean endless) throws IOException {
+        server.close();
+        server = TestServer.start(r -> {
+            asked.add(r.path);
+            if (!r.path.startsWith("/json/stations/changed")) return TestServer.reply(200, "Content-Type: application/json\r\n", "[" + String.join(",", stations) + "]");
+            String from = r.path.replaceFirst(".*lastchangeuuid=([^&]*)&.*", "$1");
+            int start = from.matches("c\\d+") ? Integer.parseInt(from.substring(1)) + 1 : 0;
+            List<String> page = new ArrayList<>();
+            for (int i = start; i < start + RadioRepository.MAX_CHANGES && (endless || i < total); i++) {
+                page.add(change(i, "s" + i, added.contains(i) ? "new" : "tag-replace", String.format("2026-12-%02dT12:00:00Z", 14 + i % 7)));
+            }
+            return TestServer.reply(200, "Content-Type: application/json\r\n", "[" + String.join(",", page) + "]");
+        });
+        RadioRepository radio = new RadioRepository(null, "http://127.0.0.1:" + server.getLocalPort());
+        radio.clock = () -> java.time.Instant.parse("2026-12-20T20:00:00Z").toEpochMilli();
+        radio.setMaxAge(7 * DAY); // as long as stations are new for, the settings a TV starts with: no shorter log to fall back on
+        radio.setNewFor(7 * DAY);
+        return radio;
+    }
+
+    private List<String> logsAskedFrom() {
+        List<String> from = new ArrayList<>();
+        for (String path : asked) {
+            if (path.startsWith("/json/stations/changed")) from.add(path.replaceFirst(".*lastchangeuuid=([^&]*)&.*", "$1"));
+        }
+        return from;
+    }
+
+    /**
+     * A week with more changes than the directory gives at once (found 2026-12-26: 26,000 in the week, and a TV asking
+     * for the first time, with the settings it starts with, had no new stations at all, only "Couldn't load this
+     * list"): the log is read on from where each reading ended, and the new stations of every part are found.
+     */
+    @Test
+    public void aBusyWeeksLogIsReadOnFromWhereItEnded() throws Exception {
+        int max = RadioRepository.MAX_CHANGES, total = 2 * max + 3;
+        stations.addAll(Arrays.asList(station("s5", "FR", "In the first part"), station("s" + (max + 7), "DE", "In the second"),
+                station("s" + (2 * max + 2), "NZ", "In the last")));
+        RadioRepository radio = busyDirectory(total, Arrays.asList(5, max + 7, 2 * max + 2), false);
+        List<String> names = Fakes.names(radio.added());
+        Collections.sort(names);
+        assertEquals(Arrays.asList("In the first part", "In the last", "In the second"), names);
+        List<String> from = logsAskedFrom();
+        assertEquals("three readings: " + from, 3, from.size());
+        assertFalse("the first from a change the directory can't know, so by the seconds: " + from, from.get(0).matches("c\\d+"));
+        assertEquals("then on from the last change of each reading", Arrays.asList("c" + (max - 1), "c" + (2 * max - 1)), from.subList(1, 3));
+    }
+
+    /** A log that has no end is given up after so many readings, like a directory that can't be reached. */
+    @Test
+    public void aLogWithoutEndIsReadOnlySoManyTimes() throws Exception {
+        RadioRepository radio = busyDirectory(0, Collections.emptyList(), true);
+        try {
+            radio.added();
+            fail("an endless log was taken for what is new");
+        } catch (IOException expected) {
+            // no new stations to be had
+        }
+        assertEquals("ten readings, no more", 10, logsAskedFrom().size());
+    }
+
     /** New stations past the first page are found too, and no page is asked for once all of them have been. */
     @Test
     public void newStationsAreLookedForOnlyAsFarAsThereAreChanges() throws Exception {
@@ -634,6 +705,16 @@ public class RecentlyAddedTest {
         bodies.put("/json/stations/changed", "[" + String.join(",", log) + "]");
         assertEquals(2, new RadioRepository(null, base).added().size());
         assertEquals("the log and three pages of the four there are", 4, asked.size());
+
+        // A log that names the same few stations over and over: pages for as many stations as it names, not for as
+        // many changes as it has (a busy week, 2026-12-26: 26,000 changes would have been 13 pages for one broken station).
+        asked.clear();
+        List<String> again = new ArrayList<>();
+        for (int i = 0; i < 3 * RadioRepository.PAGE; i++) again.add(change("s" + i % 2, "tag-replace"));
+        again.add(change("broken", "new"));
+        bodies.put("/json/stations/changed", "[" + String.join(",", again) + "]");
+        assertEquals(Collections.emptyList(), new RadioRepository(null, base).added());
+        assertEquals("the log and one page: three stations are named", 2, asked.size());
 
         // Nothing new: no page at all.
         asked.clear();

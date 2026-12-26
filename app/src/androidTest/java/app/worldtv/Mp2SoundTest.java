@@ -9,7 +9,6 @@ import android.util.Log;
 
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
@@ -59,10 +58,7 @@ public class Mp2SoundTest {
                 decoder = name;
             }
         }));
-        PanePlayers.waitFor(handler, "sound to be decoded", 20_000, () -> {
-            DecoderCounters counters = player.getAudioDecoderCounters();
-            return counters != null && counters.renderedOutputBufferCount > 20 && player.getCurrentPosition() > 1500;
-        }, () -> " decoder " + decoder + ", state " + player.getPlaybackState() + ", error " + player.getPlayerError());
+        PanePlayers.waitForSound(handler, player, () -> " decoder " + decoder);
         Log.i(TAG, "own MP2 decoders " + own.size() + ", sound decoded by " + decoder);
         if (own.isEmpty()) {
             assertTrue("a TV without an MP2 decoder didn't use WorldTV's: " + decoder, decoder.startsWith("ffmpeg"));

@@ -551,10 +551,12 @@ public class WorldTVAuditTest {
             // What the page asks every few seconds, without its header: the settings and My channels revisions.
             String status = sendRawHttp(port, "GET /worldtv/status HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n");
             assertTrue(status, status.startsWith("HTTP/1.1 200 OK") && status.endsWith("\n7 8\n"));
-            for (String route : new String[]{"stats", "library"}) {
-                String request = "GET /worldtv/" + route + ".json HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n\r\n";
-                assertTrue(sendRawHttp(port, request).startsWith("HTTP/1.1 200 OK"));
-            }
+            String page = " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n\r\n";
+            assertTrue(sendRawHttp(port, "GET /worldtv/stats.json" + page).startsWith("HTTP/1.1 200 OK"));
+            // Groups and Recent are no longer on the website (owner, 2026-12-26): the TV doesn't hand them out there.
+            String gone = sendRawHttp(port, "GET /worldtv/library.json" + page);
+            assertTrue(gone, gone.startsWith("HTTP/1.1 404"));
+            assertFalse(CompanionPage.HTML.contains("library") || CompanionPage.HTML.contains("Groups &amp; Recent"));
             assertEquals(403, post(base + "/channels/add", "{\"link\":\"https://a.example/x.m3u8\"}", false));
             assertEquals(0, added.size());
             assertEquals(200, post(base + "/channels/add", "{\"link\":\"https://a.example/x.m3u8\",\"name\":\"Mine\"}", true));
@@ -585,7 +587,6 @@ public class WorldTVAuditTest {
         @Override public String settings() throws IOException { return "{}"; }
         @Override public String stats() throws IOException { return "{}"; }
         @Override public void saveStats() throws IOException { }
-        @Override public String library() throws IOException { return "[]"; }
         @Override public boolean set(String id, String value) throws IOException { return false; }
         @Override public boolean run(String id) throws IOException { return false; }
         @Override public String channels() throws IOException { return "{}"; }
@@ -650,7 +651,7 @@ public class WorldTVAuditTest {
             String page = " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n\r\n";
             String reply = sendRawHttp(port, "GET /worldtv/stats.json" + page);
             assertTrue(reply, reply.startsWith("HTTP/1.1 503"));
-            assertTrue(sendRawHttp(port, "GET /worldtv/library.json" + page).startsWith("HTTP/1.1 200 OK"));
+            assertTrue(sendRawHttp(port, "GET /worldtv/settings.json" + page).startsWith("HTTP/1.1 200 OK"));
         } finally {
             srv.stop();
         }
@@ -1166,21 +1167,6 @@ public class WorldTVAuditTest {
         }
     }
 
-    private static String hints(String text) {
-        StringBuilder b = new StringBuilder();
-        for (String[] item : KeyHints.parse(text)) b.append('[').append(item[0]).append(']').append(item[1]);
-        return b.toString();
-    }
-
-    @Test
-    public void keyHintsTellKeysFromDescriptions() {
-        assertEquals("[OK]open", hints("OK  ·  open"));
-        assertEquals("[OK]open[BACK]close", hints("OK  open   ·   BACK  close"));
-        assertEquals("[◀ ▶]switch tab[OK]select[BACK]go back", hints("◀ ▶  switch tab  ·  OK  select  ·  BACK  go back"));
-        assertEquals("[▲ at the top]go to the filters", hints("▲ at the top  ·  go to the filters"));
-        assertEquals("[null]Type a name, then ✓ on the keyboard", hints("Type a name, then ✓ on the keyboard"));
-    }
-
     @Test
     public void updateCheckWorksFromTheReleasePage() throws Exception {
         UpdateRelease r = UpdateRelease.parse(UpdateRelease.fromPage("https://github.com/hcallen/WorldTV/releases/tag/v1.1.17"));
@@ -1382,6 +1368,41 @@ public class WorldTVAuditTest {
             assertEquals("US", ranked.get(2).getKey());
         }
         assertEquals("GB", stats.summary(2026).getJSONArray("countries").getJSONArray(0).getString(0));
+    }
+
+    /**
+     * Owner (2026-12-26): the website's Stats show the top countries, each with its flag before its name, in
+     * place of every country explored. The TV writes them out, so the website has no flags or names of its own.
+     */
+    @Test
+    public void theWebsiteGetsTheTopCountriesEachWithItsFlagAndName() throws Exception {
+        Stats stats = new Stats(new MemoryPrefs());
+        String[] codes = {"NZ", "CA", "DE", "FR", "JP", "BR", "KE"};
+        for (int i = 0; i < codes.length; i++) {
+            Channel c = new Channel(i % 2 == 1, codes[i], "Demo " + codes[i]);
+            c.country = codes[i];
+            stats.add(c, null, null, (codes.length - i) * Stats.MINUTE); // NZ the longest, KE the shortest
+        }
+        assertEquals("every country is still counted", codes.length, stats.countriesBy(0, 0).size());
+        org.json.JSONArray sent = stats.summary(2026).getJSONArray("countries");
+        assertEquals("the top five only", 5, sent.length());
+        assertEquals("NZ", sent.getJSONArray(0).getString(0));
+        assertEquals(7 * Stats.MINUTE, sent.getJSONArray(0).getLong(1));
+        assertEquals("\uD83C\uDDF3\uD83C\uDDFF  New Zealand", sent.getJSONArray(0).getString(2)); // 🇳🇿
+        assertEquals("\uD83C\uDDEF\uD83C\uDDF5  Japan", sent.getJSONArray(4).getString(2)); // 🇯🇵, the fifth
+        // Named as the app's lists name it (the catalog's name), not as this TV's Android happens to (found
+        // 2026-12-26: "Turkey" on the website of a TV whose lists said "Turkiye").
+        Map<String, String> names = I18n.catalogNames();
+        I18n.catalogCountryNames(Collections.singletonMap("NZ", "Aotearoa New Zealand"));
+        try {
+            assertEquals("\uD83C\uDDF3\uD83C\uDDFF  Aotearoa New Zealand", stats.summary(2026).getJSONArray("countries").getJSONArray(0).getString(2));
+        } finally {
+            I18n.catalogCountryNames(names);
+        }
+        // And the page shows what it is sent under the app's own heading.
+        assertTrue(CompanionPage.HTML.contains("card('Top countries'"));
+        assertFalse(CompanionPage.HTML.contains("Countries explored"));
+        assertFalse("names of its own", CompanionPage.HTML.contains("Intl.DisplayNames"));
     }
 
     /** A stream named as its channel, also with its quality behind it, doesn't say the name twice; another name follows it. */
@@ -3814,14 +3835,14 @@ public class WorldTVAuditTest {
         assertFalse(MainActivity.backClosesInfo(true, false));
         assertFalse(MainActivity.backClosesInfo(true, true));
         // The key hints say so in every menu language.
-        assertEquals("[OK or BACK]close", hints("OK or BACK  close"));
+        assertEquals("[OK or BACK]Close", KeyHintsTest.shown("OK or BACK  close"));
         try {
             for (String lang : I18n.COLUMNS) {
                 I18n.set(lang);
                 assertNotEquals(lang, "OK or BACK  close", I18n.t("OK or BACK  close"));
-                assertTrue(lang, hints(I18n.t("OK or BACK  close")).startsWith("[OK "));
-                assertNotEquals(lang, "◀  list", I18n.t("◀  list"));
-                assertTrue(lang, hints(I18n.t("◀  list")).startsWith("[◀]"));
+                assertTrue(lang, KeyHintsTest.shown(I18n.t("OK or BACK  close")).startsWith("[OK "));
+                assertNotEquals(lang, "◀  navigate to the list", I18n.t("◀  navigate to the list"));
+                assertTrue(lang, KeyHintsTest.shown(I18n.t("◀  navigate to the list")).startsWith("[◀]"));
             }
         } finally {
             I18n.set("en");

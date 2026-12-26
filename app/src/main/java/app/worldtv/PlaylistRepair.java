@@ -35,6 +35,8 @@ import java.util.TreeMap;
  * small multi-view buffer (BehindLiveWindowException). Such playlists get a start in the middle of the window.
  * A fourth: a list of qualities whose codecs (CODECS) name the picture's only, though its segments carry sound too.
  * ExoPlayer believes it and leaves the sound out (owner, 2026-12-20: a channel heard nowhere). See {@link #soundUndeclared}.
+ * A fifth: a list of qualities that starts with a list of key pictures, which ExoPlayer takes for the whole stream's
+ * codecs, the sound left out again (owner, 2026-12-26). See {@link #withoutKeyPictureLists}.
  * One instance serves one stream (all of its playlists).
  */
 @androidx.media3.common.util.UnstableApi
@@ -89,7 +91,7 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
         String original = new String(bytes, StandardCharsets.UTF_8);
         Repaired r = repairTrack(original, track);
         if (r == null) {
-            String levels = soundUndeclared(original);
+            String levels = soundUndeclared(withoutKeyPictureLists(original));
             return new ByteArrayInputStream(levels == original ? bytes : levels.getBytes(StandardCharsets.UTF_8));
         }
         String text = startInsideWindow(r);
@@ -127,6 +129,27 @@ final class PlaylistRepair implements HlsPlaylistParserFactory {
             changed = true;
         }
         return changed ? String.join("\n", lines) : playlist;
+    }
+
+    static final String KEY_PICTURES = "#EXT-X-I-FRAME-STREAM-INF";
+
+    /**
+     * A list of qualities without its lists of key pictures (EXT-X-I-FRAME-STREAM-INF: for winding through a
+     * recording, which live TV has no use for); otherwise the same one. ExoPlayer reads what a stream holds from the
+     * codecs of the first entry in the list, and counts these among the entries: when one comes first, the picture's
+     * codec is all it names, and the sound in the segments is left out unheard (owner, 2026-12-26: a channel with a
+     * picture and no sound on every TV, its sound named by every quality but not by the key pictures listed first).
+     */
+    static String withoutKeyPictureLists(String playlist) {
+        if (!playlist.contains(KEY_PICTURES)) return playlist;
+        StringBuilder out = new StringBuilder(playlist.length());
+        for (int from = 0; from < playlist.length(); ) {
+            int eol = playlist.indexOf('\n', from), next = eol < 0 ? playlist.length() : eol + 1;
+            // The tag holds its address itself (URI="…"): no line of its own follows it.
+            if (!playlist.startsWith(KEY_PICTURES, app.worldtv.Util.textStart(playlist, from, next))) out.append(playlist, from, next);
+            from = next;
+        }
+        return out.length() == playlist.length() ? playlist : out.toString();
     }
 
     /** Whether codecs ("avc1.640028,mp4a.40.2") name a picture's and no sound's, by Media3's reading of each. */

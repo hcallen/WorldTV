@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets;
  */
 public class PlaylistCopiesTest {
 
-    private static byte[] given(PlaylistRepair repair, String playlist, String track) throws IOException {
+    static byte[] given(PlaylistRepair repair, String playlist, String track) throws IOException {
         try (InputStream in = repair.repaired(new ByteArrayInputStream(playlist.getBytes(StandardCharsets.UTF_8)), track)) {
             return Util.readAll(in, Integer.MAX_VALUE);
         }

@@ -100,6 +100,17 @@ final class PanePlayers {
         }
     }
 
+    /**
+     * Waits until the player has decoded sound and played it for a moment; fails saying what it was doing, and
+     * what the test adds.
+     */
+    static void waitForSound(Handler handler, ExoPlayer player, Callable<String> more) {
+        waitFor(handler, "sound to be decoded", 20_000, () -> {
+            androidx.media3.exoplayer.DecoderCounters counters = player.getAudioDecoderCounters();
+            return counters != null && counters.renderedOutputBufferCount > 20 && player.getCurrentPosition() > 1500;
+        }, () -> more.call() + ", state " + player.getPlaybackState() + ", error " + player.getPlayerError());
+    }
+
     private static final String TAG = "PanePlayers";
     /** More than any TV has: when this many start, the decoders never ran out and a test proves nothing. */
     private static final int MOST = 32;

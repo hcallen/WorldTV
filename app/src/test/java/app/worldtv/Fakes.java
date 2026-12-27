@@ -113,4 +113,13 @@ final class Fakes {
     static boolean waitUntil(BooleanSupplier there, long ms) throws InterruptedException {
         return Waits.until(there, ms, 20);
     }
+
+    /** The same bytes gzipped, as guide files come. */
+    static byte[] gzip(byte[] b) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.GZIPOutputStream z = new java.util.zip.GZIPOutputStream(out)) {
+            z.write(b);
+        }
+        return out.toByteArray();
+    }
 }

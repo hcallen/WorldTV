@@ -17,6 +17,8 @@ final class NewMarks {
     static final int DEFAULT_DAYS = 7; // owner, 2026-12-20 (14 before)
     /** How long anything is kept: the longest choice. */
     static final long KEPT_MS = DAYS[DAYS.length - 1] * Util.DAY_MS;
+    /** Nothing added for this long: the clock may have jumped ahead (see {@link #prune}). */
+    private static final long JUMP_MS = 30 * Util.DAY_MS;
 
     /** Each key, with when it was first added. */
     private final Map<String, Long> at = new ConcurrentHashMap<>();
@@ -32,9 +34,18 @@ final class NewMarks {
     /**
      * Lets go of what was added longer ago than anything is kept; true when there was some. What is dated ahead of
      * the clock stays (a clock set wrong, now or then): it isn't new until the clock gets there, but isn't lost.
+     * Nor is what came before a clock set wrong jumped far ahead: when nothing was added for {@link #JUMP_MS} after
+     * the last of what is too old, that is kept as it was then, until what came after the jump is too old itself.
      */
     boolean prune(long now) {
-        return at.values().removeIf(t -> now - t >= KEPT_MS);
+        long lastOld = Long.MIN_VALUE, next = now; // the last that is too old, and what was added next after it
+        for (long t : at.values()) {
+            if (now - t >= KEPT_MS) lastOld = Math.max(lastOld, t);
+            else next = Math.min(next, t);
+        }
+        if (lastOld == Long.MIN_VALUE) return false;
+        long from = next - lastOld >= JUMP_MS ? lastOld : now;
+        return at.values().removeIf(t -> from - t >= KEPT_MS);
     }
 
     /** The keys added within this time. */

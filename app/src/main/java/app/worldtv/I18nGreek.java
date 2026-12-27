@@ -191,13 +191,13 @@ final class I18nGreek {
         g("Scan again", "Νέα αναζήτηση");
         g("Copy from %s to this TV", "Αντιγραφή από την «%s» σε αυτή την τηλεόραση");
         g("Send this TV's setup to %s", "Αποστολή της διαμόρφωσης αυτής της τηλεόρασης στην «%s»");
-        g("The TV that receives it gets the other one's settings, groups, own channels, Recent and stats in place of its own.", "Οι ρυθμίσεις, οι ομάδες, τα δικά σου κανάλια, τα Πρόσφατα και τα στατιστικά της τηλεόρασης που λαμβάνει αντικαθίστανται από εκείνα της άλλης.");
+        g("The TV that receives it gets the other one's settings, groups and own channels in place of its own.", "Οι ρυθμίσεις, οι ομάδες και τα δικά σου κανάλια της τηλεόρασης που λαμβάνει αντικαθίστανται από εκείνα της άλλης.");
         g("Waiting for %s…", "Αναμονή για την «%s»…");
         g("Select Allow on that TV.", "Επίλεξε «Να επιτραπεί» σε εκείνη την τηλεόραση.");
         g("Replace this TV's setup with the one from %s?", "Αντικατάσταση της διαμόρφωσης αυτής της τηλεόρασης με εκείνη της «%s»;");
         g("Copy this TV's setup to %s?", "Αντιγραφή της διαμόρφωσης αυτής της τηλεόρασης στην «%s»;");
-        g("This TV's settings, groups, own channels, Recent and stats are replaced.", "Αντικαθίστανται οι ρυθμίσεις, οι ομάδες, τα δικά σου κανάλια, τα Πρόσφατα και τα στατιστικά αυτής της τηλεόρασης.");
-        g("Its settings, groups, own channels, Recent and stats are sent. Nothing changes on this TV.", "Αποστέλλονται οι ρυθμίσεις της, οι ομάδες, τα δικά σου κανάλια, τα Πρόσφατα και τα στατιστικά. Σε αυτή την τηλεόραση δεν αλλάζει τίποτα.");
+        g("This TV's settings, groups and own channels are replaced.", "Αντικαθίστανται οι ρυθμίσεις, οι ομάδες και τα δικά σου κανάλια αυτής της τηλεόρασης.");
+        g("Its settings, groups and own channels are sent. Nothing changes on this TV.", "Αποστέλλονται οι ρυθμίσεις της, οι ομάδες και τα δικά σου κανάλια. Σε αυτή την τηλεόραση δεν αλλάζει τίποτα.");
         g("Allow", "Να επιτραπεί");
         g("Decline", "Απόρριψη");
         g("Synced with %s", "Συγχρονίστηκε με την «%s»");

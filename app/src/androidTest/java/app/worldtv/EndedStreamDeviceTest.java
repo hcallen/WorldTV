@@ -61,7 +61,7 @@ public class EndedStreamDeviceTest {
         scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
         String[] seen = {"", ""}; // what the player did, each change once, and the last of them
         boolean played = Reach.waitFor(scenario, a -> {
-            ExoPlayer p = player(a);
+            ExoPlayer p = PanePlayers.player(a);
             Object pane = Reach.call(a, "active");
             String now = p == null ? "no player" : "state " + p.getPlaybackState() + (p.isPlaying() ? " playing" : "")
                     + (p.getPlayerError() == null ? "" : " " + p.getPlayerError()) + ((Boolean) Reach.field(pane, "failed") ? " failed" : "")
@@ -70,11 +70,6 @@ public class EndedStreamDeviceTest {
             return position(a) > 3_000;
         }, 60_000);
         assertTrue("it never played:" + seen[0], played); // with what the player did meanwhile
-    }
-
-    private static void close(MainActivity a) {
-        Reach.call(a, "exitFullscreen");
-        Reach.call(Reach.call(a, "active"), "halt", new Object[]{null});
     }
 
     @Test
@@ -92,14 +87,14 @@ public class EndedStreamDeviceTest {
             boolean[] failed = {false};
             assertTrue("it neither started over nor gave up", Reach.waitFor(scenario, a -> {
                 failed[0] = (Boolean) Reach.field(Reach.call(a, "active"), "failed");
-                return failed[0] || (playing(a) && position(a) < 5_000);
+                return failed[0] || (PanePlayers.playing(a) && position(a) < 5_000);
             }, 60_000));
             scenario.onActivity(a -> {
                 TextView status = (TextView) Reach.field(Reach.call(a, "active"), "status");
                 assertFalse("taken for a stream that doesn't work: " + status.getText(), failed[0]);
                 assertFalse("counted as failed", ((Stats) Reach.field(a, "stats")).recentlyFailed(list.get(0)));
                 assertTrue("a message stayed over the picture: " + status.getText(), status.getVisibility() != View.VISIBLE);
-                close(a);
+                PanePlayers.stop(a);
             });
         }
     }
@@ -118,22 +113,13 @@ public class EndedStreamDeviceTest {
             assertTrue("given up on only after " + took + " ms", took < 20_000);
             scenario.onActivity(a -> {
                 assertTrue("not noted as failing", ((Stats) Reach.field(a, "stats")).recentlyFailed(list.get(0)));
-                close(a);
+                PanePlayers.stop(a);
             });
         }
     }
 
-    private static ExoPlayer player(MainActivity a) {
-        return (ExoPlayer) Reach.field(Reach.call(a, "active"), "player");
-    }
-
-    private static boolean playing(MainActivity a) {
-        ExoPlayer p = player(a);
-        return p != null && p.isPlaying();
-    }
-
     private static long position(MainActivity a) {
-        ExoPlayer p = player(a);
+        ExoPlayer p = PanePlayers.player(a);
         return p != null && p.isPlaying() ? p.getCurrentPosition() : 0;
     }
 }

@@ -21,9 +21,13 @@ final class TestServer {
         /** By lower-case name. */
         final Map<String, String> headers;
 
-        Request(String path, Map<String, String> headers) {
+        /** What was sent with it, as text; empty for a request without a body. */
+        final String body;
+
+        Request(String path, Map<String, String> headers, String body) {
             this.path = path;
             this.headers = headers;
+            this.body = body;
         }
     }
 
@@ -88,10 +92,9 @@ final class TestServer {
             try {
                 String declared = headers.get("content-length");
                 int length = declared == null ? 0 : Integer.parseInt(declared);
-                for (int i = 0; i < length && in.read() != -1; i++) {
-                    // the body, counted in bytes as it is sent: not needed
-                }
-                answer = handler.answer(new Request(parts.length > 1 ? parts[1] : "/", headers));
+                java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+                for (int i = 0, b; i < length && (b = in.read()) != -1; i++) body.write(b); // counted in bytes, as it is sent
+                answer = handler.answer(new Request(parts.length > 1 ? parts[1] : "/", headers, body.toString("UTF-8")));
             } catch (RuntimeException e) { // a handler's mistake, or a bad length: the next request is still answered
                 answer = reply(500, "", e.toString());
             }
@@ -100,6 +103,15 @@ final class TestServer {
             out.flush();
         } catch (IOException ignored) {
             // closed, or the caller hung up
+        }
+    }
+
+    /** Waits, as a slow server does before it answers or between the parts of its answer. */
+    static void pause(long ms) throws IOException {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            throw new IOException(e);
         }
     }
 }

@@ -76,6 +76,9 @@ final class StreamOptions {
     /** The quality limit for a small pane didn't work with this stream. */
     boolean uncapped;
 
+    /** The audio track chosen by hand for this stream (MainActivity.audioKey), or null: the player's own choice. */
+    String audio;
+
     /** Returns whether this is a different stream, so its choices start over. */
     boolean tune(String next) {
         if (next.equals(key)) return false;
@@ -88,6 +91,7 @@ final class StreamOptions {
 
     /** Another of the channel's streams, or another channel: quality is automatic again and nothing learned applies. */
     void newStream() {
+        audio = null;
         quality(0, false);
         startOver();
         forgetSizes();

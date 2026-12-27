@@ -160,9 +160,38 @@ final class Customs {
         byte[] start = Util.readStart(in, START_BYTES);
         if (!looksLikePlaylist(new String(start, StandardCharsets.UTF_8))) return null;
         byte[] all = Util.readStart(new java.io.SequenceInputStream(new java.io.ByteArrayInputStream(start), in), MAX_PLAYLIST_BYTES + 1);
-        if (all.length <= MAX_PLAYLIST_BYTES) return new String(all, StandardCharsets.UTF_8);
-        String text = new String(all, 0, MAX_PLAYLIST_BYTES, StandardCharsets.UTF_8);
-        return text.substring(0, Math.max(0, text.lastIndexOf('\n'))); // cut short: its last line may be unfinished
+        int length = all.length;
+        if (length > MAX_PLAYLIST_BYTES) { // cut short: its last line may be unfinished, its last letter too
+            length = MAX_PLAYLIST_BYTES - 1;
+            while (length > 0 && all[length] != '\n') length--;
+        }
+        return decoded(all, length);
+    }
+
+    /**
+     * Text in UTF-8, or in Windows' Western European letters (ISO-8859-1's too) where it isn't: older playlists are.
+     * Line by line, so one line that isn't UTF-8 (a name cut through a letter, a stray byte) leaves the other lines'
+     * letters as they are.
+     */
+    private static String decoded(byte[] text, int length) {
+        // A decoder of its own refuses what isn't UTF-8, where new String puts "\uFFFD" in its place.
+        java.nio.charset.CharsetDecoder utf8 = StandardCharsets.UTF_8.newDecoder();
+        try {
+            return utf8.decode(java.nio.ByteBuffer.wrap(text, 0, length)).toString(); // nearly always: all of it at once
+        } catch (java.nio.charset.CharacterCodingException notAllUtf8) {
+            StringBuilder out = new StringBuilder(length);
+            for (int from = 0, to; from < length; from = to) {
+                to = from;
+                while (to < length && text[to] != '\n') to++;
+                if (to < length) to++; // with its line end
+                try {
+                    out.append(utf8.decode(java.nio.ByteBuffer.wrap(text, from, to - from)));
+                } catch (java.nio.charset.CharacterCodingException notUtf8) {
+                    out.append(new String(text, from, to - from, java.nio.charset.Charset.forName("windows-1252")));
+                }
+            }
+            return out.toString();
+        }
     }
 
     /**
@@ -247,19 +276,6 @@ final class Customs {
             out.set(0, make(radio, name, only.sources.get(0).url, only.logo, null));
         }
         return out;
-    }
-
-    /**
-     * What the log calls a channel: by its name, but one of your own that was added without a name is called after its
-     * server or link, and those are never written down.
-     */
-    static String nameInLog(Channel c) {
-        if (!c.id.startsWith("custom:")) return c.name;
-        boolean address = isLink(c.name);
-        for (Channel.Source s : c.sources) {
-            address |= c.name.equalsIgnoreCase(hostName(s.url)) || c.name.equalsIgnoreCase(Util.host(s.url));
-        }
-        return !address ? c.name : c.radio ? "Own station" : "Own channel";
     }
 
     /** The server a link is on, without "www."; the link itself when it names none. */

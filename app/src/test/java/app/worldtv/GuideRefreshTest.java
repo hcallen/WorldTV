@@ -111,7 +111,7 @@ public class GuideRefreshTest {
     }
 
     /** As after the half hour a failed guide file waits. */
-    private static void forgetFailures(Guide g) throws Exception {
+    static void forgetFailures(Guide g) throws Exception {
         java.lang.reflect.Field f = Guide.class.getDeclaredField("failedAt");
         f.setAccessible(true);
         ((java.util.Map<?, ?>) f.get(g)).clear();

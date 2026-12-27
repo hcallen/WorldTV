@@ -16,6 +16,8 @@ final class LogoFiles {
     static final int MAX_STORED_BYTES = 512 * 1024, MAX_DOWNLOAD_BYTES = 3 * 1024 * 1024;
     /** Logos are given up on sooner than lists: a server that doesn't answer mustn't hold up the others' logos. */
     static final int TIMEOUT_MS = 5000;
+    /** And on one that goes on sending: a live stream's address given as a logo would take minutes to pass the size limit. */
+    static final int TOTAL_MS = 15_000;
     /** Bytes written to disk since the last trim: the folder is trimmed again once they pass TRIM_EVERY_BYTES. */
     static final long TRIM_EVERY_BYTES = 10L * 1024 * 1024;
 
@@ -31,7 +33,12 @@ final class LogoFiles {
     java.util.function.LongSupplier clock = System::currentTimeMillis;
 
     LogoFiles(File folder) {
-        this(folder, url -> Http.getBytes(url, MAX_DOWNLOAD_BYTES, TIMEOUT_MS));
+        this(folder, TOTAL_MS);
+    }
+
+    /** @param totalMs how long a whole download may take; tests set a shorter one */
+    LogoFiles(File folder, int totalMs) {
+        this(folder, url -> Http.getBytes(url, MAX_DOWNLOAD_BYTES, TIMEOUT_MS, totalMs));
     }
 
     LogoFiles(File folder, Download download) {

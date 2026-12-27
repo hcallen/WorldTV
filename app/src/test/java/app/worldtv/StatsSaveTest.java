@@ -43,9 +43,16 @@ public class StatsSaveTest {
         StringBuilder ch = new StringBuilder();
         for (int i = 0; i < channels; i++) ch.append(i == 0 ? "" : ",").append(channel("c" + i));
         prefs.edit().putString("stats", "{\"ch\":[" + ch + "],\"lifetime\":[18000000,0],"
-                + "\"days\":{\"2024-01-01\":[3600000,0],\"2026-06-10\":[3600000,0]}}").apply();
+                + "\"days\":{\"2024-01-01\":[3600000,0]," + WEEK + "}}").apply();
         return new Stats(prefs);
     }
+
+    /**
+     * A week of days in June 2026, as saved: as many as bear out that the clock is right, so that what is too old by
+     * it goes (with fewer, nothing does: StatsDaysTest).
+     */
+    private static final String WEEK = "\"2026-06-04\":[600000,0],\"2026-06-05\":[600000,0],\"2026-06-06\":[600000,0],"
+            + "\"2026-06-07\":[600000,0],\"2026-06-08\":[600000,0],\"2026-06-09\":[600000,0],\"2026-06-10\":[3600000,0]";
 
     /**
      * JSON with each object's names in alphabetical order: the JSON library of the unit tests keeps them in no
@@ -89,7 +96,7 @@ public class StatsSaveTest {
                         + "\"s\":[{\"u\":\"high\",\"n\":\"High\",\"ms\":10800000,\"y\":{\"2026\":7200000},\"o\":2},"
                         + "{\"u\":\"low\",\"n\":\"Low\",\"ms\":3600000,\"y\":{}}],"
                         + "\"p\":4,\"t\":3,\"f\":1,\"fs\":0,\"lf\":5}],"
-                        + "\"lifetime\":[18000000,0],\"days\":{\"2026-06-10\":[3600000,0]}}")),
+                        + "\"lifetime\":[18000000,0],\"days\":{" + WEEK + "}}")),
                 sorted(new JSONObject(prefs.getString("stats", null))));
     }
 

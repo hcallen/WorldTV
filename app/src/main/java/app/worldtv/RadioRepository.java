@@ -56,7 +56,8 @@ final class RadioRepository {
     final Map<String, List<Channel>> byLanguage = Util.recent(8);
     /**
      * Searches worldwide whose stations all arrived, for a while: a new genre or language is applied to them here, not
-     * by downloading every page again. In memory only, limited by their stations in all.
+     * by downloading every page again. In memory only, limited by their stations in all; one with more than that by
+     * itself (a single common letter finds tens of thousands) isn't kept, so it is let go of with its list.
      */
     static final int MAX_SEARCH_STATIONS = 10_000;
     final Map<String, List<Channel>> searches = Util.recentLists(MAX_SEARCH_STATIONS);
@@ -231,8 +232,9 @@ final class RadioRepository {
     private <T> T saved(String key, DataFile.Parser<T> parser, boolean older) {
         if (dir == null) return null;
         File f = file(key);
-        boolean madeDue = f.lastModified() <= 0; // by makeDue(), or there is none
-        if (madeDue && !older) return null;
+        int due = madeDue.get();
+        boolean isDue = f.lastModified() <= 0; // by makeDue(), or there is none
+        if (isDue && !older) return null;
         long now = clock.getAsLong();
         long[] at = new long[1];
         try {
@@ -241,10 +243,14 @@ final class RadioRepository {
                 if (!older && !Util.fresh(at[0], now, maxAgeMs)) throw new IOException("Due"); // not read any further
                 return parser.read(in);
             });
-            if (!older) fetched.put(key, at[0]); // due when it is due on disk, not a refresh interval from now
             if (key.equals(COUNTRIES)) updated(at[0]);
-            //noinspection ResultOfMethodCallIgnored: the time of its last use, for {@link #prune}
-            if (!madeDue) f.setLastModified(now);
+            synchronized (this) { // makeDue() comes before these or after them, never in between
+                if (due == madeDue.get()) { // else Refresh, while it was read: it stays due, in memory and on disk
+                    if (!older) fetched.put(key, at[0]); // due when it is due on disk, not a refresh interval from now
+                    //noinspection ResultOfMethodCallIgnored: the time of its last use, for {@link #prune}
+                    if (!isDue) f.setLastModified(now);
+                }
+            }
             return t;
         } catch (IOException missingOrDue) {
             return null;
@@ -374,8 +380,8 @@ final class RadioRepository {
 
     /** What the log of changes is due by, as the language lists it once was one of (and an older version's file is named). */
     private static final String ADDED_KEY = "language-added";
-    /** Several times the changes the directory has in the longest time between updates; a limit on what is read at once. */
-    static final int MAX_CHANGES = 10_000;
+    /** The most changes read at once: 10,000 were tens of MB in memory for a moment, perhaps while something plays. */
+    static final int MAX_CHANGES = 2_000;
 
     /**
      * The stations added to the directory within the days they are marked new for (Settings, Mark as new for), every
@@ -777,8 +783,14 @@ final class RadioRepository {
         return out;
     }
 
-    /** How many times the log is read on from where a full reading of it ended, the first reading included. */
-    static final int MAX_CHANGE_READS = 10;
+    /** How many times the log is read on from where a full reading of it ended, the first included: 100,000 changes. */
+    static final int MAX_CHANGE_READS = 50;
+
+    /**
+     * Once this much of a log has been read, it is judged whether it is a history copied anew ({@link #copiedAnew}).
+     * Not by the first reading alone: a few late copies can fill much of one, and a copied history can start after it.
+     */
+    static final int JUDGED_CHANGES = 10_000;
 
     /** What is used of one change in the directory's log: the station, when, and whether it was added by it. */
     private static final class Change {
@@ -798,36 +810,48 @@ final class RadioRepository {
      * at once: a time with more of its own (seen 2026-12-26: 26,000 in a week, 15,000 of them in one day, which left
      * a TV that asked for the first time with no new stations at all, "Couldn't load this list") is read on from
      * the last change it gave, {@link #MAX_CHANGE_READS} readings at most. Only what is used of each change is
-     * kept, so one reading's megabytes are let go before the next.
+     * kept, so what one reading took is let go before the next.
      */
     private List<Change> changesSince(long sinceMs, long now, java.text.SimpleDateFormat times) throws IOException {
+        // Each server's log is read through from its own start: where one's ended says nothing of another's.
+        List<Change> log = askEach(host -> changesOf(host, sinceMs, now, times));
+        if (log == null) throw new TooManyChanges();
+        return log;
+    }
+
+    /**
+     * One server's log of changes; null when it has more of its own than can be read, as the others would too.
+     *
+     * @throws TooManyChanges when it is full of a history copied anew: another server is asked
+     */
+    private static List<Change> changesOf(String host, long sinceMs, long now, java.text.SimpleDateFormat times) throws IOException {
         List<Change> out = new ArrayList<>();
         // A change it can't know: it goes by the seconds then. One of its servers that has copied the others' whole
         // history anew has years of it as of now (seen 2026-12-20: changes from January in the last week's log), and
         // doesn't say what was new: another is asked.
         String from = java.util.UUID.randomUUID().toString();
+        boolean judged = false;
         for (int reading = 0; reading < MAX_CHANGE_READS; reading++) {
-            boolean first = reading == 0;
-            String last = ask("/json/stations/changed?lastchangeuuid=" + from + "&fallbackseconds=" + sinceMs / 1000
-                    + "&limit=" + MAX_CHANGES, reply -> {
-                JSONArray a = array(reply);
-                boolean full = a.length() >= MAX_CHANGES;
-                if (first && full && copiedAnew(a, now - sinceMs, times)) throw new TooManyChanges();
-                for (int i = 0; i < a.length(); i++) {
-                    JSONObject o = a.optJSONObject(i);
-                    if (o != null) out.add(new Change(o, times));
-                }
-                if (!full) return null; // its end
-                JSONObject end = a.optJSONObject(a.length() - 1);
-                return end == null ? "" : Util.opt(end, "changeuuid"); // where it goes on
-            });
-            if (last == null) return out;
+            JSONArray a = array(Http.getString(host + "/json/stations/changed?lastchangeuuid=" + from
+                    + "&fallbackseconds=" + sinceMs / 1000 + "&limit=" + MAX_CHANGES));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o != null) out.add(new Change(o, times));
+            }
+            if (a.length() < MAX_CHANGES) return out; // its end
+            JSONObject end = a.optJSONObject(a.length() - 1);
+            String last = end == null ? "" : Util.opt(end, "changeuuid"); // where it goes on
             // It doesn't say where it ended, or ended where it started (a server that doesn't know that change and
             // gives the same again): it can't be read on.
-            if (last.isEmpty() || last.equals(from)) break;
+            boolean stuck = last.isEmpty() || last.equals(from);
+            if (!judged && (stuck || out.size() >= JUDGED_CHANGES)) {
+                if (copiedAnew(out, now - sinceMs)) throw new TooManyChanges();
+                judged = true;
+            }
+            if (stuck) throw new TooManyChanges(); // this server can't be read on: another may
             from = last;
         }
-        throw new TooManyChanges();
+        return null;
     }
 
     /** A log with more changes than could be read: more could be missing from it. */
@@ -842,20 +866,18 @@ final class RadioRepository {
      * made well before the window (a day before, so a TV clock a little off doesn't count this window's own). A
      * healthy server's late copies are only a few; a log that dates none can't tell, so it is taken for a copy.
      */
-    private static boolean copiedAnew(JSONArray changes, long windowStart, java.text.SimpleDateFormat times) {
+    private static boolean copiedAnew(List<Change> changes, long windowStart) {
         int dated = 0, before = 0;
-        for (int i = 0; i < changes.length(); i++) {
-            long at = changedAt(changes.optJSONObject(i), times);
-            if (at == 0) continue;
+        for (Change c : changes) {
+            if (c.at == 0) continue;
             dated++;
-            if (at < windowStart - Util.DAY_MS) before++;
+            if (c.at < windowStart - Util.DAY_MS) before++;
         }
         return dated == 0 || 2 * before > dated;
     }
 
     /** When this change was made; 0 if it doesn't say. */
     private static long changedAt(JSONObject change, java.text.SimpleDateFormat times) {
-        if (change == null) return 0;
         java.util.Date at = times.parse(Util.opt(change, "lastchangetime_iso8601"), new java.text.ParsePosition(0));
         return at == null ? 0 : at.getTime();
     }
@@ -867,7 +889,7 @@ final class RadioRepository {
                 + FILTER + "&limit=" + limit;
     }
 
-    /** Every station whose name matches, fetched in pages. Kept for a while once complete, in memory only. */
+    /** Every station whose name matches, fetched in pages. Kept for a while once complete (unless it is too long), in memory only. */
     List<Channel> search(String q, PageListener listener) throws IOException {
         return stationList(searches, "search:", q, false, listener,
                 page -> allPages("/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") + "&" + FILTER, page));
@@ -901,7 +923,11 @@ final class RadioRepository {
                 return listener.onPage(added);
             });
             if (onDisk) saveStations(key, l);
-            else fetched.put(key, clock.getAsLong());
+            else if (l.size() > MAX_SEARCH_STATIONS) { // the newest always stays where lists are kept: not put there
+                kept.remove(id); // nor the one it was before
+                fetched.remove(key);
+                return l;
+            } else fetched.put(key, clock.getAsLong());
         } catch (IOException e) {
             if (shown[0]) throw e; // also when the listener stopped it
             l = older(e, kept.get(id), key, RadioRepository::readStations);
@@ -974,6 +1000,12 @@ final class RadioRepository {
         }
     }
 
+    /**
+     * The longest link to a station's picture that is taken. Some have the picture itself there (data:), which can't be
+     * shown, and one of more than 65,535 bytes couldn't be written: its whole list was never kept on disk.
+     */
+    static final int MAX_LOGO_LINK = 2048;
+
     private static Channel station(JSONObject o, Map<String, String> same) {
         if (o == null) return null;
         String uuid = Util.opt(o, "stationuuid");
@@ -984,7 +1016,8 @@ final class RadioRepository {
         Channel c = new Channel(true, uuid, name);
         c.country = DataFile.same(same, Util.opt(o, "countrycode"));
         c.countryName = DataFile.same(same, Util.opt(o, "country"));
-        c.logo = Util.optNull(o, "favicon");
+        String logo = Util.optNull(o, "favicon");
+        if (logo != null && logo.length() <= MAX_LOGO_LINK && Http.isWebLink(logo)) c.logo = logo;
         StringBuilder tags = new StringBuilder();
         int n = 0;
         String rawTags = Util.opt(o, "tags");
@@ -1042,23 +1075,23 @@ final class RadioRepository {
     }
 
     private String get(String path) throws IOException {
-        return ask(path, reply -> reply);
+        return askEach(host -> Http.getString(host + path));
     }
 
-    private interface Reader<T> {
-        /** @throws IOException if this reply is of no use: another server is asked */
-        T read(String reply) throws IOException;
+    private interface Asker<T> {
+        /** @throws IOException if this server's answer is of no use: another one is asked */
+        T ask(String host) throws IOException;
     }
 
-    /** Asks the directory's servers one after the other, from the one that answered last, until one's reply can be used. */
-    private <T> T ask(String path, Reader<T> reader) throws IOException {
+    /** Asks the directory's servers one after the other, from the one that answered last, until one's answer can be used. */
+    private <T> T askEach(Asker<T> asker) throws IOException {
         IOException last = null;
         for (int i = 0; i < hosts.length; i++) {
             int h = (hostIndex + i) % hosts.length;
             try {
-                T read = reader.read(Http.getString(hosts[h] + path));
+                T answer = asker.ask(hosts[h]);
                 hostIndex = h;
-                return read;
+                return answer;
             } catch (IOException e) {
                 last = e;
             }

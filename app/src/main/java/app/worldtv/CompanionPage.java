@@ -102,7 +102,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <div id='backupMsg' role='status'></div></section>
 
 <section id='t_diagnostics' hidden><h1>Diagnostics</h1>
-<p class='desc'>Crash reports and a log of what WorldTV did, to look at or add to a problem report. They stay on the TV until you download them. Details about the TV and the names of channels played are included; stream addresses never are.</p>
+<p class='desc'>Crash reports and a log of what WorldTV did, to look at or add to a problem report. They stay on the TV until you download them. Details about the TV, the names of the channels played and the ids and addresses of their streams are included, those of your own channels and stations too.</p>
 <div class='card'>
 <button id='export'>Download diagnostics</button><button id='load' class='plain'>Refresh</button><button id='clear' class='plain'>Delete from the TV</button>
 <div id='diagMsg' role='status'></div>
@@ -312,7 +312,7 @@ async function findTvs(){
 async function copyTv(local,peer,direction){
  const send=direction==='send',here=local+' (this TV)',there=peer.name+' ('+peer.address+')';
  const from=send?here:there,to=send?there:here;
- if(!confirm('Copy from '+from+' to '+to+'? This replaces the settings, groups, own channels and stations, Recent and stats on '+to+'.'))return;
+ if(!confirm('Copy from '+from+' to '+to+'? This replaces the settings, groups, and own channels and stations on '+to+'. Recent and stats stay as they are.'))return;
  syncBusy(true);$('cancelSync').hidden=false;$('cancelSync').disabled=false;
  $('syncMsg').textContent='Waiting for '+peer.name+'… Choose Allow or Decline on that TV.';
  try{

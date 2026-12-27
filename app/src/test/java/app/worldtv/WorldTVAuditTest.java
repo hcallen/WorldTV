@@ -238,29 +238,32 @@ public class WorldTVAuditTest {
         }
     }
 
-    /** One of your own channels added without a name is called after its server, which the log named with every event. */
+    /**
+     * A line about a stream names it by its id and its address, after the channel's name (owner, 2026-12-26: "include
+     * the stream id and stream url"; until then addresses were never written): the id as iptv-org writes it, with the
+     * feed when the stream has one. Own channels and stations too (the owner's choice). What an error says of an
+     * address is still taken out.
+     */
     @Test
-    public void diagnosticsDontNameAnOwnChannelsServer() throws Exception {
+    public void diagnosticsNameAStreamByItsIdAndAddress() throws Exception {
+        Channel listed = new Channel(false, "NewsOne.uk", "News One");
+        listed.sources.add(new Channel.Source("https://tv.example/one/sd.m3u8", null, null, "480p", null, false));
+        listed.sources.add(new Channel.Source("https://tv.example/one/hd.m3u8?x=1", null, null, "1080p", null, false, "HD"));
+        assertEquals("News One · NewsOne.uk · https://tv.example/one/sd.m3u8", Diagnostics.stream(listed.name, listed, 0));
+        assertEquals("News One · NewsOne.uk@HD · https://tv.example/one/hd.m3u8?x=1", Diagnostics.stream(listed.name, listed, 1));
+        assertEquals("no such stream: the name alone", "News One", Diagnostics.stream(listed.name, listed, 2));
         String link = "http://www.private.example:8080/key/live.m3u8";
+        Channel own = Customs.make(false, "Harbour camera", link, null);
+
         File dir = Fakes.tempDir();
         Diagnostics.open(dir);
-        List<Channel> own = new ArrayList<>();
-        for (boolean radio : new boolean[]{false, true}) {
-            own.addAll(Customs.resolve(radio, "", link)); // private.example, from its link
-            own.add(Customs.make(radio, link, link, null));
-            own.add(Customs.make(radio, "WWW.Private.example", link, null));
-        }
-        own.addAll(Customs.parsePlaylist(false, "", "https://lists.example/all.m3u", "#EXTM3U\n#EXTINF:-1,\n" + link + "\n"));
-        for (Channel c : own) Diagnostics.log("Plays", Customs.nameInLog(c));
-        Diagnostics.saveCrash("main", new IllegalStateException()); // with the events before it
-        Diagnostics.log("Plays", Customs.nameInLog(Customs.make(false, "Harbour camera", link, null)));
-        assertTrue(Fakes.waitUntil(() -> sessionFiles(dir).length > 0 && Diagnostics.report().contains("[Harbour camera]"), 15_000));
+        Diagnostics.log("TV: loading stream 2 of 2", Diagnostics.stream(listed.name, listed, 1));
+        Diagnostics.log("Error loading https://cdn.example/segment.ts?key=abc", Diagnostics.stream(own.name, own, 0));
+        assertTrue(Fakes.waitUntil(() -> sessionFiles(dir).length > 0 && Diagnostics.report().contains("Harbour camera"), 15_000));
         String report = Diagnostics.report();
-        assertFalse(report, report.toLowerCase(java.util.Locale.ROOT).contains("private.example"));
-        assertTrue(report, report.contains("Plays  [Own channel]"));
-        assertTrue(report, report.contains("Plays  [Own station]"));
-        // A catalog's channel keeps its name, also one named after its site.
-        assertEquals("radio.example", Customs.nameInLog(Fakes.channel("r", "radio.example", "https://radio.example/live")));
+        assertTrue(report, report.contains("TV: loading stream 2 of 2  [News One · NewsOne.uk@HD · https://tv.example/one/hd.m3u8?x=1]"));
+        assertTrue(report, report.contains("Error loading (address)  [Harbour camera · " + own.id + " · " + link + "]"));
+        assertFalse("an address an error named was written", report.contains("cdn.example"));
     }
 
     @Test
@@ -276,6 +279,29 @@ public class WorldTVAuditTest {
                 + "    DN: (server)\n"
                 + "    subjectAltNames: (server)\n"
                 + "\tat okhttp3.internal.connection.RealConnection.connectTls(RealConnection.java:1)", Diagnostics.redact(logged));
+    }
+
+    /** Android names both ends of a connection that failed, the TV's own address too: often IPv6, the same all over the world. */
+    @Test
+    public void diagnosticsHideIpv6AddressesButNotTimes() {
+        assertEquals("failed to connect to (server) (port 443) from /(ip) (port 41234) after 15000ms",
+                Diagnostics.redact("failed to connect to example.org/2a02:1234:abcd::1 (port 443) from "
+                        + "/2a02:1234:abcd:0:1111:2222:3333:4444 (port 41234) after 15000ms"));
+        String[] addresses = {"2a02:1234:abcd::1", "::1", "fe80::1a2b:3c4d%wlan0", "2A02:1234::", "::ffff:10.0.0.7",
+                "2a02:1234:abcd::1:41234", "2a02:1234:abcd:0:1111:2222:3333:4444:443", "64:ff9b:0:0:0:0:192.0.2.33"};
+        for (String a : addresses) {
+            assertEquals(a, "from /(ip), then", Diagnostics.redact("from /" + a + ", then"));
+            assertEquals(a, "/(ip): connect failed", Diagnostics.redact("/" + a + ": connect failed"));
+        }
+        assertEquals("via [(ip)]:443", Diagnostics.redact("via [2a02:1234:abcd::1]:443"));
+        // A stream's address with such a server is hidden whole: what follows the bracket is the private part.
+        assertEquals("Error loading (address) again", Diagnostics.redact("Error loading https://[2a02:1234:abcd::1]:443/private/list.m3u8?token=abc again"));
+        assertEquals("[(address)]", Diagnostics.redact("[https://tv.example/list.m3u8]"));
+        for (String kept : new String[]{"2026-12-26 08:15:02\tPlays  [Example Channel]", "from 12:34:56 to 12:35", "12:34:56:789",
+                "hardware 02:00:5e:10:00:ff", "sha1 AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01",
+                "at android::Parcel::read1", "position 1:02:03: stalled"}) {
+            assertEquals(kept, Diagnostics.redact(kept));
+        }
     }
 
     @Test
@@ -492,7 +518,7 @@ public class WorldTVAuditTest {
 
         // Through a backup, and from one made by an older version
         MemoryPrefs other = new MemoryPrefs();
-        new BackupRestore(other, new Stats(other)).apply(BackupServer.exportBackup(prefs));
+        new BackupRestore(other, new Stats(other)).apply(BackupServer.exportBackup(new Stores(prefs)));
         ChannelGroups copy = new ChannelGroups(other, "Favorites");
         assertEquals(java.util.Arrays.asList("Favorites", "NEWS"), copy.names(false));
         assertEquals(java.util.Arrays.asList("Favorites"), copy.names(true));
@@ -1494,6 +1520,105 @@ public class WorldTVAuditTest {
         }
     }
 
+    /**
+     * A sync copies a TV's settings, groups and own channels, and nothing of what was played (owner, 2026-12-26):
+     * Recent and the stats are neither sent nor replaced, whichever way the setup goes, and also when an older
+     * WorldTV still sends them along.
+     */
+    @Test
+    public void aSyncCopiesTheSetupAndLeavesWhatWasPlayedOnEachTv() throws Exception {
+        MemoryPrefs here = aTvThatPlayed("de", "here", 60_000), there = aTvThatPlayed("es", "there", 120_000);
+        BackupServer srv = new BackupServer(there, new BackupRestore(there, new Stats(there)), tv("Den", true, null), null);
+        TvSync.Peer p = peer(srv.start(0));
+        try {
+            // Its setup, asked for: what it sends, and what becomes of it here.
+            TvSync.Call get = new TvSync.Call();
+            assertEquals(TvSync.Result.DONE, get.send(p, "Me", null));
+            JSONObject got = new JSONObject(get.backup);
+            assertEquals("es", got.getJSONObject("settings").getString("set_lang"));
+            assertEquals("there", got.getJSONArray("custom").getJSONObject(0).getString("id"));
+            assertEquals("there-group", got.getJSONArray("groups").getJSONObject(0).getString("name"));
+            assertFalse("Recent was sent: " + got.names(), got.has("recents"));
+            assertFalse("the stats were sent: " + got.names(), got.has("stats"));
+            new BackupRestore(here, new Stats(here)).applySetup(get.backup);
+            assertEquals("es", here.getString("set_lang", ""));
+            assertEquals("there", new JSONArray(here.getString("custom", "")).getJSONObject(0).getString("id"));
+            assertEquals("here", playedLast(here));
+            assertEquals(60_000, playedToday(here));
+
+        } finally {
+            srv.stop();
+        }
+        // A setup offered to a TV, as this version sends it and as an older one did, with all it had played. (A TV
+        // each: WorldTV opens anew after taking one.)
+        for (boolean older : new boolean[]{false, true}) {
+            MemoryPrefs third = aTvThatPlayed("fr", "third", 180_000), taker = aTvThatPlayed("es", "there", 120_000);
+            String sent = older ? BackupServer.exportBackup(new Stores(third)) : BackupServer.exportSetup(new Stores(third));
+            assertEquals(older, new JSONObject(sent).has("stats"));
+            BackupServer takes = new BackupServer(taker, new BackupRestore(taker, new Stats(taker)), tv("Den", true, null), null);
+            try {
+                assertEquals(TvSync.Result.DONE, new TvSync.Call().send(peer(takes.start(0)), "Me", new JSONObject(sent)));
+            } finally {
+                takes.stop();
+            }
+            assertEquals("fr", taker.getString("set_lang", ""));
+            assertEquals("third", new JSONArray(taker.getString("custom", "")).getJSONObject(0).getString("id"));
+            assertEquals("third-group", new JSONArray(taker.getString("groups", "")).getJSONObject(0).getString("name"));
+            assertEquals("its Recent was replaced", "there", playedLast(taker));
+            assertEquals("its stats were replaced", 120_000, playedToday(taker));
+
+            // And the same setup asked for from the website (Backup & sync, copy from another TV), which takes it
+            // on its own way (found by the review of this change: an older TV's Recent and stats still came with it).
+            MemoryPrefs asker = aTvThatPlayed("es", "there", 120_000);
+            BackupServer asks = new BackupServer(asker, new BackupRestore(asker, new Stats(asker)), tv("Den", true, null), null);
+            java.util.concurrent.atomic.AtomicReference<TvSync.Call> copying = copyingOf(asks);
+            try {
+                asks.start(0);
+                TvSync.Call call = new TvSync.Call();
+                call.backup = sent;
+                copying.set(call); // as while the other TV is asked
+                assertEquals("done", asks.copied(call, false, TvSync.Result.DONE));
+            } finally {
+                asks.stop();
+            }
+            assertEquals("fr", asker.getString("set_lang", ""));
+            assertEquals("third", new JSONArray(asker.getString("custom", "")).getJSONObject(0).getString("id"));
+            assertEquals("the website's copy replaced Recent", "there", playedLast(asker));
+            assertEquals("the website's copy replaced the stats", 120_000, playedToday(asker));
+        }
+    }
+
+    /** The copy a server's website has going with another TV: tests set it as it is while that TV is asked. */
+    @SuppressWarnings("unchecked")
+    private static java.util.concurrent.atomic.AtomicReference<TvSync.Call> copyingOf(BackupServer server) throws Exception {
+        java.lang.reflect.Field field = BackupServer.class.getDeclaredField("copying");
+        field.setAccessible(true);
+        return (java.util.concurrent.atomic.AtomicReference<TvSync.Call>) field.get(server);
+    }
+
+    /** A TV with a language, a group, a channel of its own, something in Recent and some time watched today. */
+    private static MemoryPrefs aTvThatPlayed(String lang, String id, int watchedMs) throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        String own = new JSONArray().put(new JSONObject(Fakes.channel(id, id, "https://tv.example/" + id).toJson().toString())).toString();
+        prefs.edit().putString("set_lang", lang).putString("custom", own).putString("recents", own)
+                .putString("groups", new JSONArray().put(new JSONObject().put("name", id + "-group").put("radio", false).put("channels", new JSONArray())).toString())
+                .putString("stats", new JSONObject().put("days", new JSONObject().put(today(), new JSONArray().put(watchedMs).put(0))).toString())
+                .commit();
+        return prefs;
+    }
+
+    private static String today() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+    }
+
+    private static String playedLast(MemoryPrefs prefs) throws Exception {
+        return new JSONArray(prefs.getString("recents", "[]")).getJSONObject(0).getString("id");
+    }
+
+    private static int playedToday(MemoryPrefs prefs) throws Exception {
+        return new JSONObject(prefs.getString("stats", "{}")).getJSONObject("days").getJSONArray(today()).getInt(0);
+    }
+
     /** A TV that answers every question the same way; null leaves it unanswered. */
     private static BackupServer.SyncHost tv(String name, Boolean answer, AtomicBoolean dismissed) {
         return tv(name, answer, dismissed, Collections.emptyList());
@@ -1620,11 +1745,7 @@ public class WorldTVAuditTest {
         MemoryPrefs a = new MemoryPrefs();
         a.edit().putString("set_lang", "en").apply();
         BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)), tv("Local", null, null), null);
-        java.lang.reflect.Field field = BackupServer.class.getDeclaredField("copying");
-        field.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        java.util.concurrent.atomic.AtomicReference<TvSync.Call> copying =
-                (java.util.concurrent.atomic.AtomicReference<TvSync.Call>) field.get(local);
+        java.util.concurrent.atomic.AtomicReference<TvSync.Call> copying = copyingOf(local);
         String theirs = "{\"app\":\"WorldTV\",\"version\":1,\"settings\":{\"set_lang\":\"fr\"}}";
         try {
             int port = local.start(0);
@@ -2052,7 +2173,7 @@ public class WorldTVAuditTest {
                 .putString("favorites", "NOT_JSON")
                 .putString("recents", "[{\"id\":\"a\"}]")
                 .commit();
-        JSONObject exported = new JSONObject(BackupServer.exportBackup(prefs));
+        JSONObject exported = new JSONObject(BackupServer.exportBackup(new Stores(prefs)));
         assertEquals("WorldTV", exported.getString("app"));
         assertEquals("de", exported.getJSONObject("settings").getString("set_lang"));
         assertEquals(0, exported.getJSONArray("favorites").length());
@@ -2183,13 +2304,13 @@ public class WorldTVAuditTest {
     public void largeBackupReplacesSettingsAndBlocksStaleStats() throws Exception {
         MemoryPrefs source = new MemoryPrefs(), target = new MemoryPrefs();
         JSONArray channels = new JSONArray();
-        for (int i = 0; i < 2001; i++) channels.put(new JSONObject().put("id", "channel" + i));
+        for (int i = 0; i < 2001; i++) channels.put(new JSONObject(Fakes.channel("channel" + i, "Channel " + i, "https://tv.example/" + i).toJson().toString()));
         source.edit().putString("custom", channels.toString()).putString("favorites", channels.toString())
                 .putString("set_multiFocus", "on").putString("stats", "{\"days\":{}}").apply();
         target.edit().putString("set_lang", "fr").putString("other", "keep").apply();
         Stats old = new Stats(target);
         old.tried(new Channel(false, "a", "A"));
-        new BackupRestore(target, old).apply(BackupServer.exportBackup(source));
+        new BackupRestore(target, old).apply(BackupServer.exportBackup(new Stores(source)));
         old.save();
         assertEquals("{\"days\":{}}", target.getString("stats", ""));
         assertFalse(target.contains("set_lang"));
@@ -3114,6 +3235,39 @@ public class WorldTVAuditTest {
             if (step != StallWatch.Step.WAIT) return new long[]{t, step.ordinal()};
         }
         return new long[]{-1, StallWatch.Step.WAIT.ordinal()};
+    }
+
+    /**
+     * A buffering stream stands still once nothing new has come for 4 seconds: when its subtitles are left out
+     * (found 2026-12-26), long before it is loaded again or given up at 12.
+     */
+    @Test
+    public void aBufferingStreamStandsStillAfterFourSecondsWithNothingNew() {
+        StallWatch w = new StallWatch();
+        w.start(0);
+        assertEquals(StallWatch.Step.WAIT, w.check(1_000, 0, 15_000));
+        assertFalse("after a second", w.standsStill(1_000));
+        assertEquals(StallWatch.Step.WAIT, w.check(3_000, 0, 15_000));
+        assertFalse("a second early", w.standsStill(3_000));
+        assertEquals(StallWatch.Step.WAIT, w.check(4_000, 0, 15_000));
+        assertTrue("4 seconds with nothing new", w.standsStill(4_000));
+        // Data arriving counts from there again.
+        assertEquals(StallWatch.Step.WAIT, w.check(5_000, 700, 15_000));
+        assertFalse("something came", w.standsStill(5_000));
+        assertEquals(StallWatch.Step.WAIT, w.check(8_000, 700, 15_000));
+        assertFalse("3 seconds since", w.standsStill(8_000));
+        assertEquals(StallWatch.Step.WAIT, w.check(9_000, 700, 15_000));
+        assertTrue("4 seconds since", w.standsStill(9_000));
+        // Left out, the wait starts over (restart): it has its 4 seconds, and all its time, again.
+        w.restart(9_000);
+        assertFalse(w.standsStill(9_000));
+        for (long t = 10_000; t <= 16_000; t += 1_000) { // every second, as the app checks: a longer gap starts the wait over by itself
+            assertEquals("given up 15 s after it began, though it was helped at 9 s (" + t + ")", StallWatch.Step.WAIT, w.check(t, 700, 15_000));
+        }
+        // A stream that plays doesn't stand still, however long ago something was loaded.
+        w.ready();
+        assertFalse("while it plays", w.standsStill(60_000));
+        assertTrue("still a third of the time before it is loaded again", StallWatch.SUBTITLES_MS * 3 <= StallWatch.QUIET_MS);
     }
 
     @Test
@@ -4076,27 +4230,31 @@ public class WorldTVAuditTest {
         assertFalse(s.containsKey("c")); // no title
         assertEquals("Plex", s.get("oldprefix-abc")[0].title); // found by what follows the dash
         Guide.Program[] a = s.get("a");
-        assertEquals(2, a.length); // the old one is before the window, the overlapping one is dropped
+        // The old one is before the window; of two that overlap the earlier ends where the later starts (owner, 2026-12-26).
+        assertEquals(3, a.length);
         assertEquals("Now & then", a[0].title);
-        assertEquals("Later", a[1].title);
+        assertEquals("until 23:30", 1797202800000L + 30 * 60_000L, a[0].stop);
+        assertEquals("Overlapping", a[1].title);
+        assertEquals("until midnight", 1797202800000L + 60 * 60_000L, a[1].stop);
+        assertEquals("Later", a[2].title);
         assertEquals("Now & then", Guide.now(a, t).title);
-        assertEquals("Later", Guide.next(a, t).title);
-        assertNull(Guide.now(a, a[1].stop));
-        assertNull(Guide.next(a, a[1].stop));
+        assertEquals("Overlapping", Guide.next(a, t).title);
+        assertNull(Guide.now(a, a[2].stop));
+        assertNull(Guide.next(a, a[2].stop));
         assertNull(Guide.next(null, t));
-        assertEquals("Later", Guide.next(a, a[0].start).title);
+        assertEquals("Overlapping", Guide.next(a, a[0].start).title);
         assertEquals("Now & then", Guide.next(a, a[0].start - 1).title); // nothing on yet: the first one
         assertNull(Guide.now(null, t));
 
         File f = new File(Fakes.tempDir(), "g.bin");
         Guide.writeSchedule(s, f, "https://example.org/x.xml.gz", 24, null);
         Map<String, Guide.Program[]> back = Guide.readSchedule(f, "https://example.org/x.xml.gz", 12, null, false);
-        assertEquals("Later", back.get("a")[1].title);
+        assertEquals("Later", back.get("a")[2].title);
         assertEquals(512, back.get("oldprefix-abc")[0].description.length());
         assertTrue(back.get("oldprefix-abc")[0].description.endsWith("…"));
-        assertEquals("Plans & places", a[1].description);
+        assertEquals("Plans & places", a[2].description);
         assertEquals("", a[0].description);
-        assertEquals(a[1].description, back.get("a")[1].description);
+        assertEquals(a[2].description, back.get("a")[2].description);
         assertEquals(a[0].stop, back.get("a")[0].stop);
         try {
             Guide.readSchedule(f, "https://example.org/other.xml", 24, null, false);

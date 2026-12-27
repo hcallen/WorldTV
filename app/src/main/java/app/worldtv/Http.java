@@ -139,7 +139,7 @@ final class Http {
      * over in a minute.
      */
     static boolean isGone(IOException e) {
-        if (e instanceof java.net.MalformedURLException || e instanceof Util.TooLarge) return true;
+        if (e instanceof java.net.MalformedURLException || e instanceof Util.TooLarge || e instanceof TooLong) return true;
         if (!(e instanceof Status)) return false;
         int code = ((Status) e).code;
         return code >= 400 && code < 500 && code != 408 && code != 429;
@@ -218,25 +218,65 @@ final class Http {
     }
 
     static byte[] getBytes(String url, int maxBytes) throws IOException {
-        return getBytes(url, maxBytes, true, CONNECT_MS, READ_MS);
+        return getBytes(url, maxBytes, true, CONNECT_MS, READ_MS, 0);
     }
 
     /** @param timeoutMs how long to wait to connect, and for each part of the reply */
     static byte[] getBytes(String url, int maxBytes, int timeoutMs) throws IOException {
-        return getBytes(url, maxBytes, true, timeoutMs, timeoutMs);
+        return getBytes(url, maxBytes, timeoutMs, 0);
+    }
+
+    /** @param totalMs how long the whole download may take, looked at as each part arrives; 0 for as long as it takes */
+    static byte[] getBytes(String url, int maxBytes, int timeoutMs, int totalMs) throws IOException {
+        return getBytes(url, maxBytes, true, timeoutMs, timeoutMs, totalMs);
     }
 
     static byte[] getBytesHttps(String url, int maxBytes) throws IOException {
-        return getBytes(url, maxBytes, false, CONNECT_MS, READ_MS);
+        return getBytes(url, maxBytes, false, CONNECT_MS, READ_MS, 0);
     }
 
-    private static byte[] getBytes(String url, int maxBytes, boolean allowHttp, int connectMs, int readMs) throws IOException {
+    private static byte[] getBytes(String url, int maxBytes, boolean allowHttp, int connectMs, int readMs,
+                                   int totalMs) throws IOException {
+        long start = System.nanoTime();
         HttpURLConnection c = open(url, allowHttp, null, connectMs, readMs);
-        try (InputStream in = c.getInputStream()) {
+        try (InputStream in = totalMs > 0 ? within(c.getInputStream(), start, totalMs) : c.getInputStream()) {
             return Util.readAll(in, maxBytes);
         } finally {
             c.disconnect();
         }
+    }
+
+    /**
+     * A download that was still arriving when its time was up: it would be the next time too (a live stream given as
+     * a picture's address). Its server answered, so it is no timeout: nothing else of that server's waits for it.
+     */
+    static final class TooLong extends IOException {
+        TooLong(int totalMs) {
+            super("Still downloading after " + totalMs + " ms");
+        }
+    }
+
+    /** The same reply, given up on ({@link TooLong}) when more of it still arrives after totalMs from start (nanoTime). */
+    private static InputStream within(InputStream reply, long start, int totalMs) {
+        return new java.io.FilterInputStream(reply) {
+            @Override
+            public int read() throws IOException {
+                return inTime(super.read());
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                return inTime(super.read(b, off, len));
+            }
+
+            /** @param read what a read gave: -1 at the end, which is never too late */
+            private int inTime(int read) throws IOException {
+                if (read != -1 && System.nanoTime() - start > totalMs * 1_000_000L) {
+                    throw new TooLong(totalMs);
+                }
+                return read;
+            }
+        };
     }
 
     static String getString(String url) throws IOException {

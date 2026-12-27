@@ -152,7 +152,7 @@ public class ExtraCatalogTest {
 
     // ------------------------------------------------------------------ what an update added (owner, 2026-12-20)
 
-    /** iptv-org's list of streams, with these of its channels; a list changed is read again at the next load. */
+    /** iptv-org's list of streams, with these of its channels, as a refresh leaves it on the TV. */
     private void streams(long at, String... channelsAndUrls) throws IOException {
         StringBuilder b = new StringBuilder("[");
         for (int i = 0; i < channelsAndUrls.length; i += 2) {
@@ -163,15 +163,24 @@ public class ExtraCatalogTest {
         assertTrue(new File(dir, "streams.json").setLastModified(System.currentTimeMillis() - 60_000 + 1000 * at));
     }
 
-    /** The channels marked as added by the last update, and what it changed: new, with more streams, removed. */
+    /**
+     * The channels marked as added by the last update, at the next start. Lists newer than the merged catalog (a
+     * refresh that was closed before its merge) aren't read by a start, which shows the catalog it has: the refresh
+     * that is due then merges them, for the start after it. How many came, grew and went is TvNewMarksTest's.
+     */
     private String added() throws IOException {
         TvRepository repo = new TvRepository();
         repo.load(dir, NOWHERE, false, m -> { });
+        if (TvRepository.due(dir)) {
+            repo.refresh(dir, NOWHERE);
+            assertFalse("the lists there weren't merged", TvRepository.due(dir));
+            repo = new TvRepository();
+            repo.load(dir, NOWHERE, false, m -> { });
+        }
         java.util.Set<String> names = new java.util.TreeSet<>();
         for (Channel c : repo.data().all) if (c.added) names.add(c.name);
         assertEquals("whether there is anything to filter", !names.isEmpty(), repo.data().anyAdded);
-        TvRepository.Changes c = repo.changes();
-        return names + (c == null ? "" : " " + c.added + " " + c.grown + " " + c.removed);
+        return names.toString();
     }
 
     @Test
@@ -182,14 +191,14 @@ public class ExtraCatalogTest {
         streams(0, "A2CNN.al", "a");
         assertEquals("the first list of all isn't all new", "[]", added());
         streams(1, "A2CNN.al", "a", "TVNova.cz", "n");
-        assertEquals("[TV Nova] 1 0 0", added());
+        assertEquals("[TV Nova]", added());
         assertEquals("after a restart, with nothing new to read", "[TV Nova]", added());
         // An update that only takes something away, or changes an address, leaves what there was.
         streams(2, "TVNova.cz", "n-moved");
-        assertEquals("[TV Nova] 0 0 1", added());
+        assertEquals("[TV Nova]", added());
         // The next that brings something takes its place.
         streams(3, "TVNova.cz", "n-moved", "TVNova.cz", "n2", "SkyNews.uk", "s");
-        assertEquals("[Sky News, TV Nova] 1 1 0", added());
+        assertEquals("[Sky News, TV Nova]", added());
     }
 
     /** Free-TV's list had never been had: its channels, some under iptv-org's own ids, aren't all new once it is. */

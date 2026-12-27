@@ -18,7 +18,6 @@ import android.widget.ListView;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -113,7 +112,7 @@ public class ListHighlightTest {
             });
             // The highlight leaves the row as the remote moves it: one row down, the list not scrolled. (setSelection
             // would scroll the row it picks to the top, where row 0 was.)
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             SystemClock.sleep(800);
             scenario.onActivity(a -> {
                 ListView list = Reach.channelList(a);

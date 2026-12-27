@@ -518,13 +518,17 @@ public class GuideLoadingTest {
             scenario.onActivity(a -> guide(a).requestFocus());
             SystemClock.sleep(500);
             assertEquals("", cutRows(scenario));
-            for (int i = 0; i < 20; i++) InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            // Each ▼ goes to the channel right below, whatever the list does meanwhile (a row can come in above).
+            for (int i = 0; i < 20; i++) {
+                String below = Reach.read(scenario, a -> Reach.guideChannels(a).get(guide(a).getSelectedItemPosition() + 1).key());
+                Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+                String on = Reach.read(scenario, a -> Reach.guideChannels(a).get(guide(a).getSelectedItemPosition()).key());
+                assertEquals("▼ number " + (i + 1) + " should move one row, to the channel below", below, on);
+            }
             SystemClock.sleep(500);
-            AtomicReference<Integer> at = new AtomicReference<>();
-            scenario.onActivity(a -> at.set(guide(a).getSelectedItemPosition()));
-            assertEquals("each ▼ should move one row", 20, at.get().intValue());
+            assertTrue("20 times ▼ should be 20 rows down", Reach.read(scenario, a -> guide(a).getSelectedItemPosition()) >= 20);
             assertEquals("", cutRows(scenario));
-            for (int i = 0; i < 3; i++) InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+            for (int i = 0; i < 3; i++) Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             SystemClock.sleep(300);
             assertEquals("", cutRows(scenario));
             // Jumping by letter lands on whole rows too.

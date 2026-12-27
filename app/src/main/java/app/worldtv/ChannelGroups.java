@@ -114,22 +114,29 @@ final class ChannelGroups {
             JSONArray channels = group.getJSONArray("channels");
             Set<String> entries = new HashSet<>();
             for (int j = 0; j < channels.length(); j++) {
-                JSONObject item = channels.getJSONObject(j);
-                requireText(item, "id");
-                requireText(item, "name");
-                JSONArray sources = item.getJSONArray("sources");
-                // Migrated favorites can have an empty source list. Validate every stream present.
-                for (int k = 0; k < sources.length(); k++) requireText(sources.getJSONObject(k), "url");
-                Channel c = Channel.fromJsonWithStream(item);
+                Channel c = validChannel(channels.getJSONObject(j));
                 if (!entries.add(entryKey(c))) throw new JSONException("Duplicate group entry");
             }
         }
     }
 
+    /**
+     * A channel as a backup holds it, in a group, among the own channels or in Recent: with an id, a name and an
+     * address for every stream it lists, or the backup is refused.
+     */
+    static Channel validChannel(JSONObject item) throws JSONException {
+        requireText(item, "id");
+        requireText(item, "name");
+        JSONArray sources = item.getJSONArray("sources");
+        // Migrated favorites can have an empty source list. Validate every stream present.
+        for (int k = 0; k < sources.length(); k++) requireText(sources.getJSONObject(k), "url");
+        return Channel.fromJsonWithStream(item);
+    }
+
     private static void requireText(JSONObject item, String key) throws JSONException {
         Object value = item.get(key);
         if (!(value instanceof String) || ((String) value).trim().isEmpty())
-            throw new JSONException("Missing group channel " + key);
+            throw new JSONException("Missing channel " + key);
     }
 
     private static void read(Entry e, JSONArray channels) {

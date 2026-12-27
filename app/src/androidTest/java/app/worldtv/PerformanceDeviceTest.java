@@ -311,6 +311,9 @@ public class PerformanceDeviceTest {
                 kiss.logo = stationLogo;
                 kiss.sources.add(new Channel.Source("https://127.0.0.1:1/kiss.aac", null, null, null, null, false));
                 Reach.call(a, "play", Collections.singletonList(kiss), 0, true);
+            });
+            Reach.taken(scenario); // until then a song would be the station before's
+            scenario.onActivity(a -> {
                 Object pane = Reach.call(a, "active");
 
                 // Music spot: clean title + album artwork tag on radioStageLogo

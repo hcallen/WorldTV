@@ -3,7 +3,6 @@ package app.worldtv;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -11,7 +10,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.zip.GZIPOutputStream;
 
 import static org.junit.Assert.*;
 
@@ -63,14 +61,6 @@ public class GuideReadingTest {
         return s.getBytes(StandardCharsets.UTF_8);
     }
 
-    private static byte[] gzip(byte[] b) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (GZIPOutputStream z = new GZIPOutputStream(out)) {
-            z.write(b);
-        }
-        return out.toByteArray();
-    }
-
     private static Map<String, Guide.Program[]> read(byte[] file, Set<String> ids, long now, long ahead) throws IOException {
         return Guide.readGuide(new ByteArrayInputStream(file), ids, now, ahead, 1 << 20);
     }
@@ -105,7 +95,7 @@ public class GuideReadingTest {
     @Test
     public void aCompressedGuideIsReadWhateverItsName() throws Exception {
         String xml = HEAD + program("a", "20261213230000", "20261214000000", "News") + "</tv>";
-        assertEquals("News", titles(read(gzip(bytes(xml)), Collections.singleton("a"), T, 6 * HOUR).get("a")));
+        assertEquals("News", titles(read(Fakes.gzip(bytes(xml)), Collections.singleton("a"), T, 6 * HOUR).get("a")));
         assertEquals("and a plain one", "News", titles(read(bytes(xml), Collections.singleton("a"), T, 6 * HOUR).get("a")));
     }
 
@@ -115,7 +105,7 @@ public class GuideReadingTest {
         StringBuilder filler = new StringBuilder("<!--");
         while (filler.length() < 5_000) filler.append("0123456789");
         String xml = HEAD + program("a", "20261213230000", "20261214000000", "News") + filler + "--></tv>";
-        byte[] file = gzip(bytes(xml));
+        byte[] file = Fakes.gzip(bytes(xml));
         assertTrue("it is small compressed: " + file.length, file.length < 1_000);
         try {
             Guide.readGuide(new ByteArrayInputStream(file), Collections.singleton("a"), T, 6 * HOUR, 2_000);
@@ -200,6 +190,53 @@ public class GuideReadingTest {
     }
 
     /**
+     * A program that starts before the one before it has ended is kept, and the earlier one ends where it starts
+     * (owner, 2026-12-26): it used to be left out, with a gap in its place. A repeat, which starts at the same
+     * time, is still left out, and an earlier one that is over by the time kept (22:30 here) goes.
+     */
+    @Test
+    public void aProgramThatOverlapsTheNextEndsWhereThatStarts() throws Exception {
+        String xml = HEAD
+                + program("a", "20261213230000", "20261214000500", "News")
+                + program("a", "20261214000000", "20261214020000", "Film")
+                + program("a", "20261214000000", "20261214013000", "Film again")
+                + program("b", "20261213220000", "20261213233000", "Over at 22:20")
+                + program("b", "20261213222000", "20261214000000", "On now")
+                + "</tv>";
+        Map<String, Guide.Program[]> s = read(bytes(xml), new HashSet<>(Arrays.asList("a", "b")), T, 6 * HOUR);
+        Guide.Program[] a = s.get("a");
+        assertEquals("News, Film", titles(a));
+        assertEquals("the news until midnight", T + HOUR, a[0].stop);
+        assertEquals("the film from midnight", T + HOUR, a[1].start);
+        assertEquals("to 02:00", T + 3 * HOUR, a[1].stop);
+        assertEquals("On now", titles(s.get("b")));
+    }
+
+    /**
+     * A program ends where the next one starts whenever the file is read: also when that next one is over by then, or
+     * has no title, and so isn't kept itself (found by the review of this change: read at 01:30, the news of 23:00
+     * to 02:00 was on again, though the film of 00:00 to 01:00 had ended it).
+     */
+    @Test
+    public void aProgramEndsWhereTheNextStartsEvenWhenThatOneIsntKept() throws Exception {
+        String xml = HEAD
+                + program("a", "20261213230000", "20261214020000", "News")
+                + program("a", "20261214000000", "20261214010000", "Film")
+                + program("b", "20261213230000", "20261214040000", "Long")
+                + program("b", "20261214030000", "20261214033000", "")
+                + "</tv>";
+        Set<String> ids = new HashSet<>(Arrays.asList("a", "b"));
+        Map<String, Guide.Program[]> early = read(bytes(xml), ids, T, 6 * HOUR);
+        assertEquals("News, Film", titles(early.get("a")));
+        assertEquals("the news until midnight", T + HOUR, early.get("a")[0].stop);
+        assertEquals("until the one without a title", T + 4 * HOUR, early.get("b")[0].stop);
+        // Read again at 01:30: the film is over, and so is the news it ended.
+        Map<String, Guide.Program[]> late = read(bytes(xml), ids, T + 2 * HOUR + 30 * MINUTE, 6 * HOUR);
+        assertNull("the news was on again: " + titles(late.get("a") == null ? new Guide.Program[0] : late.get("a")), late.get("a"));
+        assertEquals(T + 4 * HOUR, late.get("b")[0].stop);
+    }
+
+    /**
      * The program that ends one without a stop may come before it in the file (XMLTV keeps no order), and may be
      * one that isn't kept for having no title.
      */
@@ -261,7 +298,7 @@ public class GuideReadingTest {
         String nbsp = good + program("a", "20261214010000", "20261214020000", "Late&nbsp;show") + "</tv>";
         assertEquals("News, Weather", titles(read(bytes(nbsp), Collections.singleton("a"), T, 6 * HOUR).get("a")));
         String cut = good + "<programme start=\"20261214010000 +0000\" stop=\"20261214020000 +0000\" channel=\"a\"><title>Late sh";
-        assertEquals("News, Weather", titles(read(gzip(bytes(cut)), Collections.singleton("a"), T, 6 * HOUR).get("a")));
+        assertEquals("News, Weather", titles(read(Fakes.gzip(bytes(cut)), Collections.singleton("a"), T, 6 * HOUR).get("a")));
         try {
             read(bytes(HEAD + "<programme channel=\"a\">&nbsp;</programme></tv>"), Collections.singleton("a"), T, 6 * HOUR);
             fail("nothing could be read, yet it was taken as a guide");

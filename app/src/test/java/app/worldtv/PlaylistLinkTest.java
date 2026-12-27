@@ -196,4 +196,45 @@ public class PlaylistLinkTest {
             assertEquals(link, found.get(0).sources.get(0).url);
         }
     }
+
+    private static String read(byte[] playlist) throws IOException {
+        return Customs.playlistText(new ByteArrayInputStream(playlist));
+    }
+
+    /**
+     * One line that isn't UTF-8 (a name cut through a letter) doesn't turn the rest of a UTF-8 playlist into Windows'
+     * letters: every other name keeps its own, and that line is read as Windows would.
+     */
+    @Test
+    public void oneLineThatIsntUtf8LeavesTheOtherNamesAlone() throws IOException {
+        byte[] good = "#EXTM3U\n#EXTINF:-1,\u041D\u043E\u0432\u043E\u0441\u0442\u0438\nhttp://a.example/1\n#EXTINF:-1,Caf".getBytes(StandardCharsets.UTF_8);
+        byte[] rest = "\nhttp://a.example/2\n#EXTINF:-1,T\u00EDtulo \u65E5\u672C\nhttp://a.example/3\n".getBytes(StandardCharsets.UTF_8);
+        byte[] all = java.util.Arrays.copyOf(good, good.length + 1 + rest.length);
+        all[good.length] = (byte) 0xE9; // "é" as Windows writes it, alone at the end of its line: no UTF-8
+        System.arraycopy(rest, 0, all, good.length + 1, rest.length);
+        List<Channel> found = Customs.parsePlaylist(false, "", "http://a.example/l.m3u", read(all));
+        assertEquals(Arrays.asList("\u041D\u043E\u0432\u043E\u0441\u0442\u0438", "Caf\u00E9", "T\u00EDtulo \u65E5\u672C"), Fakes.names(found));
+    }
+
+    /** A playlist saved in Windows' own letters rather than UTF-8 keeps its accents: they came out as "\uFFFD". */
+    @Test
+    public void aPlaylistThatIsntUtf8KeepsItsAccents() throws IOException {
+        String text = "#EXTM3U\n#EXTINF:-1,T\u00EDtulo \u20AC\nhttp://a.example/1\n"; // í, and € that only Windows has
+        byte[] windows = text.getBytes(StandardCharsets.ISO_8859_1);
+        windows[text.indexOf('\u20AC')] = (byte) 0x80; // € in windows-1252
+        assertEquals("T\u00EDtulo \u20AC", Customs.parsePlaylist(false, "", "http://a.example/l.m3u", read(windows)).get(0).name);
+        assertEquals("one in UTF-8 as it is", text, read(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** One in UTF-8 cut off at the size limit in the middle of a letter is still read as UTF-8. */
+    @Test
+    public void aLetterCutOffAtTheLimitDoesntMakeAPlaylistAnotherAlphabets() throws IOException {
+        String start = "#EXTM3U\n#EXTINF:-1,T\u00EDtulo\nhttp://a.example/1\n#";
+        byte[] head = start.getBytes(StandardCharsets.UTF_8);
+        byte[] all = Arrays.copyOf(head, Customs.MAX_PLAYLIST_BYTES + 100);
+        Arrays.fill(all, head.length, all.length, (byte) 'x');
+        all[Customs.MAX_PLAYLIST_BYTES - 1] = (byte) 0xC3; // é is C3 A9: its first byte is the last one read
+        all[Customs.MAX_PLAYLIST_BYTES] = (byte) 0xA9;
+        assertEquals("without its unfinished line", start.substring(0, start.length() - 2), read(all));
+    }
 }

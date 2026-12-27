@@ -123,6 +123,8 @@ final class Stats {
     private static final int LATEST = 50; // of all, those played last: kept too
     private static final int MAX_STREAMS = 10; // kept per channel, besides as many that failed
     private static final int KEEP_DAYS = 400; // a full year for the recap, plus a little
+    /** So many days with something stored must follow a day before anything is dropped as too old for it. */
+    private static final int SURE_DAYS = 7;
 
     private final SharedPreferences prefs;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
@@ -229,7 +231,7 @@ final class Stats {
     }
 
     /**
-     * This year and last.
+     * This year and last (as {@link #keptUpTo} has it).
      *
      * @param lastYear the year before this one: worked out once for a whole save, not for every channel and stream
      * @param always   written even when there is none (a stream's: see where they're read)
@@ -270,6 +272,31 @@ final class Stats {
 
     private static String today() {
         return day(now().getTime());
+    }
+
+    /**
+     * The day the days and years kept are counted back from: not today, which the clock may have wrong (years ahead,
+     * everything would be too old, and gone for good), but the last day stored that {@link #SURE_DAYS} days up to
+     * yesterday bear out. With fewer days than that, the last one stored before today; with none, today.
+     */
+    private Calendar keptUpTo() {
+        Calendar cal = now();
+        java.util.NavigableSet<String> before = new TreeSet<>(days.keySet()).headSet(day(cal.getTime()), false).descendingSet();
+        if (before.isEmpty()) return cal;
+        // With fewer, the oldest: a clock that jumped ahead has put the newer ones there itself, and they bear
+        // nothing out until there are enough of them.
+        String last = before.last();
+        if (before.size() >= SURE_DAYS) {
+            Iterator<String> it = before.iterator();
+            for (int i = 0; i < SURE_DAYS; i++) last = it.next();
+        }
+        try {
+            Date parsed = dayFormat().parse(last);
+            if (parsed != null) cal.setTime(parsed);
+        } catch (java.text.ParseException ignored) {
+            // today, then
+        }
+        return cal;
     }
 
     private static int thisYear() {
@@ -1050,7 +1077,7 @@ final class Stats {
                 }
             }
         }
-        Calendar cutoff = now();
+        Calendar cutoff = keptUpTo();
         int lastYear = cutoff.get(Calendar.YEAR) - 1;
         cutoff.add(Calendar.DAY_OF_YEAR, -KEEP_DAYS);
         String oldest = day(cutoff.getTime());

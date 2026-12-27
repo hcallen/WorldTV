@@ -114,7 +114,7 @@ public class GroupModesTest {
         g.toggle("News", tv("a"), -1);
         g.toggle("News", Fakes.station("b"), -1);
         Fakes.MemoryPrefs target = new Fakes.MemoryPrefs();
-        new BackupRestore(target, new Stats(target)).apply(BackupServer.exportBackup(source));
+        new BackupRestore(target, new Stats(target)).apply(BackupServer.exportBackup(new Stores(source)));
         ChannelGroups copy = new ChannelGroups(target, "Favorites");
         assertEquals(Collections.singletonList("a"), ids(copy.list("News", false)));
         assertEquals(Collections.singletonList("b"), ids(copy.list("News", true)));

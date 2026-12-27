@@ -131,6 +131,21 @@ public class StoresTest {
         assertEquals(1, new Recents(main).list(false, 50).size());
     }
 
+    /**
+     * A sync leaves this TV's stats as they are, and WorldTV opens anew after it with what is stored: so what was
+     * counted and not yet written is saved first, or the last minutes watched were lost with every sync.
+     */
+    @Test
+    public void whatWasCountedAndNotYetSavedIsKeptThroughASync() throws Exception {
+        Stats held = new Stats(stores.stats);
+        held.add(Fakes.channel("a", "A", "https://tv.example/a"), null, null, 5 * Stats.MINUTE);
+        assertFalse("saved already: nothing to check", stats.contains("stats"));
+        new BackupRestore(stores, held).applySetup(new JSONObject().put("app", "WorldTV")
+                .put("settings", new JSONObject().put("set_lang", "fr")).toString());
+        assertEquals("fr", main.getString("set_lang", null));
+        assertEquals(1, new JSONObject(stats.getString("stats", "{}")).getJSONArray("ch").length());
+    }
+
     @Test
     public void aRestoreThatOneFileRefusesLeavesEveryFileAsItWas() throws Exception {
         main.edit().putString("set_lang", "fr").putString("recents", list("before")).apply();

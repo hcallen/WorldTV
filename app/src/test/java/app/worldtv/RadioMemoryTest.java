@@ -114,6 +114,29 @@ public class RadioMemoryTest {
         assertTrue(radio.byCountry.containsKey("BB"));
     }
 
+    /**
+     * One common letter finds more stations than are kept for all searches: its list comes whole, but isn't held once
+     * it closes, nor an older one of the same search, and the other searches stay.
+     */
+    @Test
+    public void aSearchLongerThanAllThatIsKeptIsntKept() throws Exception {
+        sizes.put("jazz", 3);
+        sizes.put("a", 10_000); // as many as are kept
+        radio.search("a", added -> true);
+        assertTrue("one that just fits is kept", radio.searches.containsKey("a"));
+        radio.makeDue();
+        radio.search("jazz", added -> true);
+        sizes.put("a", 10_001);
+        int[] told = {0};
+        assertEquals("the whole list", 10_001, radio.search("a", added -> (told[0] += added.size()) > 0).size());
+        assertEquals("each of them shown", 10_001, told[0]);
+        assertFalse("held in memory", radio.searches.containsKey("a"));
+        assertFalse(radio.fetched.containsKey("search:a"));
+        int before = asked.get();
+        assertEquals(3, radio.search("jazz", added -> true).size());
+        assertEquals("the other search was let go of for it", before, asked.get());
+    }
+
     @Test
     public void refreshListsMakesEveryListInMemoryDue() throws Exception {
         sizes.put("AA", 2);

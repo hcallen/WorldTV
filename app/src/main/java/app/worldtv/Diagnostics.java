@@ -41,7 +41,8 @@ import java.util.regex.Pattern;
 /**
  * An event log and crash reports for the companion website, grouped by session: one each time WorldTV is
  * opened. Only the newest are kept, on this TV, and nothing is sent anywhere.
- * Channel names are included; stream addresses are never written down.
+ * Channel names are included, and each stream's id and address ({@link #stream}; owner, 2026-12-26: until then
+ * addresses were never written down). What an error says of other addresses is still taken out ({@link #redact}).
  */
 final class Diagnostics {
     static final int KEEP_CRASHES = 10;
@@ -120,7 +121,20 @@ final class Diagnostics {
         log(event, null);
     }
 
-    /** @param channel the channel it happened on, or null */
+    /**
+     * What a line about a stream says of it (owner, 2026-12-26: "include the stream id and stream url"): the
+     * channel's name, the stream's id as iptv-org writes it (the channel's id, with "@" and its feed when it has
+     * one) and its address. Own channels and stations too (the owner's choice).
+     *
+     * @param name what the log calls the channel
+     */
+    static String stream(String name, Channel c, int index) {
+        if (index < 0 || index >= c.sources.size()) return name;
+        Channel.Source s = c.sources.get(index);
+        return name + Channel.KINDS_TIGHT + c.id + (s.feed == null || s.feed.isEmpty() ? "" : "@" + s.feed) + Channel.KINDS_TIGHT + s.url;
+    }
+
+    /** @param channel the channel it happened on (or its stream, see {@link #stream}), or null: written as it is */
     static void log(String event, String channel) {
         String line = time(System.currentTimeMillis()) + "\t" + oneLine(redact(event))
                 + (channel == null || channel.isEmpty() ? "" : "  [" + oneLine(channel) + "]");
@@ -220,9 +234,19 @@ final class Diagnostics {
         }
     }
 
-    private static final Pattern ADDRESS = Pattern.compile("(?i)\\b[a-z][a-z0-9+.-]*://[^\\s\"'<>\\])]+");
+    /** A link, up to what ends it in a line of text; a server given as an IPv6 address is in brackets, which don't end it. */
+    private static final Pattern ADDRESS = Pattern.compile("(?i)\\b[a-z][a-z0-9+.-]*://(?:\\[[0-9a-f:.%]+\\])?[^\\s\"'<>\\])]*");
     private static final Pattern HOST = Pattern.compile("(?i)\\b(host(?:name)?[ =:]+\"?|connect(?:ion)? to /?)[^\\s\",]+");
     private static final Pattern IP = Pattern.compile("\\b\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?\\b");
+    private static final String IPV6_PART = "[0-9a-f]{1,4}", IPV6_END = "(?:\\d{1,3}(?:\\.\\d{1,3}){3}|" + IPV6_PART + ")";
+    /**
+     * An IPv6 address, with its network interface (%wlan0) and port if it has them: eight parts, or fewer around a
+     * "::" and a digit among them. A time (12:34:56) or a device's hardware address (six parts) has neither.
+     */
+    private static final Pattern IPV6 = Pattern.compile("(?i)(?<![\\w:])(?=[0-9a-f:]*\\d)"
+            + "(?:(?:" + IPV6_PART + ":){7}" + IPV6_PART + "|(?:" + IPV6_PART + ":){6}\\d{1,3}(?:\\.\\d{1,3}){3}"
+            + "|(?:" + IPV6_PART + "(?::" + IPV6_PART + ")*)?::(?:(?:" + IPV6_PART + ":)*" + IPV6_END + ")?)"
+            + "(?:%[\\w.-]+)?(?::\\d{1,5})?(?![\\w]|:[0-9a-f])");
     /** The names in a server's certificate, which Android logs when they don't match the server's: the rest of the line. */
     private static final Pattern CERTIFICATE = Pattern.compile("\\b(DN|subjectAltNames):[^\\r\\n]*");
 
@@ -232,6 +256,7 @@ final class Diagnostics {
         s = ADDRESS.matcher(s).replaceAll("(address)");
         s = HOST.matcher(s).replaceAll("$1(server)");
         s = CERTIFICATE.matcher(s).replaceAll("$1: (server)");
+        s = IPV6.matcher(s).replaceAll("(ip)"); // before IP: it may end in an IPv4 address
         return IP.matcher(s).replaceAll("(ip)");
     }
 

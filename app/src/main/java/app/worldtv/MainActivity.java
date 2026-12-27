@@ -376,10 +376,18 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         Diagnostics.onScreen();
-        if (stopped && !paused) {
+        boolean back = stopped;
+        stopped = false; // first: a pane loads nothing while WorldTV is off screen (Pane.load)
+        // A pause nobody asked for ends with the time away: a TV switched off takes what the sound went to with it
+        // just before the box sleeps, and WorldTV plays when it wakes, as it always did.
+        if (back && pausedByPlayer) {
+            paused = false;
+            pausedByPlayer = false;
+        }
+        if (back && !paused) {
             for (Pane p : panes) p.resume();
         }
-        stopped = false;
+        lookForNetwork(); // a pane that gave up without one: it may be back
         resumeSleepTimer();
         tellClock();
         updateRadioStageClock(); // a paused station gets no player-ready callback
@@ -400,6 +408,7 @@ public class MainActivity extends Activity {
             fillGuide(); // resume background checks; programs have moved on while WorldTV was away
             scheduleGuideTick();
         }
+        showPreviewProgram(); // under the preview too: its own timer stopped with the screen (found 2026-12-26)
     }
 
     @Override
@@ -409,6 +418,7 @@ public class MainActivity extends Activity {
         Diagnostics.offScreen();
         saveLeftOff();
         stopped = true;
+        ui.removeCallbacks(previewProgramBoundary); // looked at again on the way back (onStart)
         stopRadioStageTick();
         ui.removeCallbacks(hideInfo);
         setInfoVisible(false);
@@ -423,6 +433,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(updateCheckAtStart);
         ui.removeCallbacks(guideTick);
         ui.removeCallbacks(primeTick);
+        ui.removeCallbacks(networkWatch);
         ui.removeCallbacks(sleepTick); // nothing plays while WorldTV is off screen: see resumeSleepTimer
         keepScreenOn(false);
         if (backupShowing()) hideBackup();
@@ -1841,6 +1852,24 @@ public class MainActivity extends Activity {
         showSettingsAsTheyAre();
     }
 
+    /** What the Check for updates row said when the website was last told of it. */
+    private String updateShown;
+
+    /**
+     * What Settings says of the update, when it may have changed: its rows only with Settings open (it reads
+     * everything again when it opens), and the website, which has the row too, only when the row says something
+     * else than it did. Every check at a start refreshed all of Settings twice, hidden or not, and had the website
+     * load its settings again whatever came of it (found 2026-12-26).
+     */
+    private void showUpdateState() {
+        String says = updateLabel() + (updateState == UPDATE_AVAILABLE ? "\n" + updateRelease.version : "");
+        if (!says.equals(updateShown)) {
+            if (updateShown != null || updateState != UPDATE_IDLE) site.revisions.settingsChanged();
+            updateShown = says;
+        }
+        if (settingsShowing()) showSettingsAsTheyAre();
+    }
+
     private void checkForUpdateAtStart() {
         if (updateCheckDue(updateState, statePrefs.getLong("updateChecked", 0), System.currentTimeMillis()) && on("autoUpdates", true)) checkUpdate(false);
     }
@@ -1892,7 +1921,7 @@ public class MainActivity extends Activity {
         if (updateState == UPDATE_CHECKING) return;
         updateState = UPDATE_CHECKING;
         if (manual) busy.start("update", I18n.t("Checking for updates…")); // at the start it stays quiet
-        refreshSettingsRows();
+        showUpdateState();
         runBg(() -> {
             try {
                 UpdateRelease release = latestRelease(manual);
@@ -1915,7 +1944,7 @@ public class MainActivity extends Activity {
             updateRelease = release;
             updateState = UPDATE_AVAILABLE;
         }
-        refreshSettingsRows();
+        showUpdateState();
         if (updateState != UPDATE_AVAILABLE || stopped || fullscreen) return; // exitFullscreen() offers it then
         if (manualUpdateCheck) {
             if (settingsShowing() && !backupShowing() && !listPickerShowing()) showUpdatePopup();
@@ -2244,6 +2273,7 @@ public class MainActivity extends Activity {
 
     private void showUpdatePopup() {
         if (updateRelease == null || updatePopupShowing()) return;
+        hideKeyboard(); // one open for the search box would take the keys meant for the pop-up
         updateOffered = true;
         boolean hasNotes = !updateRelease.notes.isEmpty();
         updatePopupText.setText(I18n.f("WorldTV %s is ready to install. You have %s.",
@@ -2286,7 +2316,7 @@ public class MainActivity extends Activity {
                 } else if (status != PackageInstaller.STATUS_SUCCESS) {
                     activeInstallSessionId = -1;
                     updateState = UPDATE_INSTALL_FAILED;
-                    refreshSettingsRows();
+                    showUpdateState();
                     String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                     Diagnostics.log("Update not installed: " + msg); // Android's own words, always in English
                     toast(I18n.t("Couldn't install the update"));
@@ -2308,13 +2338,13 @@ public class MainActivity extends Activity {
         if (updateRelease == null || !UpdateRelease.isAllowedUpdateUrl(updateRelease.apk)) {
             updateState = UPDATE_INSTALL_FAILED;
             toast(I18n.t("Couldn't install the update"));
-            refreshSettingsRows();
+            showUpdateState();
             return;
         }
         final String url = updateRelease.apk;
         updateState = UPDATE_DOWNLOADING;
         busy.start("update", I18n.t("Downloading the update…"));
-        refreshSettingsRows();
+        showUpdateState();
         runBg(() -> {
             File apk = new File(getCacheDir(), UPDATE_APK);
             boolean ok = Util.succeeds(() -> {
@@ -2332,7 +2362,7 @@ public class MainActivity extends Activity {
                     updateState = UPDATE_INSTALL_FAILED;
                     toast(I18n.t("Couldn't install the update"));
                 }
-                refreshSettingsRows();
+                showUpdateState();
             });
         });
     }
@@ -2905,6 +2935,8 @@ public class MainActivity extends Activity {
     private java.util.function.Consumer<String> listPickerPick;
     /** Hold OK on a row, when the list offers it (set just before showing the list). */
     private java.util.function.Consumer<String> listPickerLongPick;
+    /** The row of the list that Hold OK does nothing more for than OK does, or null. */
+    private String listPickerNoHold;
     /** What Hold OK does in the list of choices, as its keys say it (null: remove). */
     private String listPickerHoldKey;
     /** A line above the rows, instead of the key hints (set just before showing the list). */
@@ -2986,6 +3018,7 @@ public class MainActivity extends Activity {
             java.util.function.Consumer<String> hold = listPickerLongPick;
             if (hold == null || position < 0 || position >= listPickerItems.size()) return false;
             String val = listPickerItems.get(position)[0];
+            if (val.equals(listPickerNoHold)) return false; // as a press of OK, when it is let go
             hideListPicker();
             hold.accept(val);
             return true;
@@ -3094,6 +3127,7 @@ public class MainActivity extends Activity {
         guidePicker = null;
         listPickerPick = null;
         listPickerLongPick = null;
+        listPickerNoHold = null;
         listPickerHoldKey = null;
         listPickerReturn = null;
         Runnable onHide = listPickerOnHide;
@@ -3437,14 +3471,14 @@ public class MainActivity extends Activity {
         items.add(new String[]{"copy", "📥  " + I18n.f("Copy from %s to this TV", peer.name), ""});
         items.add(new String[]{"send", "📤  " + I18n.f("Send this TV's setup to %s", peer.name), ""});
         items.add(cancelItem());
-        listPickerNote = I18n.t("The TV that receives it gets the other one's settings, groups, own channels, Recent and stats in place of its own.");
+        listPickerNote = I18n.t("The TV that receives it gets the other one's settings, groups and own channels in place of its own.");
         showListPicker("📺  " + peer.name, items, 0, "", val -> {
             if (!val.equals("cancel")) startSync(peer, val.equals("send"), row);
         }, row);
         listPickerList.setSelection(items.size() - 1); // a second quick OK must not start anything
     }
 
-    private void startSync(TvSync.Peer peer, boolean send, View row) {
+    void startSync(TvSync.Peer peer, boolean send, View row) {
         if (syncCall != null || (backupServer != null && backupServer.copying())) {
             toast(I18n.f("%s is busy. Try again in a minute.", deviceName()));
             return;
@@ -3462,7 +3496,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             TvSync.Result result;
             try {
-                result = call.send(peer, name, send ? new JSONObject(BackupServer.exportBackup(prefs)) : null);
+                // From all of this TV's files: its own channels are kept in a file of their own (Stores).
+                result = call.send(peer, name, send ? new JSONObject(BackupServer.exportSetup(stores)) : null);
             } catch (JSONException e) {
                 result = TvSync.Result.FAILED;
             }
@@ -3486,7 +3521,7 @@ public class MainActivity extends Activity {
 
     private void applySyncedBackup(String backup, String from) {
         runBg(() -> {
-            final boolean done = backupRestore.applied(backup);
+            final boolean done = backupRestore.appliedSetup(backup);
             postUi(() -> {
                 toast(I18n.f(done ? "Synced with %s" : "Couldn't sync with %s", from));
                 if (done) recreate();
@@ -3709,8 +3744,8 @@ public class MainActivity extends Activity {
         syncOverlay.setClickable(true);
         LinearLayout card = dialogCard();
         titleBlock(card, I18n.f(q.offer ? "Replace this TV's setup with the one from %s?" : "Copy this TV's setup to %s?", q.from),
-                I18n.t(q.offer ? "This TV's settings, groups, own channels, Recent and stats are replaced."
-                        : "Its settings, groups, own channels, Recent and stats are sent. Nothing changes on this TV."), true);
+                I18n.t(q.offer ? "This TV's settings, groups and own channels are replaced."
+                        : "Its settings, groups and own channels are sent. Nothing changes on this TV."), true);
         // Neither is shown as the main choice: replacing a setup is the other TV's owner's call.
         TextView[] buttons = dialogButtons(card, I18n.t("Allow"), I18n.t("Decline"), false);
         syncAllowButton = buttons[0];
@@ -5124,6 +5159,11 @@ public class MainActivity extends Activity {
             this.clear = clear;
             this.random = random;
         }
+
+        /** The same chips with nothing to do, and nothing held on to: for a row out of sight until it is filled again. */
+        FilterChips idle() {
+            return new FilterChips(shows, v -> { }, v -> { }, v -> { }, () -> { }, () -> { });
+        }
     }
 
     private static FilterChips chipsOf(LinearLayout row) {
@@ -5963,6 +6003,17 @@ public class MainActivity extends Activity {
         setGroups(Group.menu(true), null, false);
         int request = ++loadToken;
         setChannels(I18n.t("Radio"), new ArrayList<>(), I18n.t("Loading radio stations…"));
+        askForRadioCountries(fr -> {
+            busy.done("radio");
+            if (!radioMode) return;
+            if (request == loadToken) setRadioGroups(fr);
+            else if (!fr.isEmpty()) radioCountriesCameLate(fr);
+        });
+    }
+
+    /** Asks the directory for radio's countries, off this thread. @param then gets them here; none when it couldn't say */
+    private void askForRadioCountries(java.util.function.Consumer<List<Group>> then) {
+        askingRadioCountries = true;
         runBg(() -> {
             List<Group> result;
             try {
@@ -5973,19 +6024,36 @@ public class MainActivity extends Activity {
             }
             final List<Group> fr = result;
             postUi(() -> {
-                busy.done("radio");
-                if (!radioMode) return;
-                if (request == loadToken) setRadioGroups(fr);
-                else if (!fr.isEmpty()) {
-                    radioCountries = fr;
-                    if (onSearchPage()) {
-                        fillRecentSearches("");
-                        // Search & browse opened before the countries came: its title names the chosen one now.
-                        resultsTitle = radioResultsTitle(filterQuery(false));
-                        updateTitle();
-                    }
-                }
+                askingRadioCountries = false;
+                then.accept(fr);
             });
+        });
+    }
+
+    /** The countries came after the screen they are for was up: its filter and title have them from now on. */
+    private void radioCountriesCameLate(List<Group> countries) {
+        radioCountries = countries;
+        if (!radioMode || !onSearchPage()) return; // TV's page meanwhile: its title is its own
+        fillRecentSearches("");
+        // Search & browse opened before the countries came: its title names the chosen one now.
+        resultsTitle = radioResultsTitle(filterQuery(false));
+        updateTitle();
+    }
+
+    /** They are being asked for right now ({@link #askForRadioCountries}): not a second time meanwhile. */
+    private boolean askingRadioCountries;
+    private long askedRadioCountriesAt;
+
+    /**
+     * The radio's countries never came (a first start without a network): asked for again when their filter is
+     * opened, at most once a minute, so it isn't left with All countries alone until Refresh (found 2026-12-26).
+     */
+    private void askForRadioCountriesIfNone() {
+        long now = SystemClock.elapsedRealtime();
+        if (!radioCountries.isEmpty() || askingRadioCountries || (askedRadioCountriesAt != 0 && now - askedRadioCountriesAt < 60_000)) return;
+        askedRadioCountriesAt = now;
+        askForRadioCountries(came -> {
+            if (!came.isEmpty() && radioCountries.isEmpty()) radioCountriesCameLate(came);
         });
     }
 
@@ -6877,8 +6945,9 @@ public class MainActivity extends Activity {
         where += toggleNames(false);
         String title = q.isEmpty() ? where : "🔍  “" + q + "”" + (browseCountry != null || browseCategory != null || !lang.equals("any") || toggled(false)
                 ? Channel.KINDS + where.replace("🌍  ", "") : "");
+        // Filtered already (browseResult): not gone through a second time.
         setResults(title, found.rows, found.channels, q.isEmpty() ? nothingListed(false, "No channels here.")
-                : I18n.f("No channels or countries match “%s”.", q));
+                : I18n.f("No channels or countries match “%s”.", q), true);
     }
 
     /** What a query and the filters give, for Search & browse and for the channel pop-up alike. */
@@ -7433,9 +7502,8 @@ public class MainActivity extends Activity {
         if (items.isEmpty()) return;
         final String clearAll = "\u0000clear";
         items.add(new String[]{clearAll, "🗑  " + I18n.t("Clear all"), ""});
-        listPickerLongPick = q -> {
-            if (!q.equals(clearAll)) confirmRemoveRecentSearch(q, chip, pop);
-        };
+        listPickerLongPick = q -> confirmRemoveRecentSearch(q, chip, pop);
+        listPickerNoHold = clearAll; // nothing to remove there: holding OK on it just closed the list
         showListPicker("🕘  " + I18n.t("Recent searches"), items, 0, "", q -> {
             if (q.equals(clearAll)) {
                 confirmClearRecentSearches(chip, pop);
@@ -7715,6 +7783,7 @@ public class MainActivity extends Activity {
     }
 
     private void showRadioCountries(View chip, boolean pop) {
+        askForRadioCountriesIfNone(); // there the next time it opens
         List<String[]> items = new ArrayList<>();
         String query = filterQuery(pop);
         Map<String, Integer> added = newCounts(query);
@@ -7906,12 +7975,16 @@ public class MainActivity extends Activity {
         return c == keep || (!language || c.hasLanguage(bLang)) && (!hideFailed || !stats.recentlyFailed(c));
     }
 
+    /** How many lists were gone through for the filters: the tests see by it that none is gone through twice. */
+    static int listsFiltered;
+
     /** Leaves out what Settings hides, other languages, for {@code prime} countries not in prime time and for {@code added} what isn't new; keep is shown whatever the settings and the language say. */
     private List<Channel> filterChannels(List<Channel> list, boolean radioList, String bLang, boolean prime, boolean added, Channel keep) {
         boolean hideGeo = !radioList && on("hideGeo", false);
         boolean hideFailed = on("hideFailed", false);
         boolean language = !"any".equals(bLang);
         if (!hideGeo && !hideFailed && !language && !prime && !added) return list;
+        listsFiltered++;
         java.util.function.Predicate<Channel> isNew = added ? newTest(tv.data()) : null; // one look at what is new for the whole list
         List<Channel> matching = new ArrayList<>();
         for (Channel c : list) {
@@ -7921,12 +7994,17 @@ public class MainActivity extends Activity {
     }
 
     private void setResults(String title, List<Group> countries, List<Channel> list, String emptyMessage) {
+        setResults(title, countries, list, emptyMessage, false);
+    }
+
+    /** @param filtered the list has been through the filters in use already */
+    private void setResults(String title, List<Group> countries, List<Channel> list, String emptyMessage, boolean filtered) {
         if (movingRow >= 0) { // the list is filled again under a row being moved: it goes back first, as with BACK
             shown = orderBeforeMove; // what plays from it follows from there
             movingRow = -1;
             orderBeforeMove = null;
         }
-        list = filterDisplayChannels(list);
+        if (!filtered) list = filterDisplayChannels(list);
         if (list != null && sortableGroup()) {
             list = new ArrayList<>(list); // never reorder the repository's own list
             I18n.sortByName(list);
@@ -8454,7 +8532,7 @@ public class MainActivity extends Activity {
             }
             List<Channel> result = found;
             postUi(() -> {
-                if (stopped || !radioMode || token != loadToken) return; // moved on meanwhile
+                if (stopped || !radioMode || token != loadToken || anyOverlayShowing()) return; // moved on meanwhile
                 if (result == null) toast(I18n.t("Couldn't reach the radio directory"));
                 else playRandom(notePrimeList(filterChannels(result, true, lang, prime, added, null), true));
             });
@@ -10325,7 +10403,7 @@ public class MainActivity extends Activity {
 
     /** Without a network nothing plays, and that isn't the channel's fault. */
     private static boolean online() {
-        return BackupServer.localIp() != null;
+        return network.getAsBoolean();
     }
 
     /** The rows count the streams, without the failed ones when those are hidden. */
@@ -10359,13 +10437,88 @@ public class MainActivity extends Activity {
         for (Pane p : panes) playing |= !paused && p.running();
         if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE || (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && playing)) {
             if (!playing) return;
-            paused = true;
-            for (int i = 0; i < splitCount; i++) panes[i].halt(I18n.t(multiView() ? "Paused  ·  Press Play to resume" : "Paused  ·  Press OK or Play to resume"));
+            pause();
         } else if (!playing) {
             paused = false;
             for (Pane p : panes) p.unpause();
         }
         if (fullscreen && infoBar.isShown()) updateInfo(); // what OK does
+    }
+
+    /** The pause on now is one the player made by itself ({@link #pausedByItself}), not one somebody asked for. */
+    private boolean pausedByPlayer;
+
+    private void pause() {
+        paused = true;
+        pausedByPlayer = false;
+        for (int i = 0; i < splitCount; i++) panes[i].halt(I18n.t(multiView() ? "Paused  ·  Press Play to resume" : "Paused  ·  Press OK or Play to resume"));
+    }
+
+    /**
+     * Whether the player stopped playing of its own accord: another app took the sound for good, or what it was heard
+     * through (headphones, a speaker) went away. Nothing else stops it without WorldTV asking.
+     */
+    static boolean pausedItself(boolean playWhenReady, int reason) {
+        return !playWhenReady && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
+                || reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY);
+    }
+
+    /** WorldTV is the app in front: between onResume and onPause. */
+    private boolean inFront;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        inFront = true;
+        // What stopped by itself while something lay over WorldTV plays on; in front, it is a pause (pausedByItself).
+        if (!paused && !stopped) for (Pane p : panes) p.playOn();
+    }
+
+    @Override
+    protected void onPause() {
+        inFront = false;
+        super.onPause();
+    }
+
+    /**
+     * The player stopped by itself (pausedItself): a pause like one from the remote, with its message and its way
+     * back (found 2026-12-26: the picture stood still with nothing said, and OK didn't bring it back). Not while
+     * WorldTV is being left: the app that takes over takes the sound first, and WorldTV plays on when it is back.
+     */
+    private void pausedByItself() {
+        if (paused || stopped || !inFront) return;
+        pause();
+        pausedByPlayer = true;
+        if (fullscreen && infoBar.isShown()) updateInfo(); // what OK does
+    }
+
+    /** What tells whether a TV has a network: its own address. A test's own answer in tests. */
+    static java.util.function.BooleanSupplier network = () -> BackupServer.localIp() != null;
+    /** How often it is looked for while a pane waits for it. No permission to be told by Android is asked for this. */
+    static long networkLookMs = 5_000;
+    private final Runnable networkWatch = this::lookForNetwork;
+
+    /**
+     * A pane that gave up while the TV had no network plays again when it is back (found 2026-12-26: it took a key
+     * press, however long the message had stood there). Looked for only while such a pane waits and WorldTV is on
+     * screen, and not during a pause.
+     */
+    private void lookForNetwork() {
+        ui.removeCallbacks(networkWatch);
+        boolean waiting = false;
+        for (Pane p : panes) waiting |= p.failed && p.failedOffline;
+        // Not during a pause: playing on starts every pane again anyway (unpause), as coming back does (onStart).
+        if (!waiting || stopped || paused) return;
+        if (!online()) {
+            lookForNetworkLater();
+            return;
+        }
+        for (Pane p : panes) if (p.failed && p.failedOffline) p.retry();
+    }
+
+    private void lookForNetworkLater() {
+        ui.removeCallbacks(networkWatch);
+        ui.postDelayed(networkWatch, networkLookMs);
     }
 
     /** OK on the channel that is paused plays on, as the message over the picture says. */
@@ -11178,21 +11331,37 @@ public class MainActivity extends Activity {
     private final Runnable programBoundary = this::updateInfoProgram;
 
     /**
-     * How long until the info bar has to show the next program: until the one it shows ends, however far off that is
-     * (a long description keeps the bar up half a minute, a pause for as long as it lasts). -1 with nothing to wait
-     * for: no program, or no bar.
+     * How long until what is on has to be looked up again, for the info bar and under the preview: until it changes
+     * ({@link #programChange}), however far off that is (a long description keeps the bar up half a minute, a pause
+     * for as long as it lasts). -1 with nothing to wait for: nothing listed from now on, or the line out of sight.
      */
-    static long untilNextProgram(Guide.Program shown, long now, boolean barShown) {
-        return shown == null || !barShown ? -1 : Math.max(0, shown.stop - now) + 1;
+    static long untilNextProgram(long changesAt, long now, boolean inSight) {
+        return changesAt <= 0 || !inSight ? -1 : Math.max(0, changesAt - now) + 1;
     }
+
+    /**
+     * When what is on in a schedule changes: as the program on now ends, or, with none on (a gap in the listings),
+     * as the next one starts: the line stayed away for good after a gap, waiting only for a program to end. 0 with
+     * nothing listed from now on.
+     */
+    static long programChange(Guide.Program[] schedule, long now) {
+        Guide.Program on = Guide.now(schedule, now);
+        if (on != null) return on.stop;
+        Guide.Program next = Guide.next(schedule, now);
+        return next == null ? 0 : next.start;
+    }
+
+    /** When what {@link #programNow} last gave changes (see {@link #programChange}); 0 if nothing says. */
+    private long programChangesAt;
 
     /** Read the playing feed at wall-clock time, never the highlighted time in the Guide.
      * Downloads may finish after a channel change, so always look up the active pane again. */
     private void updateInfoProgram() {
         ui.removeCallbacks(programBoundary);
-        Guide.Program shown = fullscreen && !multiView() ? programNow(active()) : null;
+        boolean single = fullscreen && !multiView();
+        Guide.Program shown = single ? programNow(active()) : null;
         long now = System.currentTimeMillis();
-        long next = untilNextProgram(shown, now, infoBar.isShown());
+        long next = untilNextProgram(single ? programChangesAt : 0, now, infoBar.isShown());
         if (next >= 0) ui.postDelayed(programBoundary, next);
         String[] lines = programLines(shown);
         UiWrites.setIfChanged(infoProgram, lines[0]);
@@ -11208,6 +11377,7 @@ public class MainActivity extends Activity {
      */
     private Guide.Program programNow(Pane pane) {
         Channel c = pane.channel;
+        programChangesAt = 0;
         if (c == null || c.radio || TextUtils.isEmpty(c.id) || pane.sourceIndex < 0 || pane.sourceIndex >= c.sources.size()) return null;
         if (!guide.hasIndex() && !infoIndexLoading && SystemClock.elapsedRealtime() >= retryInfoIndex) {
             infoIndexLoading = true;
@@ -11225,8 +11395,14 @@ public class MainActivity extends Activity {
             if (!ref.feed.equals(feed == null ? "" : feed)) continue;
             Guide.Program[] schedule = guide.programs(ref, guideLoaded);
             if (schedule == null) return null; // try alternate files one at a time
+            long changesAt = programChange(schedule, now);
             Guide.Program program = Guide.now(schedule, now);
-            if (program != null) return program;
+            if (program != null) {
+                programChangesAt = changesAt;
+                return program;
+            }
+            // In a gap: whichever of its guides lists something first.
+            if (changesAt > 0 && (programChangesAt == 0 || changesAt < programChangesAt)) programChangesAt = changesAt;
         }
         return null;
     }
@@ -11254,8 +11430,9 @@ public class MainActivity extends Activity {
         // No room kept for it when there is none: the lines below move up (owner, 2026-12-21).
         int show = line.isEmpty() ? View.GONE : View.VISIBLE;
         if (nowProgram.getVisibility() != show) nowProgram.setVisibility(show);
-        // The next one, as this one ends: only while it is in sight.
-        if (program != null && nowName.isShown()) ui.postDelayed(previewProgramBoundary, program.stop - System.currentTimeMillis() + 1);
+        // The next one, as this one ends or a gap in the listings does: only while it is in sight.
+        long next = untilNextProgram(programChangesAt, System.currentTimeMillis(), nowName.isShown());
+        if (next >= 0) ui.postDelayed(previewProgramBoundary, next);
     }
 
     /**
@@ -11564,9 +11741,31 @@ public class MainActivity extends Activity {
         return 0;
     }
 
+    /** What tells an audio track from the others of its stream, to find it again when the stream is loaded anew. */
+    static String audioKey(Format f) {
+        return f.language + "|" + f.label + "|" + f.channelCount + "|" + f.sampleMimeType + "|" + f.id;
+    }
+
+    /**
+     * The audio track chosen by hand for a stream ({@link StreamOptions#audio}), among the tracks it has now; null
+     * with none chosen, or when it isn't among them.
+     */
+    static TrackSelectionOverride chosenAudio(Tracks tracks, String key) {
+        if (key == null) return null;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (g.isTrackSupported(i) && key.equals(audioKey(g.getTrackFormat(i)))) return new TrackSelectionOverride(g.getMediaTrackGroup(), i);
+            }
+        }
+        return null;
+    }
+
     private void selectAudioTrack(AudioOption option) {
         ExoPlayer player = active().player;
         if (player == null) return;
+        // Kept for as long as this stream is: it loads again after a stall, a pause or time off screen.
+        active().options.audio = audioKey(option.group.getTrackFormat(option.trackIndex));
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                 .setOverrideForType(new TrackSelectionOverride(option.group.getMediaTrackGroup(), option.trackIndex))
                 .build());
@@ -12067,6 +12266,8 @@ public class MainActivity extends Activity {
         private long playingSince; // when the stream first played, or 0
         final PlayCounter playTime = new PlayCounter();
         boolean failed;
+        /** It gave up while the TV had no network: tried again by itself when there is one (lookForNetwork). */
+        boolean failedOffline;
         private boolean recorded; // whether the channel has been added to Recent yet
         String track; // the stream's own title, such as a radio station's song
         String trackArtwork; // optional album artwork URL sent by the stream for the current song
@@ -12198,7 +12399,7 @@ public class MainActivity extends Activity {
             }
             sourceIndex = stream;
             streamsFailed.clear();
-            failed = false;
+            failed = failedOffline = false;
             options.startOver();
             status(null);
             if (paused) { // playing something here ends the pause for all
@@ -12210,7 +12411,7 @@ public class MainActivity extends Activity {
 
         /** Tries a channel that stopped working again, from the stream chosen for it. */
         void retry() {
-            if (channel != null) switchTo(chosenStream(channel));
+            if (channel != null) switchTo(streamHere(chosenStream(channel)));
         }
 
         /** Plays on after a pause. */
@@ -12228,6 +12429,11 @@ public class MainActivity extends Activity {
             if (this == active()) updateNowPlaying();
         }
 
+        /** Plays on when the player had stopped by itself (pausedItself) while WorldTV wasn't in front. */
+        void playOn() {
+            if (player != null && !player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_IDLE) player.setPlayWhenReady(true);
+        }
+
         /** Carries on after WorldTV was off screen. */
         void resume() {
             if (failed) status(failedMessage()); // a skip to the next channel ended when WorldTV was left
@@ -12236,6 +12442,9 @@ public class MainActivity extends Activity {
 
         private void load() {
             if (channel == null || channel.sources.isEmpty()) return;
+            // Off screen nothing plays (onStop): a list that finished loading just then, or a stream found to try
+            // next, started playing behind the home screen (found 2026-12-26). It starts when WorldTV is back (resume).
+            if (stopped) return;
             ensurePlayer();
             MediaSource source = buildMediaSource(channel.sources.get(Math.min(sourceIndex, channel.sources.size() - 1)),
                     channel.radio ? radioBytes : tvBytes);
@@ -12254,7 +12463,38 @@ public class MainActivity extends Activity {
             playingSince = 0;
             player.prepare();
             player.setPlayWhenReady(true);
+            awaitTaken();
             armStall();
+        }
+
+        /**
+         * The stream load() gave the player most recently, until the player has taken it up: what it reports
+         * meanwhile (a picture's size, its first frame, a failure) is still of the stream before. Taken for the new
+         * stream's, a picture's size hid a station's emoji for good and went into its log (found 2026-12-26: a
+         * station started just as the channel before it showed its first picture), and a failure left the new
+         * stream never starting: the player had stopped on the old one, and wasn't asked to prepare since nobody
+         * here knew.
+         */
+        private Object awaited;
+
+        /**
+         * Notes when the player has taken up the stream just given: a message that goes through the player's own
+         * thread comes back behind everything that thread had to tell of the stream before. Stopped by then, on the
+         * stream before's failure, it is started for this one.
+         */
+        private void awaitTaken() {
+            Object given = awaited = new Object();
+            player.createMessage((type, payload) -> {
+                if (awaited != payload) return; // another stream since, or stopped on purpose
+                awaited = null;
+                if (player != null && player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
+            }).setLooper(Looper.getMainLooper()).setPayload(given).send();
+        }
+
+        /** Stops the player on purpose: nothing is awaited of it any more. */
+        private void stopPlayer() {
+            awaited = null;
+            if (player != null) player.stop();
         }
 
         /** The player's Even volume, for Stream health. */
@@ -12333,6 +12573,7 @@ public class MainActivity extends Activity {
             /** A level's size, once it plays: the limit for a small pane needs it when the stream lists rates only. */
             @Override public void onVideoInputFormatChanged(AnalyticsListener.EventTime time, Format format,
                                                             androidx.media3.exoplayer.DecoderReuseEvaluation reuse) {
+                if (awaited != null) return; // a level of the stream before
                 if (options.saw(format.bitrate, format.height, SystemClock.elapsedRealtime()) && paneHeight > 0) refreshLimits();
             }
         };
@@ -12341,7 +12582,7 @@ public class MainActivity extends Activity {
         void halt(String message) {
             random.cancel();
             cancelTimers();
-            if (player != null) player.stop();
+            stopPlayer();
             if (message != null) status(message);
         }
 
@@ -12488,8 +12729,13 @@ public class MainActivity extends Activity {
                 checkFrozen();
                 return;
             }
-            StallWatch.Step step = stall.check(SystemClock.elapsedRealtime(), player.getBufferedPosition(),
+            long now = SystemClock.elapsedRealtime();
+            // How much is loaded ahead of where it stands, not where that ends in the stream: a live stream's
+            // positions are counted from the start of its playlist, which moves on every few seconds, so the end
+            // of what was loaded "changed" with nothing new and a live stream never stood still (found 2026-12-26).
+            StallWatch.Step step = stall.check(now, player.getTotalBufferedDuration(),
                     settingInt("stallSecs", DEFAULT_STALL_SECS) * 1000L);
+            if (leftSubtitlesOut(now)) step = StallWatch.Step.WAIT; // it gets its time again, without them
             if (step == StallWatch.Step.FAIL) {
                 log("No data arrives: giving up on this stream");
                 failover();
@@ -12511,6 +12757,10 @@ public class MainActivity extends Activity {
         /** While a stream plays: one whose picture (or everything) has stopped is reloaded at the live edge. */
         private void checkFrozen() {
             if (options.playing(SystemClock.elapsedRealtime(), player.isPlaying())) refreshLimits();
+            if (subtitlesLeftOut && captionsOn && subtitlesLeftOutTimes < 2 && player.isPlaying()
+                    && SystemClock.elapsedRealtime() - subtitlesLeftOutAt >= StallWatch.SUBTITLES_BACK_MS) {
+                bringSubtitlesBack();
+            }
             if (player.isPlaying()) {
                 DecoderCounters video = player.getVideoDecoderCounters();
                 int pictures = -1;
@@ -12527,6 +12777,47 @@ public class MainActivity extends Activity {
                 }
             }
             watch();
+        }
+
+        /** This stream plays without its subtitles, which held it up; and when, and how often, they were left out. */
+        private boolean subtitlesLeftOut;
+        private long subtitlesLeftOutAt;
+        private int subtitlesLeftOutTimes;
+
+        /**
+         * A stream that stands still, with some of it already there, while subtitles with a playlist of their own
+         * are chosen plays on without them. The player waits without end for a subtitle piece whose playlist puts
+         * a break (an advertisement's start or end) elsewhere than the picture's does, and loads no more picture
+         * or sound until that piece is in: the stream showed a picture, or played what it had, then buffered for
+         * good (found 2026-12-26 on three channels, all with such subtitles, around their breaks). A stream that
+         * hasn't played yet needs something of it to be there: with nothing at all, its server is slow, not its
+         * subtitles. They are chosen again when a stream is started (load), and after
+         * {@link StallWatch#SUBTITLES_BACK_MS} of playing for someone who has captions on; left out a second time,
+         * they stay out. Captions sent inside the picture go with them meanwhile: the player turns text on or off
+         * as a whole.
+         *
+         * @return whether they were left out just now
+         */
+        private boolean leftSubtitlesOut(long now) {
+            if (subtitlesLeftOut || !stall.standsStill(now) || (playingSince == 0 && player.getTotalBufferedDuration() <= 0)
+                    || !ownSubtitlesChosen(player.getCurrentTracks())) {
+                return false;
+            }
+            subtitlesLeftOut = true;
+            subtitlesLeftOutAt = now;
+            subtitlesLeftOutTimes++;
+            log("Its subtitles hold the stream up: playing on without them");
+            clearCues();
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+            stall.restart(now);
+            return true;
+        }
+
+        private void bringSubtitlesBack() {
+            subtitlesLeftOut = false;
+            log("Its subtitles are tried again");
+            configureText(player.getTrackSelectionParameters().buildUpon());
         }
 
         /**
@@ -12634,14 +12925,19 @@ public class MainActivity extends Activity {
                 return;
             }
             failed = true;
+            boolean online = online();
+            failedOffline = !online;
+            // Later, never right here: a network back this very moment would start this pane again under the rest of
+            // this, which stops it and says it failed.
+            if (failedOffline) lookForNetworkLater();
             log("None of its streams worked");
             // Not while another pane plays one of its streams: the channel works.
             java.util.Set<String> elsewhere = streamsOnScreen(this);
-            if (online() && blame && channel.sources.stream().noneMatch(s -> elsewhere.contains(s.url))) stats.failed(channel);
+            if (online && blame && channel.sources.stream().noneMatch(s -> elsewhere.contains(s.url))) stats.failed(channel);
             site.revisions.failing(stats.hasFailing());
             showFailedMarks(channel);
             if (this == active()) updateRadioStage();
-            if (player != null) player.stop();
+            stopPlayer();
             spinner.setVisibility(View.GONE);
             if (random.retry()) {
                 int request = random.token();
@@ -12744,6 +13040,7 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onPlayerError(PlaybackException error) {
+            if (awaited != null) return; // the stream before's failure: this one is started once the player has taken it (awaitTaken)
             StringBuilder b = new StringBuilder("Error ").append(error.getErrorCodeName());
             int http = 0;
             for (Throwable t = error.getCause(); t != null; t = t.getCause()) {
@@ -12756,7 +13053,7 @@ public class MainActivity extends Activity {
                 if (t.getCause() == t) break;
             }
             log(Diagnostics.inPlainWords(error.errorCode, http)); // what happened, then the player's own name for it
-            log(b.toString());
+            log(b.toString(), true); // and which stream it was
             if (recover(error)) return;
             androidx.media3.common.Format given = error instanceof ExoPlaybackException ? ((ExoPlaybackException) error).rendererFormat : null;
             blameless = noVideoDecoderFree(error.errorCode, given == null ? null : given.sampleMimeType, error.getCause());
@@ -12765,6 +13062,7 @@ public class MainActivity extends Activity {
 
         @Override public void onVideoSizeChanged(VideoSize size) {
             if (size.width <= 0) return; // it stopped: the last picture keeps its shape
+            if (awaited != null) return; // the stream before's: this one's size comes with its own first picture
             log("Picture " + size.width + "×" + size.height + (cap > 0 ? " (limit for this pane: " + cap + "p"
                     + (rateCap != Integer.MAX_VALUE ? ", " + StreamHealth.video(0, 0, 0, rateCap) : "") + ")" : ""));
             boolean heightChanged = videoH != size.height;
@@ -12777,12 +13075,18 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onRenderedFirstFrame() {
+            if (awaited != null) return; // the stream before's: its picture stays covered
             cover.setVisibility(View.GONE);
         }
 
         @Override public void onIsPlayingChanged(boolean isPlaying) {
             recordPlayTime();
             updateKeepScreenOn();
+        }
+
+        @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            // After the player is done telling: a pause stops it.
+            if (pausedItself(playWhenReady, reason)) ui.post(MainActivity.this::pausedByItself);
         }
 
         /** Another stream or channel: no song yet. */
@@ -12792,6 +13096,7 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onMediaMetadataChanged(MediaMetadata metadata) {
+            if (awaited != null) return; // a song of the station before
             RadioTrack info = RadioTrack.from(metadata);
             if (java.util.Objects.equals(info.title, track) && java.util.Objects.equals(info.artwork, trackArtwork)) return;
             boolean artChanged = !java.util.Objects.equals(info.artwork, trackArtwork);
@@ -12808,15 +13113,21 @@ public class MainActivity extends Activity {
         private boolean logPlayed;
 
         private void log(String event) {
+            log(event, false);
+        }
+
+        /** @param stream with the id and address of the stream it plays: where it starts loading, and where it fails */
+        private void log(String event, boolean stream) {
+            String name = channel == null ? null : channel.name;
             Diagnostics.log((multiView() ? "Pane " + (Arrays.asList(panes).indexOf(this) + 1) + " of " + splitCount + ": " : "") + event,
-                    channel == null ? null : Customs.nameInLog(channel));
+                    stream && channel != null ? Diagnostics.stream(name, channel, sourceIndex) : name);
         }
 
         private void logLoading() {
             loadingSince = SystemClock.elapsedRealtime();
             bufferingSince = 0;
             logPlayed = false;
-            log((channel.radio ? "Radio: loading stream " : "TV: loading stream ") + (sourceIndex + 1) + " of " + channel.sources.size());
+            log((channel.radio ? "Radio: loading stream " : "TV: loading stream ") + (sourceIndex + 1) + " of " + channel.sources.size(), true);
         }
 
         // -------------------------------------------------------------- on screen
@@ -12947,6 +13258,8 @@ public class MainActivity extends Activity {
         void resetTracks() {
             clearCues();
             cuesSeen = false;
+            subtitlesLeftOut = false;
+            subtitlesLeftOutTimes = 0;
             captionsOn = options.captions(captionsOn());
             TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_AUDIO);
@@ -13024,6 +13337,7 @@ public class MainActivity extends Activity {
             if (player == null || captionsOn == on) return;
             captionsOn = on;
             clearCues();
+            if (on && subtitlesLeftOut) bringSubtitlesBack(); // asked for by hand: tried again at once
             if (on) onCues(player.getCurrentCues());
         }
 
@@ -13039,7 +13353,7 @@ public class MainActivity extends Activity {
                 if (group.getType() != C.TRACK_TYPE_TEXT) continue;
                 for (int i = 0; i < group.length; i++) {
                     Format f = group.getTrackFormat(i);
-                    if (f.label != null || (f.language != null && !"und".equals(f.language))) return true;
+                    if (declaresCaptions(f)) return true;
                 }
             }
             return false;
@@ -13065,7 +13379,7 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onCues(CueGroup cues) {
-            if (player == null) return;
+            if (player == null || awaited != null) return; // or captions of the stream before
             if (!cuesSeen) {
                 for (Cue cue : cues.cues) if (cue.text != null && cue.text.length() > 0) cuesSeen = true;
                 if (cuesSeen && this == active()) tracksChanged(); // Closed captions has something to offer now
@@ -13089,6 +13403,14 @@ public class MainActivity extends Activity {
                 }
                 refreshLimits(); // the pane's limits for these levels; nothing changes when they are the same
             }
+            // The audio track chosen for this stream, when it was loaded again (found 2026-12-26: it was back on
+            // the first one after every stall, pause or time off screen).
+            TrackSelectionOverride audio = chosenAudio(tracks, options.audio);
+            if (audio != null && !player.getTrackSelectionParameters().overrides.containsValue(audio)) {
+                options.tracksChanged(SystemClock.elapsedRealtime());
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setOverrideForType(audio).build());
+            }
+            if (subtitlesLeftOut) return; // no caption track for now: they held the stream up
             // A caption track is selected even while captions are off, so their arrival is noticed.
             TrackSelectionOverride fallback = null;
             for (Tracks.Group group : tracks.getGroups()) {
@@ -13113,6 +13435,36 @@ public class MainActivity extends Activity {
      */
     private static String words(CharSequence text) {
         return text.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * Whether a text track says it has captions that can be shown: a name or a language, and words. Subtitles that
+     * are pictures (DVB's, a Blu-ray's or a DVD's) aren't drawn, so they are nothing to offer Closed captions for
+     * (found 2026-12-26: turned on, nothing ever showed).
+     */
+    static boolean declaresCaptions(Format f) {
+        for (String kind : new String[]{f.sampleMimeType, f.codecs}) { // the player's own cue format names the stream's in codecs
+            if (MimeTypes.APPLICATION_DVBSUBS.equals(kind) || MimeTypes.APPLICATION_PGS.equals(kind) || MimeTypes.APPLICATION_VOBSUB.equals(kind)) return false;
+        }
+        return f.label != null || (f.language != null && !"und".equals(f.language));
+    }
+
+    /**
+     * Whether subtitles with a playlist of their own are chosen (an HLS stream's SUBTITLES track): the ones that are
+     * loaded apart from the picture and can hold it up. Captions sent inside the picture (CEA-608 and 708) can't.
+     */
+    static boolean ownSubtitlesChosen(Tracks tracks) {
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_TEXT || !group.isSelected()) continue;
+            for (int i = 0; i < group.length; i++) {
+                Format f = group.getTrackFormat(i);
+                if (group.isTrackSelected(i) && MimeTypes.APPLICATION_M3U8.equals(f.containerMimeType)
+                        && !MimeTypes.APPLICATION_CEA608.equals(f.sampleMimeType) && !MimeTypes.APPLICATION_CEA708.equals(f.sampleMimeType)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     static CharSequence joinCues(List<Cue> cues) {
@@ -13426,7 +13778,8 @@ public class MainActivity extends Activity {
 
     /** Plays something from the list just loaded, when Random was chosen while it loaded. */
     private void randomOnceLoaded(int token) {
-        if (randomWait.arrived(token)) playRandom(shown);
+        // Not under a page or a list opened meanwhile (found 2026-12-26: it went full screen behind Settings).
+        if (randomWait.arrived(token) && !anyOverlayShowing()) playRandom(shown);
     }
 
     /** The next shown chip or tab to the right (or left) of {@code f} in its row, or null at the end. */
@@ -13637,8 +13990,23 @@ public class MainActivity extends Activity {
         splitPickerLoad++;
         pickerPill.cancel();
         splitPickerAdding = false;
+        letGoOfPickerLists();
         if (multiView()) showSplitBar();
         if (fullscreen) playerFocus.requestFocus();
+    }
+
+    /**
+     * The closed pop-up holds no channels: its rows, and what its filters would do, kept the whole list of channels
+     * they came from, so after a refresh the old one stayed in memory beside the new one until the pop-up was opened
+     * again (found 2026-12-26). It is filled again when it opens.
+     */
+    private void letGoOfPickerLists() {
+        if (!splitPickerChannels.isEmpty() || !splitPickerCountries.isEmpty()) {
+            splitPickerChannels.clear();
+            splitPickerCountries.clear();
+            splitPickerAdapter.notifyDataSetChanged();
+        }
+        if (splitPickerFilterRow.getTag() instanceof FilterChips) splitPickerFilterRow.setTag(chipsOf(splitPickerFilterRow).idle());
     }
 
     private void selectSplitPickerTab(int tab) {
@@ -13743,7 +14111,12 @@ public class MainActivity extends Activity {
 
     /** Random was chosen in the pop-up while this load was under way: now it has something to pick from (or says there is nothing). */
     private void pickerRandomOnceLoaded(int load) {
-        if (pickerRandomWait.arrived(load)) playRandomFromPicker();
+        if (pickerRandomWait.arrived(load) && !overPicker()) playRandomFromPicker();
+    }
+
+    /** A list of choices or a form lies over the pop-up: what arrives under it leaves the highlight and the screen alone. */
+    private boolean overPicker() {
+        return listPickerShowing() || addCustomShowing();
     }
 
     private void refreshSplitPickerList() {
@@ -13826,7 +14199,8 @@ public class MainActivity extends Activity {
                         splitPickerAdapter.notifyDataSetChanged();
                         if (pickerFocusWhenLoaded) {
                             pickerFocusWhenLoaded = false;
-                            splitPickerList.requestFocus();
+                            // Not from a list of choices opened meanwhile: its keys would act on the stations under it.
+                            if (!overPicker()) splitPickerList.requestFocus();
                         }
                         if (!first) splitPickerList.setSelection(cursor.resolve(splitPickerCountries, splitPickerChannels));
                         else if (!splitPickerList.hasFocus()) restorePickerPosition();
@@ -14132,7 +14506,7 @@ public class MainActivity extends Activity {
 
         // The filters above the globe, or TV / radio above the countries explored: ▼ and BACK go back to the globe;
         // ◀ from the first filter opens the left menu, as from a list's filters (owner, 2026-12-18).
-        if (globeShowing() && !listPickerShowing() && (globeFromStats ? exploredFilterRow : globeFilterRow).hasFocus()) {
+        if (globeShowing() && !listPickerShowing() && k != KeyEvent.KEYCODE_SEARCH && (globeFromStats ? exploredFilterRow : globeFilterRow).hasFocus()) {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
@@ -14158,7 +14532,7 @@ public class MainActivity extends Activity {
                     return super.dispatchKeyEvent(e); // OK chooses
             }
         }
-        if (globeShowing() && !listPickerShowing() && globeFromStats) {
+        if (globeShowing() && !listPickerShowing() && globeFromStats && k != KeyEvent.KEYCODE_SEARCH) {
             switch (k) {
                 case KeyEvent.KEYCODE_DPAD_UP:
                     // ↑ from the first country goes up to TV / radio; holding ↑ stops at the first country.

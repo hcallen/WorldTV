@@ -59,10 +59,26 @@ final class PanePlayers {
      * plays streams from the web only.
      */
     static java.net.ServerSocket serve(String dir, java.util.concurrent.ExecutorService workers) throws IOException {
+        return serve(dir, workers, path -> true);
+    }
+
+    /** @param there asked for each file as it is requested (its path): false answers that there is no such file */
+    static java.net.ServerSocket serve(String dir, java.util.concurrent.ExecutorService workers,
+                                       java.util.function.Predicate<String> there) throws IOException {
+        return serve(dir, workers, there, name -> null);
+    }
+
+    /** @param made a playlist written as it is asked for (a live one, by its name), or null for a file of the folder */
+    static java.net.ServerSocket serve(String dir, java.util.concurrent.ExecutorService workers,
+                                       java.util.function.Predicate<String> there,
+                                       java.util.function.Function<String, String> made) throws IOException {
         return TestServer.start(r -> {
+            if (!there.test(r.path)) return TestServer.reply(404, "", "");
             String name = r.path.substring(r.path.lastIndexOf('/') + 1);
+            String written = made.apply(name);
+            if (written != null) return TestServer.reply(200, "Content-Type: application/vnd.apple.mpegurl\r\n", written);
             try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(dir + "/" + name)) {
-                String type = name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t";
+                String type = name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : name.endsWith(".vtt") ? "text/vtt" : "video/mp2t";
                 return TestServer.reply(200, "Content-Type: " + type + "\r\n", Util.readAll(in, 16 * 1024 * 1024));
             } catch (IOException none) {
                 return TestServer.reply(404, "", "");
@@ -77,6 +93,23 @@ final class PanePlayers {
         String link = new java.net.URL("http", server.getInetAddress().getHostAddress(), server.getLocalPort(), "/" + file).toString();
         c.sources.add(new Channel.Source(link, null, null, null, null, false));
         return c;
+    }
+
+    /** The player of the pane that has the sound in WorldTV itself; null before anything played there. */
+    static ExoPlayer player(MainActivity a) {
+        return (ExoPlayer) Reach.field(Reach.call(a, "active"), "player");
+    }
+
+    /** Whether that pane is playing right now. */
+    static boolean playing(MainActivity a) {
+        ExoPlayer p = player(a);
+        return p != null && p.isPlaying();
+    }
+
+    /** Leaves full screen and stops what plays there, so that nothing plays on after a test. Call on the main thread. */
+    static void stop(MainActivity a) {
+        if ((boolean) Reach.field(a, "fullscreen")) Reach.call(a, "exitFullscreen");
+        Reach.call(Reach.call(a, "active"), "halt", new Object[]{null});
     }
 
     /** A multi-view pane's player, silent (a TV someone may be near), playing uri. Call on handler's thread. */

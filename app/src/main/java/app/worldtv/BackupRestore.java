@@ -28,7 +28,25 @@ final class BackupRestore {
         this.stats = stats;
     }
 
+    /** A backup: everything it holds replaces what is here. */
     void apply(String raw) throws JSONException, IOException {
+        apply(raw, true);
+    }
+
+    /**
+     * Another TV's setup, from a sync: its settings, groups and own channels replace the ones here. What was played
+     * here (Recent, the stats) stays as it is, also when an older WorldTV still sends its own.
+     */
+    void applySetup(String raw) throws JSONException, IOException {
+        stats.save(); // what was counted until now: saving stops while the setup goes in, until WorldTV opens anew
+        apply(raw, false);
+    }
+
+    boolean appliedSetup(String raw) {
+        return applied(raw, false);
+    }
+
+    private void apply(String raw, boolean played) throws JSONException, IOException {
         JSONObject root = new JSONObject(raw);
         if (!"WorldTV".equals(root.optString("app"))) throw new JSONException("Not a WorldTV backup");
         Map<String, String> changes = new HashMap<>();
@@ -46,16 +64,27 @@ final class BackupRestore {
             }
         }
         for (String key : new String[]{"groups", "favorites", "custom", "recents"}) {
-            if (!root.has(key)) continue;
+            if (!root.has(key) || (!played && key.equals("recents"))) continue;
             org.json.JSONArray list = root.getJSONArray(key);
             if ("groups".equals(key)) ChannelGroups.validateBackup(list);
-            else for (int i = 0; i < list.length(); i++) list.getJSONObject(i);
+            else {
+                // The own channels and Recent as a group's channels are: one that can't be read would be left out
+                // without a word when WorldTV opens, and an own channel is its link (found 2026-12-26: any object
+                // passed). An older version's favorites are taken as they come, and made a group of what can be read.
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject item = list.getJSONObject(i);
+                    if ("favorites".equals(key)) continue;
+                    if (ChannelGroups.validChannel(item).sources.isEmpty() && "custom".equals(key)) throw new JSONException("An own channel without a link");
+                }
+            }
             changes.put(key, list.toString());
         }
         // Backups from older versions have favorites: they become a group when WorldTV reloads.
         if (root.has("groups")) changes.put("favorites", null);
         else if (root.has("favorites")) changes.put("groups", null);
-        if (root.has("stats")) changes.put("stats", root.getJSONObject("stats").toString());
+        if (!played) {
+            // the stats stay
+        } else if (root.has("stats")) changes.put("stats", root.getJSONObject("stats").toString());
         else if (root.has("settings") && (root.has("groups") || root.has("favorites")) && root.has("custom") && root.has("recents")) {
             changes.put("stats", null);
         }
@@ -96,8 +125,12 @@ final class BackupRestore {
      * much to make room for), never closing WorldTV
      */
     boolean applied(String raw) {
+        return applied(raw, true);
+    }
+
+    private boolean applied(String raw, boolean played) {
         try {
-            apply(raw);
+            if (played) apply(raw); else applySetup(raw);
             return true;
         } catch (Exception | OutOfMemoryError e) {
             return false;

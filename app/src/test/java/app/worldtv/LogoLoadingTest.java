@@ -320,4 +320,68 @@ public class LogoLoadingTest {
         assertEquals(Arrays.toString(in), 1, in.length);
         return in[0];
     }
+
+    /** A server whose replies go out 1000 bytes at a time, 50 ms apart, as a live stream's do. */
+    private static ServerSocket slowServer(java.util.concurrent.atomic.AtomicInteger asked, int bytes) throws IOException {
+        ServerSocket slow = new ServerSocket(0, 8, InetAddress.getLoopbackAddress()) {
+            @Override
+            public Socket accept() throws IOException {
+                Socket s = new Socket() {
+                    @Override
+                    public java.io.OutputStream getOutputStream() throws IOException {
+                        return new java.io.FilterOutputStream(super.getOutputStream()) {
+                            @Override
+                            public void write(byte[] b, int off, int len) throws IOException {
+                                for (int at = 0; at < len; at += 1000) {
+                                    out.write(b, off + at, Math.min(1000, len - at));
+                                    TestServer.pause(50);
+                                }
+                            }
+                        };
+                    }
+                };
+                implAccept(s);
+                return s;
+            }
+        };
+        return TestServer.start(slow, r -> {
+            asked.incrementAndGet();
+            return TestServer.reply(200, "", new byte[bytes]);
+        }, Runnable::run);
+    }
+
+    /**
+     * A logo's address that is really a live stream sends a little all the time, so no read of it ever times out: it is
+     * given up on once the whole download took too long, for good, as one that is too large is. Its server answered,
+     * so its other logos aren't kept waiting for it (found by the review of this change: they were, for up to half an
+     * hour).
+     */
+    @Test
+    public void aLogoThatNeverStopsArrivingIsGivenUpOn() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        try (ServerSocket server = slowServer(asked, 100_000)) { // five seconds of it
+            String base = "http://127.0.0.1:" + server.getLocalPort();
+            LogoFiles files = new LogoFiles(Fakes.tempDir(), 400);
+            long start = System.nanoTime();
+            try {
+                files.bytes(base + "/live", 160, true);
+                fail("downloaded it whole");
+            } catch (Http.TooLong expected) {
+                assertTrue("it would be asked for again", Http.isGone(expected));
+                assertFalse("taken for a server that doesn't answer", Http.isUnreachable(expected));
+            }
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            assertTrue("gave up after " + ms + " ms", ms >= 350 && ms < 3_000);
+            assertFalse("its server's other logos wait for it", files.failed.paused(base + "/other.png", System.currentTimeMillis()));
+            assertEquals(1, asked.get());
+        }
+    }
+
+    /** Only a logo's download has a limit on the whole of it: others may take as long as something keeps arriving. */
+    @Test
+    public void otherDownloadsMayTakeLongerThanEachPartOfThem() throws Exception {
+        try (ServerSocket server = slowServer(new java.util.concurrent.atomic.AtomicInteger(), 20_000)) { // a second of it
+            assertEquals(20_000, Http.getBytes("http://127.0.0.1:" + server.getLocalPort() + "/list", 100_000, 500).length);
+        }
+    }
 }

@@ -207,6 +207,55 @@ public class ReloadTest {
         assertEquals(Collections.singletonList("Neu"), Fakes.names(radio(dir, 60 * 60_000, null).byCountry("DE", added -> true)));
     }
 
+    /** Refresh stations while a list is being read from disk: that list stays due, in memory and at the next start. */
+    @Test
+    public void refreshWhileAListIsReadFromDiskLeavesItDue() throws Exception {
+        serveRadio("DE");
+        File dir = Fakes.tempDir();
+        AtomicLong now = new AtomicLong(System.currentTimeMillis());
+        radio(dir, 60 * 60_000, now).byCountry("DE", added -> true);
+        serve("/json/stations/bycountrycodeexact/DE", new String[]{"[" + station("n1", "Neu", "pop") + "]", null, null});
+
+        // Refresh comes once the reading has begun: it asks what time it is after it found the file to be fresh.
+        RadioRepository r = radio(dir, 60 * 60_000, now);
+        boolean[] refreshed = {false};
+        r.clock = () -> {
+            if (!refreshed[0]) {
+                refreshed[0] = true;
+                r.makeDue();
+            }
+            return now.get();
+        };
+        assertEquals("read from disk", Arrays.asList("Eins DE", "Zwei DE"), Fakes.names(r.byCountry("DE", added -> true)));
+        assertTrue(refreshed[0]);
+        File[] kept = dir.listFiles((d, name) -> name.startsWith("list-"));
+        assertEquals(1, kept.length);
+        assertEquals("its file is due as well, for the next start", 0, kept[0].lastModified());
+        assertEquals("downloaded, as Refresh asked", Collections.singletonList("Neu"), Fakes.names(r.byCountry("DE", added -> true)));
+    }
+
+    /**
+     * A station whose picture is in the reply itself (a data: address, longer than a text on disk can be) kept its whole
+     * list from being written: it was downloaded again at every start. Only links to pictures are taken.
+     */
+    @Test
+    public void aStationWithItsPictureInTheReplyDoesntKeepItsListFromDisk() throws Exception {
+        String large = String.join("", Collections.nCopies(70_000, "A")), one = station("d1", "Data", "pop"), two = station("d2", "Long", "pop");
+        serve("/json/stations/bycountrycodeexact/DE", new String[]{"[" + String.join(",",
+                one.replace("http://s.example/d1.png", "data:image/png;base64," + large),
+                two.replace("http://s.example/d2.png", "http://s.example/" + large),
+                station("d3", "Short", "pop").replace("http://s.example/d3.png", "data:image/png;base64,AAAA"),
+                station("d4", "Link", "pop")) + "]", null, null});
+        File dir = Fakes.tempDir();
+        radio(dir, 60 * 60_000, null).byCountry("DE", added -> true);
+        List<Channel> restarted = radio(dir, 60 * 60_000, null).byCountry("DE", added -> true);
+        assertEquals("read from disk, not downloaded again", 1, count(hits, "/json/stations/bycountrycodeexact/DE"));
+        assertEquals(Arrays.asList("Data", "Long", "Short", "Link"), Fakes.names(restarted));
+        List<String> logos = new ArrayList<>();
+        for (Channel c : restarted) logos.add(c.logo);
+        assertEquals(Arrays.asList(null, null, null, "http://s.example/d4.png"), logos);
+    }
+
     /** Older than Refresh lists, with the directory out of reach: the lists on disk show, and are asked for each time. */
     @Test
     public void radioListsThatAreDueStillShowWhenTheDirectoryCantBeReached() throws Exception {
@@ -387,9 +436,10 @@ public class ReloadTest {
         File dir = Fakes.tempDir();
         for (String n : names) assertTrue(Http.download(base + "/api/" + n, new File(dir, n), true));
         File catalog = new File(dir, "catalog.bin");
-        TvRepository.write(new TvRepository.Catalog(), catalog, TvRepository.signature(dir));
         long old = System.currentTimeMillis() - 2L * 24 * 60 * 60_000;
         for (File f : dir.listFiles()) assertTrue(f.setLastModified(old));
+        TvRepository.write(new TvRepository.Catalog(), catalog, TvRepository.signature(dir)); // made from the lists as they are
+        assertTrue(catalog.setLastModified(old));
         byte[] catalogBytes = Files.readAllBytes(catalog.toPath());
 
         TvRepository.maxAgeMs = 24L * 60 * 60_000;
@@ -644,6 +694,53 @@ public class ReloadTest {
         } catch (IOException expected) {
             // no channel list
         }
+    }
+
+    /**
+     * WorldTV closed while a refresh had put new lists in place but not merged them yet: the next start shows the
+     * channels merged before at once, asking the servers for nothing, and the lists are due, so that they are merged
+     * for the start after that, which shows the new channels.
+     */
+    @Test
+    public void aRefreshCutOffBeforeItsMergeStartsFromTheChannelsMergedBefore() throws Exception {
+        for (String n : TvRepository.FILES) serve("/api/" + n, new String[]{"[]", "\"" + n + "\"", null});
+        File dir = Fakes.tempDir(), catalog = new File(dir, "catalog.bin");
+        for (String n : TvRepository.FILES) Files.write(new File(dir, n).toPath(), "[]".getBytes(StandardCharsets.UTF_8));
+        TvRepository.maxAgeMs = 24L * 60 * 60_000;
+        TvRepository.write(catalogOf("Channel One", "xx"), catalog, TvRepository.signature(dir));
+        assertFalse("merged from the lists there", TvRepository.due(dir));
+
+        File streams = new File(dir, "streams.json"); // the new one, downloaded just now
+        Files.write(streams.toPath(), "[ ]".getBytes(StandardCharsets.UTF_8));
+        for (int start = 1; start <= 2; start++) { // the next start may be cut off before its refresh as well
+            TvRepository tv = new TvRepository();
+            tv.load(dir, base + "/api/", false, m -> fail("nothing to wait for: " + m));
+            assertEquals(Collections.singletonList("Channel One"), Fakes.names(tv.data().all));
+            assertTrue("the new lists were never merged, start " + start, TvRepository.due(dir));
+        }
+        assertTrue("asked for although the lists are fresh: " + hits, hits.isEmpty());
+
+        // The refresh merges the lists there although none changed on the server. Unit tests have no Android JSON
+        // reader to merge with: that it tries shows by the first list it can't read being asked for in full next time.
+        assertTrue(TvRepository.fresh(new File(dir, "countries.json")));
+        refreshIgnoringTheMerge(dir);
+        assertFalse("not merged", TvRepository.fresh(new File(dir, "countries.json")));
+
+        // What the refresh ends with, once it has merged them.
+        assertTrue(new File(dir, "countries.json").setLastModified(System.currentTimeMillis()));
+        TvRepository.write(catalogOf("Channel Two", I18n.sortLanguage()), catalog, TvRepository.signature(dir));
+        TvRepository tv = new TvRepository();
+        tv.load(dir, base + "/api/", false, m -> fail("nothing to wait for: " + m));
+        assertEquals(Collections.singletonList("Channel Two"), Fakes.names(tv.data().all));
+        assertFalse("merged, and still due", TvRepository.due(dir));
+    }
+
+    /** A merged catalog of one channel, in order for a menu language. */
+    private static TvRepository.Catalog catalogOf(String name, String sortedIn) {
+        TvRepository.Catalog c = new TvRepository.Catalog();
+        c.all.add(Fakes.channel(name, name, "https://example.com/one.m3u8"));
+        c.sortedIn = sortedIn;
+        return c;
     }
 
     @Test
@@ -915,6 +1012,130 @@ public class ReloadTest {
         assertEquals(3, count(hits, "/epg/gone.xml"));
         g.shutdown();
         fromDisk.shutdown();
+    }
+
+    /**
+     * Of the files left out, only one the server says is there comes back. One whose check fails (here nothing
+     * answers at its address), and those after it that weren't checked, stay left out, on disk too, and are
+     * checked again the next time.
+     */
+    @Test
+    public void guideFilesThatCouldNotBeCheckedStayLeftOut() throws Exception {
+        serve("/epg/back.xml", new String[]{"<tv/>", null, null}); // "/epg/gone.xml" answers 404
+        File index = new File(Fakes.tempDir(), "guides.txt");
+        String use = "A.us\t\t" + base + "/epg/there.xml\tA\n", back = "B.us\t\t" + base + "/epg/back.xml\tB",
+                silent = "C.us\t\thttp://127.0.0.1:9/silent.xml\tC\tgone\n", later = "D.us\t\t" + base + "/epg/gone.xml\tD\tgone\n";
+        Files.write(index.toPath(), (use + back + "\tgone\n" + silent + later).getBytes(StandardCharsets.UTF_8));
+
+        assertEquals("in use: the one there all along and the one that is back", Arrays.asList("A.us", "B.us"), channels(Guide.cameBack(index)));
+        assertEquals("the others are still marked as gone on disk", use + back + "\n" + silent + later, Fakes.read(index));
+
+        assertNull("nothing came back, yet the index changed", Guide.cameBack(index));
+        assertEquals("one that is back is not checked again", 1, count(hits, "/epg/back.xml"));
+    }
+
+    /** Guide files are checked a few at a time, not one after another nor all at once, and each once; those gone are left out. */
+    @Test
+    public void guideFilesAreCheckedAFewAtATime() throws Exception {
+        int files = 24;
+        long each = 200;
+        AtomicInteger now = new AtomicInteger(), most = new AtomicInteger(), asked = new AtomicInteger();
+        try (ServerSocket slow = TestServer.start(r -> {
+            asked.incrementAndGet();
+            most.accumulateAndGet(now.incrementAndGet(), Math::max);
+            TestServer.pause(each);
+            now.decrementAndGet();
+            return TestServer.reply(r.path.startsWith("/gone") ? 404 : 200, "", "");
+        }, task -> new Thread(task).start())) {
+            List<Guide.Entry> entries = new ArrayList<>();
+            List<String> there = new ArrayList<>();
+            for (int i = 0; i < files; i++) {
+                boolean gone = i % 3 == 0;
+                String file = "http://127.0.0.1:" + slow.getLocalPort() + (gone ? "/gone" : "/there") + i;
+                for (String channel : new String[]{"A" + i, "B" + i}) { // two channels of the same file
+                    entries.add(new Guide.Entry(channel, "", file, channel));
+                    if (!gone) there.add(channel);
+                }
+            }
+            File index = new File(Fakes.tempDir(), "guides.txt");
+            long began = System.nanoTime();
+            List<String> kept = channels(Guide.keepIndex(entries, index));
+            long took = (System.nanoTime() - began) / 1_000_000;
+            assertEquals("those there, in the index's order", there, kept);
+            assertEquals("those gone are kept aside", 2 * files - there.size(), Fakes.read(index).split("\tgone\n", -1).length - 1);
+            assertEquals("each file once", files, asked.get());
+            assertTrue("one after another: " + took + " ms", took < files * each / 2);
+            assertTrue("all at once: " + most, most.get() < files / 2);
+        }
+    }
+
+    /** Addresses on this computer where nothing answers: servers that were opened and closed again. */
+    private static List<String> deadServers(int count) throws IOException {
+        List<ServerSocket> opened = new ArrayList<>();
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            ServerSocket s = new ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"));
+            opened.add(s);
+            out.add("http://127.0.0.1:" + s.getLocalPort());
+        }
+        for (ServerSocket s : opened) s.close();
+        return out;
+    }
+
+    /** What {@link Guide#cameBack} makes of guide files that were gone: these of servers that don't answer first, then {@code files} of one that does. */
+    private static List<Guide.Entry> backWith(List<String> dead, int perDead, int files, AtomicInteger asked) throws Exception {
+        try (ServerSocket slow = TestServer.start(r -> {
+            asked.incrementAndGet();
+            TestServer.pause(200);
+            return TestServer.reply(200, "", "");
+        }, task -> new Thread(task).start())) {
+            StringBuilder gone = new StringBuilder();
+            for (String server : dead) {
+                for (int i = 0; i < perDead; i++) gone.append("A\t\t").append(server).append("/").append(i).append("\tA\tgone\n");
+            }
+            for (int i = 0; i < files; i++) {
+                gone.append("B").append(i).append("\t\thttp://127.0.0.1:").append(slow.getLocalPort()).append("/").append(i).append("\tB\tgone\n");
+            }
+            File index = new File(Fakes.tempDir(), "guides.txt");
+            Files.write(index.toPath(), gone.toString().getBytes(StandardCharsets.UTF_8));
+            return Guide.cameBack(index);
+        }
+    }
+
+    /**
+     * Without a network no guide file can be checked: once as many failed in a row as are checked at a time, the ones
+     * not begun yet aren't (each would wait in vain), and the log says so once.
+     */
+    @Test
+    public void withoutANetworkTheChecksNotBegunArentMade() throws Exception {
+        int files = 40;
+        AtomicInteger asked = new AtomicInteger();
+        Diagnostics.open(Fakes.tempDir());
+        List<Guide.Entry> back = backWith(deadServers(24), 1, files, asked);
+        Diagnostics.log("Checked");
+        assertTrue("checked all the same: " + asked, asked.get() < files / 2);
+        assertEquals("only those the server said are there", asked.get(), back == null ? 0 : back.size());
+        assertTrue(Fakes.waitUntil(() -> Diagnostics.report().contains("Checked"), 15_000));
+        assertEquals("told once", 2, Diagnostics.report().split("The program guides couldn't all be checked: ", -1).length);
+    }
+
+    /**
+     * One server that doesn't answer keeps only its own files from being checked: those of the others come back
+     * (found by the review of this change: the files listed after it stayed left out, each time anew).
+     */
+    @Test
+    public void aServerThatDoesntAnswerLeavesTheOthersFilesChecked() throws Exception {
+        int files = 40;
+        AtomicInteger asked = new AtomicInteger();
+        List<Guide.Entry> back = backWith(deadServers(1), 3, files, asked);
+        assertEquals("every file of the server that answers", files, asked.get());
+        assertEquals(files, back == null ? 0 : back.size());
+    }
+
+    private static List<String> channels(List<Guide.Entry> entries) {
+        List<String> out = new ArrayList<>();
+        for (Guide.Entry e : entries) out.add(e.channel);
+        return out;
     }
 
     @Test

@@ -61,14 +61,26 @@ public class SecondAuditTest {
         Guide.Program soon = new Guide.Program(now - 60_000, now + 4_000, "Soon over");
         Guide.Program later = new Guide.Program(now - 60_000, now + 15_000, "Over in a quarter of a minute");
         Guide.Program long_ = new Guide.Program(now - 60_000, now + 2 * 3_600_000L, "A long film");
-        assertEquals(4_001, MainActivity.untilNextProgram(soon, now, true));
-        assertEquals(15_001, MainActivity.untilNextProgram(later, now, true));
-        assertEquals(7_200_001, MainActivity.untilNextProgram(long_, now, true));
-        // One that is over already (the guide has nothing after it yet) is looked at again at once, not in the past.
-        assertEquals(1, MainActivity.untilNextProgram(new Guide.Program(now - 60_000, now - 5, "Over"), now, true));
-        // Nothing to wait for without a program, or with the bar away.
-        assertEquals(-1, MainActivity.untilNextProgram(null, now, true));
-        assertEquals(-1, MainActivity.untilNextProgram(later, now, false));
+        assertEquals(4_001, until(now, true, soon));
+        assertEquals(15_001, until(now, true, later));
+        assertEquals(7_200_001, until(now, true, long_));
+        // Nothing to wait for with nothing listed from now on (one that is over, none at all), or with the line away.
+        assertEquals(-1, until(now, true, new Guide.Program(now - 60_000, now - 5, "Over")));
+        assertEquals(-1, until(now, true));
+        assertEquals(-1, until(now, false, later));
+        // In a gap in the listings, the next program's start is what to wait for (found 2026-12-26: nothing was, so
+        // the line under the preview stayed away when the next program began).
+        Guide.Program before = new Guide.Program(now - 3_600_000L, now - 600_000, "Before the gap");
+        Guide.Program after = new Guide.Program(now + 30_000, now + 3_600_000L, "After the gap");
+        assertEquals(now + 30_000, MainActivity.programChange(new Guide.Program[]{before, after}, now));
+        assertEquals(30_001, until(now, true, before, after));
+        // And once it is on, its end.
+        assertEquals(now + 3_600_000L, MainActivity.programChange(new Guide.Program[]{before, after}, now + 30_000));
+    }
+
+    /** How long the line of what is on waits before it looks again, with this schedule. */
+    private static long until(long now, boolean inSight, Guide.Program... schedule) {
+        return MainActivity.untilNextProgram(MainActivity.programChange(schedule, now), now, inSight);
     }
 
     /**

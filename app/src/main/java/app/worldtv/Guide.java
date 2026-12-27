@@ -445,7 +445,9 @@ final class Guide {
 
     /**
      * Whether a loaded guide file wasn't read for this stream's channel (the lists don't have it): then it is noted
-     * as {@link #asked} about, and the file is due again, to be read for it too.
+     * as {@link #asked} about, and the file is due again, to be read for it too. Not before the lists are there: until
+     * then what is on disk is used as it is (see {@link #load}), so it would be read from disk over and over; it is
+     * due when they come ({@link #wantedChanged}).
      */
     private boolean unread(Ref r) {
         Set<String> read = readFor.get(r.file);
@@ -453,6 +455,7 @@ final class Guide {
         Set<String> more = asked.get(r.file);
         if (more == null) asked.put(r.file, more = Collections.newSetFromMap(new ConcurrentHashMap<>()));
         more.add(r.id);
+        if (listed == null) return false; // looked at after noting the id, so lists that come meanwhile find it
         loadedAt.remove(r.file);
         return true;
     }
@@ -565,6 +568,7 @@ final class Guide {
             s = fetch.get(file, ids != null ? ids : Collections.emptySet(), known != null ? known : Collections.emptySet(), now, ahead);
         } catch (IOException e) {
             if (!schedules.containsKey(file)) showOlder(file, cache, now, ahead, ids);
+            if (e instanceof CutShort) showPart(file, ((CutShort) e).read, ahead, ids);
             throw e; // failed all the same: asked for again after RETRY_MS
         }
         try {
@@ -587,6 +591,20 @@ final class Guide {
         } catch (IOException none) {
             // nothing to show, then
         }
+    }
+
+    /**
+     * Uses what was read of a guide file before its download broke off, beside the older programs there are: a
+     * channel's older ones stay where they reach further. They stay due, and aren't kept on disk as the whole file.
+     */
+    private void showPart(String file, Map<String, Program[]> part, long ahead, Set<String> ids) {
+        Map<String, Program[]> older = schedules.get(file);
+        Map<String, Program[]> all = older != null ? new HashMap<>(older) : new HashMap<>();
+        for (Map.Entry<String, Program[]> e : part.entrySet()) {
+            Program[] p = e.getValue();
+            if (!hasListings(all.get(e.getKey()), p[p.length - 1].stop)) all.put(e.getKey(), p);
+        }
+        put(file, all, 0, ahead, ids);
     }
 
     /** Where a guide file's programs are kept on disk. */
@@ -836,7 +854,8 @@ final class Guide {
 
     /**
      * The server's index is the same as last time: only the files that were gone then are checked again, and
-     * those that are back join the index (the file is written again only then).
+     * those the server says are back join the index (the file is written again only then). One that couldn't be
+     * checked stays left out until the next time.
      *
      * @return the entries in use now, or null when none came back
      */
@@ -844,8 +863,9 @@ final class Guide {
         List<Entry> entries = new ArrayList<>(), gone = new ArrayList<>();
         readIndex(f, entries, gone);
         if (gone.isEmpty()) return null;
-        List<Entry> back = new ArrayList<>(gone);
-        gone = dropMissing(back);
+        Map<String, Boolean> missing = checkMissing(gone);
+        List<Entry> back = new ArrayList<>();
+        gone.removeIf(e -> Boolean.FALSE.equals(missing.get(e.file)) && back.add(e));
         if (back.isEmpty()) return null;
         entries.addAll(back);
         writeIndex(entries, gone, f);
@@ -857,16 +877,71 @@ final class Guide {
      *
      * @return the entries left out
      */
-    private static List<Entry> dropMissing(List<Entry> entries) {
-        Map<String, Boolean> missing = new HashMap<>();
-        try {
-            for (Entry e : entries) if (!missing.containsKey(e.file)) missing.put(e.file, Http.isMissing(e.file));
-        } catch (IOException e) { // the rest is tried when it's needed
-            Diagnostics.log("The program guides couldn't all be checked: " + e);
-        }
+    private static List<Entry> dropMissing(List<Entry> entries) throws IOException {
+        Map<String, Boolean> missing = checkMissing(entries); // one that couldn't be checked is tried when it's needed
         List<Entry> gone = new ArrayList<>();
         entries.removeIf(e -> Boolean.TRUE.equals(missing.get(e.file)) && gone.add(e));
         return gone;
+    }
+
+    /** How many guide files are checked at a time: the first index waits for all of them, and each only waits for its server. */
+    private static final int CHECKS = 6;
+
+    /**
+     * Guide file → whether it is gone. One that can't be checked isn't in it, nor are the other files of its server
+     * not begun by then; nor any not begun once {@link #CHECKS} failed in a row: without a network, that takes the
+     * time of one check, not of one for every file.
+     *
+     * @throws java.io.InterruptedIOException when the guide was shut down meanwhile: nothing is kept of half a check
+     */
+    private static Map<String, Boolean> checkMissing(List<Entry> entries) throws IOException {
+        Set<String> files = new java.util.LinkedHashSet<>();
+        for (Entry e : entries) files.add(e.file);
+        Map<String, Boolean> missing = new ConcurrentHashMap<>();
+        if (files.isEmpty()) return missing;
+        java.util.concurrent.atomic.AtomicReference<Exception> failed = new java.util.concurrent.atomic.AtomicReference<>();
+        // The servers that didn't answer, and how many checks failed one after the other with none answered between.
+        Set<String> down = ConcurrentHashMap.newKeySet();
+        java.util.concurrent.atomic.AtomicInteger inARow = new java.util.concurrent.atomic.AtomicInteger();
+        List<java.util.concurrent.Callable<Void>> checks = new ArrayList<>(files.size());
+        for (String file : files) {
+            String server = server(file);
+            checks.add(() -> {
+                // A server that didn't answer isn't asked about its other files; and when as many in a row failed
+                // as are checked at a time, it is the network: nothing more is asked.
+                if (down.contains(server) || inARow.get() >= CHECKS) return null;
+                try {
+                    missing.put(file, Http.isMissing(file));
+                    inARow.set(0);
+                } catch (IOException | RuntimeException e) {
+                    down.add(server);
+                    inARow.incrementAndGet();
+                    failed.compareAndSet(null, e); // told once, below
+                }
+                return null;
+            });
+        }
+        ExecutorService checkers = Executors.newFixedThreadPool(Math.min(CHECKS, files.size()),
+                r -> Util.thread(r, "guide check", Thread.MIN_PRIORITY, true));
+        try {
+            checkers.invokeAll(checks); // until the last one is done
+        } catch (InterruptedException e) {
+            throw new java.io.InterruptedIOException();
+        } finally {
+            checkers.shutdownNow();
+        }
+        if (failed.get() != null) Diagnostics.log("The program guides couldn't all be checked: " + failed.get());
+        return missing;
+    }
+
+    /** The server a guide file is on (its name and port), or the address itself when it has none to read. */
+    private static String server(String file) {
+        try {
+            String server = java.net.URI.create(file).getAuthority();
+            return server != null ? server : file;
+        } catch (IllegalArgumentException e) {
+            return file;
+        }
     }
 
     /** The fifth field of the line of an entry whose file was gone (older versions skip lines of five fields). */
@@ -905,10 +980,21 @@ final class Guide {
     /**
      * Reads an XMLTV file as it arrives, keeping only the programs of these channels that overlap the given
      * time. Programs come out by start time, without overlaps. A file that turns out to be broken part way (a
-     * name XML doesn't know, such as &amp;nbsp;, or cut short) keeps what was read before that.
+     * name XML doesn't know, such as &amp;nbsp;, or XML that ends too early) keeps what was read before that. One
+     * whose download breaks off fails with what was read ({@link CutShort}): the rest is there to be asked for again.
      */
     static Map<String, Program[]> parseXmltv(InputStream in, Set<String> ids, long from, long to) throws IOException {
         return parseXmltv(in, ids, ids, from, to);
+    }
+
+    /** A guide file's download broke off after some of its programs were read. */
+    static final class CutShort extends IOException {
+        final transient Map<String, Program[]> read;
+
+        CutShort(Map<String, Program[]> read, IOException cause) {
+            super("Broke off part way: " + cause, cause);
+            this.read = read;
+        }
     }
 
     /**
@@ -939,6 +1025,7 @@ final class Guide {
         // Channel → when its programs that aren't kept start (over, or without a title): they end the one before too.
         Map<String, Skipped> skipped = new HashMap<>();
         Map<String, String> titles = new HashMap<>(); // the same shows come back all day: each title is kept once
+        IOException brokeOff = null;
         try {
             XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
             XmlPullParser x = factory.newPullParser();
@@ -1005,6 +1092,8 @@ final class Guide {
         } catch (XmlPullParserException e) {
             if (found.isEmpty()) throw new IOException("Unreadable guide", e);
             Diagnostics.log("A program guide was read up to an error in it: " + e);
+        } catch (IOException e) {
+            brokeOff = e;
         }
         Map<String, Program[]> out = new HashMap<>();
         for (Map.Entry<String, List<Program>> e : found.entrySet()) {
@@ -1013,23 +1102,33 @@ final class Guide {
             List<Program> clean = new ArrayList<>(l.size());
             for (int i = 0; i < l.size(); i++) {
                 Program p = l.get(i);
-                if (p.stop == 0) { // XMLTV may leave out when a program ends: when the next one starts
+                long stop = p.stop;
+                if (stop == 0) { // XMLTV may leave out when a program ends: when the next one starts
                     int next = i + 1;
                     while (next < l.size() && l.get(next).start == p.start) next++;
                     Long later = after.get(e.getKey());
-                    long stop = next < l.size() ? l.get(next).start : later != null ? later : 0;
-                    Skipped others = skipped.get(e.getKey());
-                    long other = others != null ? others.after(p.start) : 0;
-                    if (other > 0 && (stop == 0 || other < stop)) stop = other;
-                    if (stop <= from) continue; // over, or nothing after it to tell
-                    p = new Program(p.start, stop, p.title, p.description);
+                    stop = next < l.size() ? l.get(next).start : later != null ? later : 0;
                 }
-                // A repeated or overlapping listing keeps the first.
-                if (!clean.isEmpty() && p.start < clean.get(clean.size() - 1).stop) continue;
+                // One that isn't kept (over by now, or without a title) ends it where it starts, as one that is kept
+                // does below: so a program ends at the same time whenever the file is read.
+                Skipped others = skipped.get(e.getKey());
+                long other = others != null ? others.after(p.start) : 0;
+                if (other > 0 && (stop == 0 || other < stop)) stop = other;
+                if (stop <= from) continue; // over, or nothing after it to tell
+                if (stop != p.stop) p = new Program(p.start, stop, p.title, p.description);
+                if (!clean.isEmpty()) {
+                    Program before = clean.get(clean.size() - 1);
+                    if (p.start == before.start) continue; // a repeated listing keeps the first
+                    if (p.start < before.stop) { // the one before ends where this one starts (owner, 2026-12-26)
+                        clean.remove(clean.size() - 1);
+                        if (p.start > from) clean.add(new Program(before.start, p.start, before.title, before.description));
+                    }
+                }
                 clean.add(p);
             }
             if (!clean.isEmpty()) out.put(e.getKey(), clean.toArray(new Program[0]));
         }
+        if (brokeOff != null) throw out.isEmpty() ? brokeOff : new CutShort(out, brokeOff);
         return out;
     }
 

@@ -127,4 +127,75 @@ public class StatsDaysTest {
         assertEquals("only today", 10 * MINUTE, stats.averagePerActiveDay(1));
         assertEquals("and the 1st, of the last 10", 50 * MINUTE / 3, stats.averagePerActiveDay(10));
     }
+
+    /** Ten minutes on each of this many days in a row, the last of them this one. */
+    private static void watchedDaily(Stats st, Channel c, String last, int count) {
+        for (int i = count - 1; i >= 0; i--) {
+            at(java.time.LocalDate.parse(last).minusDays(i) + "T20:00");
+            st.add(c, null, null, 10 * MINUTE);
+        }
+    }
+
+    /**
+     * The TV's clock was years ahead for two days while Stats were saved: every real day, and the real years' times, were
+     * too old by it and dropped, for good.
+     */
+    @Test
+    public void aClockYearsAheadDoesntDeleteTheHistory() {
+        Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
+        Stats st = new Stats(prefs);
+        watchedDaily(st, channel, "2026-12-26", 30);
+        for (String wrong : new String[]{"2031-05-01T20:00", "2031-05-02T20:00"}) {
+            at(wrong);
+            st.add(channel, null, null, 10 * MINUTE);
+            st.save();
+            st = new Stats(prefs); // WorldTV was closed and opened again
+        }
+        at("2026-12-26T21:00"); // set right
+        assertEquals("the first day", 10 * MINUTE, st.dayTotal("2026-11-27"));
+        assertEquals("the last", 10 * MINUTE, st.dayTotal("2026-12-26"));
+        assertEquals(30, st.currentStreak());
+        List<Stats.Play> plays = st.plays(false, 2026, 5);
+        assertEquals("the year's channels", 1, plays.size());
+        assertEquals(300 * MINUTE, plays.get(0).ms);
+    }
+
+    /**
+     * The same with only a few days of history: the days the wrong clock added itself don't bear it out, however many
+     * of them there are next to the real ones (found by the review of this change: on the wrong clock's second day
+     * its first one did, and the three real days went).
+     */
+    @Test
+    public void aClockYearsAheadDoesntDeleteAShortHistory() {
+        Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
+        Stats st = new Stats(prefs);
+        watchedDaily(st, channel, "2026-12-26", 3);
+        for (String wrong : new String[]{"2031-05-01T20:00", "2031-05-02T20:00", "2031-05-03T20:00"}) {
+            at(wrong);
+            st.add(channel, null, null, 10 * MINUTE);
+            st.save();
+            st = new Stats(prefs); // WorldTV was closed and opened again
+        }
+        at("2026-12-26T21:00"); // set right
+        assertEquals("the first day", 10 * MINUTE, st.dayTotal("2026-12-24"));
+        assertEquals("the last", 10 * MINUTE, st.dayTotal("2026-12-26"));
+        List<Stats.Play> plays = st.plays(false, 2026, 5);
+        assertEquals("the year's channels", 1, plays.size());
+        assertEquals(30 * MINUTE, plays.get(0).ms);
+    }
+
+    /** With the clock right, days well over 400 days old still go, and so does the time of years before last year. */
+    @Test
+    public void withTheClockRightOldDaysAndYearsStillGo() {
+        Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
+        Stats st = new Stats(prefs);
+        watchedDaily(st, channel, "2026-12-26", 800); // since 18 October 2024
+        st.save();
+        Stats again = new Stats(prefs);
+        assertEquals("410 days before", 0, again.dayTotal("2025-11-11"));
+        assertEquals("the first", 0, again.dayTotal("2024-10-18"));
+        assertEquals("399 days before", 10 * MINUTE, again.dayTotal("2025-11-22"));
+        assertEquals("2024's time", 0, again.plays(false, 2024, 5).size());
+        assertEquals("365 days of 10 minutes", 3650 * MINUTE, again.plays(false, 2025, 5).get(0).ms);
+    }
 }

@@ -180,7 +180,23 @@ final class StallWatch {
     }
 
     /**
-     * @param buffered the player's buffered position; any change counts as data arriving
+     * How long a stream that has some of its picture or sound may stand still before it is tried without its
+     * subtitles: well before it is reloaded or given up ({@link #QUIET_MS}).
+     */
+    static final long SUBTITLES_MS = 4_000;
+    /** Left out, a stream's subtitles are tried again after it has played on this long. */
+    static final long SUBTITLES_BACK_MS = 60_000;
+
+    /**
+     * Whether a buffering stream has stood still, nothing new arriving, for {@link #SUBTITLES_MS}. Asked right
+     * after {@link #check}, which is what notices data arriving.
+     */
+    boolean standsStill(long now) {
+        return buffering && now - lastProgressAt >= SUBTITLES_MS;
+    }
+
+    /**
+     * @param buffered how much of the stream is loaded ahead of where it stands; any change counts as data arriving
      * @param capMs    the longest wait the person chose ("Give up on a stream after")
      */
     Step check(long now, long buffered, long capMs) {

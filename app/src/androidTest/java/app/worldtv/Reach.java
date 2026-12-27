@@ -117,6 +117,18 @@ final class Reach {
         prefs("worldtv").edit().remove("set_broadcastLang").commit();
     }
 
+    /** Everything in Diagnostics, every session's lines one after another. The log is written on a thread of its own: wait for a line. */
+    static String logged() {
+        try {
+            org.json.JSONArray sessions = Diagnostics.summary().getJSONArray("sessions");
+            StringBuilder all = new StringBuilder();
+            for (int i = 0; i < sessions.length(); i++) all.append(sessions.getJSONObject(i).getString("events")).append('\n');
+            return all.toString();
+        } catch (org.json.JSONException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     // ------------------------------------------------------------------ waiting
 
     /** What f finds in the activity, looked at on the UI thread. */
@@ -185,9 +197,13 @@ final class Reach {
         }
     }
 
-    /** Runs work on the UI thread and returns what it gave. */
+    /**
+     * Runs work on the UI thread and returns what it gave. Its limit is there to catch work that hangs, not to time
+     * it: a TV slowed down by its own heat takes over twice as long (the TiVo, 2026-12-26: loading the globe three
+     * times went past 5 s after hours of tests, and four globe tests failed on that alone).
+     */
     static <T> T onMain(Callable<T> work) {
-        return on(new Handler(Looper.getMainLooper()), work);
+        return onMain(work, 20);
     }
 
     /** The same for work that takes a slow TV longer, such as every hop on the globe (over 5 s on the TiVo). */
@@ -256,10 +272,29 @@ final class Reach {
         throw new AssertionError("no " + method + " with " + args.length + " arguments");
     }
 
-    /** A press of a key on the remote, and whatever it sets going at once. */
+    /**
+     * Waits until the player has taken up the stream the pane in use was just given (Pane.awaitTaken): what it tells
+     * before that is the stream before's, and left out. For a test that tells the pane something by hand.
+     */
+    static void taken(ActivityScenario<MainActivity> scenario) {
+        assertTrue("the player never took the stream", waitFor(scenario, a -> field(call(a, "active"), "awaited") == null, 10_000));
+    }
+
+    /**
+     * A press of a key on the remote, and whatever it sets going at once. The release goes right behind the press,
+     * not once the press has been dealt with (as sendKeyDownUpSync does): a busy TV can take so long over a press
+     * that the system holds the key down by itself meanwhile, and its repeat moves a list a second row (the TiVo,
+     * 2026-12-26: 20 presses of ▼ moved 21 rows, once in several runs).
+     */
     static void press(int key) {
         android.app.Instrumentation keys = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();
-        keys.sendKeyDownUpSync(key);
+        android.app.UiAutomation remote = keys.getUiAutomation();
+        long at = android.os.SystemClock.uptimeMillis();
+        for (int action : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+            boolean sent = remote.injectInputEvent(new android.view.KeyEvent(at, at, action, key, 0, 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,
+                    0, android.view.KeyEvent.FLAG_FROM_SYSTEM, android.view.InputDevice.SOURCE_KEYBOARD), action == android.view.KeyEvent.ACTION_UP);
+            assertTrue("the key " + android.view.KeyEvent.keyCodeToString(key) + " wasn't taken", sent);
+        }
         keys.waitForIdleSync();
     }
 
@@ -284,7 +319,15 @@ final class Reach {
         scenario.onActivity(a -> call(a, "switchMode", false));
         assertTrue("the TV channel list never loaded",
                 waitFor(scenario, a -> ((TvRepository) field(a, "tv")).data() != null));
-        // Then WorldTV fills its menu and puts the highlight there: a test that moved it before that would lose it.
+        opened(scenario);
+    }
+
+    /**
+     * Waits until WorldTV has opened: its menu filled, the highlight put there, and what it was left playing started
+     * again. A test that moved the highlight before that would lose it, and one that played something would have it
+     * replaced by what was left playing.
+     */
+    static void opened(ActivityScenario<MainActivity> scenario) {
         assertTrue("the menu was never filled", waitFor(scenario, a -> (boolean) field(a, "resumedLast") && !((List<?>) field(a, "groups")).isEmpty()));
     }
 
@@ -440,6 +483,19 @@ final class Reach {
     }
 
     /** Sets a field of MainActivity, as the app's own code would. */
+    /**
+     * Whether something the activity runs later (a Runnable it keeps in the field {@code name}) is waiting to run on
+     * its main thread. Asked of Android by name: the question is its own on every version, but only public since 10.
+     */
+    static boolean waitsToRun(MainActivity a, String name) {
+        try {
+            Handler ui = (Handler) field(a, "ui");
+            return (boolean) Handler.class.getMethod("hasCallbacks", Runnable.class).invoke(ui, field(a, name));
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(name, e);
+        }
+    }
+
     static void set(Object o, String name, Object value) {
         try {
             Field f = o.getClass().getDeclaredField(name);

@@ -246,6 +246,62 @@ public class GuideListedTest {
     }
 
     /**
+     * A channel that plays before the lists are there, whose file on disk wasn't read for it: asking what is on
+     * again each time the file was loaded, as the player does, must not read it from disk over and over. Once the
+     * lists come, the file is due for that channel.
+     */
+    @Test
+    public void aFileThatLacksAChannelIsNotReadOverAndOverBeforeTheListsAreThere() throws Exception {
+        kept(SHARED, "A1"); // the index names B1 in it too
+        java.util.concurrent.atomic.AtomicInteger loads = new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch again = new CountDownLatch(3);
+        Runnable[] loaded = new Runnable[1];
+        loaded[0] = () -> {
+            again.countDown();
+            if (loads.incrementAndGet() < 5) g.programs(BRAVO, loaded[0]); // stops by itself, should it go on
+        };
+        assertNull("nothing is loaded yet", g.programs(BRAVO, loaded[0]));
+        assertFalse("read again and again", again.await(1, TimeUnit.SECONDS));
+        settle();
+        assertEquals("read from disk once", 1, loads.get());
+
+        g.channels(Collections.singletonList(alpha)); // the lists don't have the channel either: it was asked about
+        settle();
+        assertTrue("not read again for the channel asked about", g.fileNeedsCheck(SHARED, now));
+    }
+
+    /**
+     * A download that breaks off part way (here a compressed file cut in the middle) shows what was read of it,
+     * beside the older programs of the channels it didn't get to. It isn't kept on disk as the whole file, and it
+     * is asked for again after the half hour any failed one waits.
+     */
+    @Test
+    public void aDownloadThatBreaksOffShowsWhatWasReadAndIsAskedForAgain() throws Exception {
+        kept(SHARED, "A1", "B1");
+        File cache = g.cacheFile(SHARED);
+        assertTrue(cache.setLastModified(now - 20 * HOUR)); // due
+        byte[] onDisk = Files.readAllBytes(cache.toPath());
+        java.text.SimpleDateFormat time = new java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US);
+        StringBuilder xml = new StringBuilder("<tv><programme channel=\"A1\" start=\"").append(time.format(now - HOUR))
+                .append("\" stop=\"").append(time.format(now + 5 * HOUR)).append("\"><title>New on A1</title></programme>");
+        java.util.Random random = new java.util.Random(1); // so that it doesn't shrink to nothing compressed
+        for (int i = 0; i < 5000; i++) xml.append("<programme channel=\"x").append(random.nextLong()).append("\"/>");
+        xml.append("<programme channel=\"B1\" start=\"").append(time.format(now - HOUR)).append("\" stop=\"")
+                .append(time.format(now + 5 * HOUR)).append("\"><title>New on B1</title></programme></tv>");
+        byte[] zipped = Fakes.gzip(xml.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        byte[] half = Arrays.copyOf(zipped, zipped.length / 2);
+        g.fetch = (file, ids, known, at, ahead) -> Guide.readGuide(new java.io.ByteArrayInputStream(half), ids, known, at, ahead, 1 << 24);
+
+        load(SHARED);
+        assertEquals("what was read before it broke off is lost", "New on A1", g.programs(ALPHA, () -> { })[0].title);
+        assertEquals("the older programs of a channel it didn't get to", "On B1", g.programs(BRAVO, () -> { })[0].title);
+        org.junit.Assert.assertArrayEquals("kept on disk as if it were whole", onDisk, Files.readAllBytes(cache.toPath()));
+        assertTrue("the download that broke off isn't noted as failed", g.failed(SHARED));
+        GuideRefreshTest.forgetFailures(g);
+        assertTrue("taken as loaded: not asked for again after the half hour", g.fileNeedsCheck(SHARED, now));
+    }
+
+    /**
      * A file's channel under a new prefix is found by the end of its id, when only one id the index names in that
      * file ends that way: among all it names, not only the ones kept, or one channel is shown another's programs.
      */

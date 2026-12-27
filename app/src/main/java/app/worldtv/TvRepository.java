@@ -195,7 +195,9 @@ final class TvRepository {
 
     /**
      * Reads the merged catalog kept from an earlier start, which takes a fraction of the time the downloaded
-     * files do. Lists due for a refresh are still shown at once; see {@link #refresh}.
+     * files do. Lists due for a refresh are still shown at once; see {@link #refresh}. So is a catalog made from
+     * other lists than those on disk (WorldTV was closed while a refresh was putting new ones there): making it again
+     * can take a while, and waits for the refresh, which is due then ({@link #due}).
      */
     synchronized void load(File dir, boolean force, Progress p) throws IOException {
         load(dir, API, force, p);
@@ -206,9 +208,9 @@ final class TvRepository {
         File merged = new File(dir, CATALOG);
         if (!force) {
             Catalog saved = null;
-            String signature = signature(dir);
+            boolean behind = behind(dir);
             try {
-                saved = read(merged, signature);
+                saved = read(merged, null);
             } catch (IOException missingOrOutdated) {
                 // made again below
             }
@@ -217,10 +219,11 @@ final class TvRepository {
                 show(saved, dir);
                 notShownYet = false; // on screen now
                 // Put in order for another menu language just now: saved so, or every start did that over again
-                // until a list changed.
-                if (!saved.sortedIn.equals(inOrderFor)) {
+                // until a list changed. Not one behind the lists: it would pass for made from them, and the refresh
+                // saves another in its place.
+                if (!behind && !saved.sortedIn.equals(inOrderFor)) {
                     try {
-                        write(saved, merged, signature);
+                        write(saved, merged, signature(dir));
                     } catch (IOException e) {
                         // in order again at the next start
                     }
@@ -242,17 +245,8 @@ final class TvRepository {
                         // the failure stands
                     }
                 }
-                throw e;
             }
-            // No new list can be had or read (offline after a damaged download, for one): the channels merged last
-            // time, from older downloads, rather than none.
-            Catalog last;
-            try {
-                last = read(merged, null);
-            } catch (IOException none) {
-                throw e;
-            }
-            show(last, dir);
+            throw e; // no channels merged earlier either, from whatever downloads: they would have shown above
         }
     }
 
@@ -295,13 +289,28 @@ final class TvRepository {
         }
     }
 
-    /** Some list is older than the Refresh lists setting. */
+    /** Some list is older than the Refresh lists setting, or the merged catalog is behind the lists. */
     static boolean due(File dir) {
+        if (behind(dir)) return true;
         for (String name : FILES) {
             if (extraList(name) && !new File(dir, "blocklist.json").exists()) continue;
             if (!fresh(new File(dir, name))) return true;
         }
         return false;
+    }
+
+    /**
+     * The merged catalog on disk is whole, but was made from other lists than those there now: a refresh put new ones
+     * in place and WorldTV was closed before it had merged them. Told from the catalog's start and end, not read.
+     */
+    private static boolean behind(File dir) {
+        File merged = new File(dir, CATALOG);
+        return whole(merged, null) && !whole(merged, signature(dir));
+    }
+
+    private static boolean whole(File merged, String signature) {
+        return Util.succeeds(() -> DataFile.read(merged, CATALOG_FORMAT, signature,
+                in -> in.skipBytes(in.available() - 4))); // up to the format it ends with
     }
 
     /** Downloads the lists that are due and merges them for the next start; what is on screen stays as it is. */
@@ -311,10 +320,11 @@ final class TvRepository {
 
     /**
      * @param from where the lists are published. The server is asked only for what changed: a list it says is
-     *             unchanged keeps its file as it is, and when none changed the merged catalog stays as it is too.
+     *             unchanged keeps its file as it is, and when none changed the merged catalog stays as it is too,
+     *             unless it is behind the lists already there.
      */
     synchronized void refresh(File dir, String from) throws IOException {
-        Catalog c = update(dir, from, false, m -> { }, signature(dir), null);
+        Catalog c = update(dir, from, false, m -> { }, behind(dir) ? null : signature(dir), null);
         if (c != null && data != null) notShownYet = true;
     }
 

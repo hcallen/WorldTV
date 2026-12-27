@@ -28,6 +28,8 @@ public class RecentlyAddedTest {
     /** The directory's stations, the ones changed last first; they are served page by page. */
     private final List<String> stations = new CopyOnWriteArrayList<>();
     private final List<String> asked = new CopyOnWriteArrayList<>();
+    /** The directory's log of changes when it is long enough to be read in parts; else it is one of {@link #bodies}. */
+    private final List<String> log = new CopyOnWriteArrayList<>();
     /** Answers wait for it. */
     private volatile java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(0);
 
@@ -49,6 +51,8 @@ public class RecentlyAddedTest {
                 if ("true".equals(params.get("hidebroken"))) listed.removeIf(st -> st.contains("\"lastcheckok\":0"));
                 int from = Math.min(listed.size(), Integer.parseInt(params.getOrDefault("offset", "0")));
                 body = "[" + String.join(",", listed.subList(from, Math.min(listed.size(), from + Integer.parseInt(params.get("limit"))))) + "]";
+            } else if (path.equals("/json/stations/changed") && !log.isEmpty()) {
+                body = logPage(r.path, log.size(), i -> numbered(i, log.get(i)));
             } else if (path.equals("/json/stations/byuuid")) {
                 List<String> ids = Arrays.asList(r.path.substring(q + 1).split("=")[1].split(",")), found = new ArrayList<>();
                 for (String st : stations) for (String id : ids) if (st.contains("\"stationuuid\":\"" + id + "\"")) found.add(st);
@@ -616,26 +620,37 @@ public class RecentlyAddedTest {
 
     /** A change as the directory's log has it: with its own id, by which the log is read on from it. */
     private static String change(int n, String station, String source, String at) {
-        return change(station, source, at).replace("{", "{\"changeuuid\":\"c" + n + "\",");
+        return numbered(n, change(station, source, at));
+    }
+
+    private static String numbered(int n, String change) {
+        return change.replace("{", "{\"changeuuid\":\"c" + n + "\",");
     }
 
     /**
-     * Serves a log of {@code total} changes dated in December 2026, {@link RadioRepository#MAX_CHANGES} at a time:
-     * from its start when asked from a change it doesn't know, else from the one after. The stations it calls new
-     * are {@code added}, by the number of their change; when {@code endless}, it never comes to an end.
+     * As the directory answers for its log of {@code total} changes, {@link RadioRepository#MAX_CHANGES} at a time:
+     * from its start when asked from a change it doesn't know, else from the one after. The changes have their
+     * number in the log as their id ("c0", "c1"…).
      */
-    private RadioRepository busyDirectory(int total, List<Integer> added, boolean endless) throws IOException {
+    private static String logPage(String path, int total, java.util.function.IntFunction<String> change) {
+        String from = path.replaceFirst(".*lastchangeuuid=([^&]*)&.*", "$1");
+        int start = from.matches("c\\d+") ? Integer.parseInt(from.substring(1)) + 1 : 0;
+        List<String> page = new ArrayList<>();
+        for (int i = start; i < start + RadioRepository.MAX_CHANGES && i < total; i++) page.add(change.apply(i));
+        return "[" + String.join(",", page) + "]";
+    }
+
+    /**
+     * Serves a log of {@code total} changes dated in December 2026, as {@link #logPage} does. The stations it calls new are
+     * {@code added}, by the number of their change.
+     */
+    private RadioRepository busyDirectory(int total, List<Integer> added) throws IOException {
         server.close();
         server = TestServer.start(r -> {
             asked.add(r.path);
             if (!r.path.startsWith("/json/stations/changed")) return TestServer.reply(200, "Content-Type: application/json\r\n", "[" + String.join(",", stations) + "]");
-            String from = r.path.replaceFirst(".*lastchangeuuid=([^&]*)&.*", "$1");
-            int start = from.matches("c\\d+") ? Integer.parseInt(from.substring(1)) + 1 : 0;
-            List<String> page = new ArrayList<>();
-            for (int i = start; i < start + RadioRepository.MAX_CHANGES && (endless || i < total); i++) {
-                page.add(change(i, "s" + i, added.contains(i) ? "new" : "tag-replace", String.format("2026-12-%02dT12:00:00Z", 14 + i % 7)));
-            }
-            return TestServer.reply(200, "Content-Type: application/json\r\n", "[" + String.join(",", page) + "]");
+            return TestServer.reply(200, "Content-Type: application/json\r\n", logPage(r.path, total,
+                    i -> change(i, "s" + i, added.contains(i) ? "new" : "tag-replace", String.format("2026-12-%02dT12:00:00Z", 14 + i % 7))));
         });
         RadioRepository radio = new RadioRepository(null, "http://127.0.0.1:" + server.getLocalPort());
         radio.clock = () -> java.time.Instant.parse("2026-12-20T20:00:00Z").toEpochMilli();
@@ -645,9 +660,13 @@ public class RecentlyAddedTest {
     }
 
     private List<String> logsAskedFrom() {
+        return logsAskedFrom("");
+    }
+
+    private List<String> logsAskedFrom(String server) {
         List<String> from = new ArrayList<>();
         for (String path : asked) {
-            if (path.startsWith("/json/stations/changed")) from.add(path.replaceFirst(".*lastchangeuuid=([^&]*)&.*", "$1"));
+            if (path.startsWith(server + "/json/stations/changed")) from.add(path.replaceFirst(".*lastchangeuuid=([^&]*)&.*", "$1"));
         }
         return from;
     }
@@ -662,7 +681,7 @@ public class RecentlyAddedTest {
         int max = RadioRepository.MAX_CHANGES, total = 2 * max + 3;
         stations.addAll(Arrays.asList(station("s5", "FR", "In the first part"), station("s" + (max + 7), "DE", "In the second"),
                 station("s" + (2 * max + 2), "NZ", "In the last")));
-        RadioRepository radio = busyDirectory(total, Arrays.asList(5, max + 7, 2 * max + 2), false);
+        RadioRepository radio = busyDirectory(total, Arrays.asList(5, max + 7, 2 * max + 2));
         List<String> names = Fakes.names(radio.added());
         Collections.sort(names);
         assertEquals(Arrays.asList("In the first part", "In the last", "In the second"), names);
@@ -675,52 +694,103 @@ public class RecentlyAddedTest {
     /** A log that has no end is given up after so many readings, like a directory that can't be reached. */
     @Test
     public void aLogWithoutEndIsReadOnlySoManyTimes() throws Exception {
-        RadioRepository radio = busyDirectory(0, Collections.emptyList(), true);
+        RadioRepository radio = busyDirectory(Integer.MAX_VALUE, Collections.emptyList());
         try {
             radio.added();
             fail("an endless log was taken for what is new");
         } catch (IOException expected) {
             // no new stations to be had
         }
-        assertEquals("ten readings, no more", 10, logsAskedFrom().size());
+        assertEquals("fifty readings, no more", 50, logsAskedFrom().size());
+    }
+
+    /**
+     * Each reading asks for few changes, so that it takes little memory while something plays (10,000 at once were tens
+     * of MB, found 2026-12-26), and still a log of 99,000 is read to its end.
+     */
+    @Test
+    public void aLongLogIsReadToItsEndInSmallParts() throws Exception {
+        stations.add(station("s98999", "NZ", "The last change"));
+        RadioRepository radio = busyDirectory(99_000, Collections.singletonList(98_999));
+        assertEquals(Collections.singletonList("The last change"), Fakes.names(radio.added()));
+        for (String path : asked) {
+            if (!path.startsWith("/json/stations/changed")) continue;
+            int limit = Integer.parseInt(path.replaceFirst(".*&limit=(\\d+).*", "$1"));
+            assertTrue("changes asked for at once: " + limit, limit <= 2_500);
+        }
+    }
+
+    /**
+     * Two servers: "/first" has a log of {@code total} changes, all made in January and copied late but for those
+     * {@code recent} says (by their number), and s0 new; "/other" has one new station, n1.
+     */
+    private RadioRepository copiedLate(int total, java.util.function.IntPredicate recent) throws IOException {
+        stations.addAll(Arrays.asList(station("s0", "DE", "In the first's log"), station("n1", "FR", "In the other's")));
+        return twoServers(path -> path.startsWith("/other/") ? "[" + change("n1", "new", "2026-12-20T10:00:00Z") + "]"
+                : logPage(path, total, i -> change(i, "s" + i, i == 0 ? "new" : "pull", recent.test(i) ? "2026-12-19T12:00:00Z" : "2026-01-14T22:54:03Z")),
+                7 * DAY, 7 * DAY);
+    }
+
+    /**
+     * A server that copied its history anew after a first reading's worth of this week's own changes: found out once
+     * 10,000 were read, not after all that can be, and the other server's log is read from its own start.
+     */
+    @Test
+    public void aHistoryCopiedAfterTheFirstReadingIsPassedOverToo() throws Exception {
+        RadioRepository radio = copiedLate(200_000, i -> i < RadioRepository.MAX_CHANGES);
+        assertEquals(Collections.singletonList("In the other's"), Fakes.names(radio.added()));
+        assertEquals("10,000 of its changes, no more", 10_000 / RadioRepository.MAX_CHANGES, logsAsked("/first"));
+        assertEquals(1, logsAsked("/other"));
+        assertFalse("where the first server's reading ended was asked of the other: " + logsAskedFrom("/other"),
+                logsAskedFrom("/other").get(0).matches("c\\d+"));
+    }
+
+    /** Late copies that fill most of a first reading don't make a server's log a history copied anew: it is read on. */
+    @Test
+    public void lateCopiesInTheFirstReadingDontCondemnAServer() throws Exception {
+        RadioRepository radio = copiedLate(2 * RadioRepository.MAX_CHANGES + 3, i -> i == 0 || i > RadioRepository.MAX_CHANGES);
+        assertEquals(Collections.singletonList("In the first's log"), Fakes.names(radio.added()));
+        assertEquals("the other server wasn't asked", 0, logsAsked("/other"));
+    }
+
+    /** How many pages of stations were asked for. */
+    private int pagesAsked() {
+        return (int) asked.stream().filter(p -> p.startsWith("/json/stations/search")).count();
     }
 
     /** New stations past the first page are found too, and no page is asked for once all of them have been. */
     @Test
     public void newStationsAreLookedForOnlyAsFarAsThereAreChanges() throws Exception {
-        List<String> log = new ArrayList<>();
         for (int i = 0; i < 2 * RadioRepository.PAGE + 1; i++) {
             boolean isNew = i == 0 || i == RadioRepository.PAGE + 5;
-            log.add(change("s" + i, isNew ? "new" : "tag-replace"));
+            log.add(change("s" + i, isNew ? "new" : "tag-replace")); // read in parts
             stations.add(station("s" + i, "FR", "S" + i));
         }
         for (int i = 0; i < 3 * RadioRepository.PAGE; i++) stations.add(station("o" + i, "FR", "O" + i));
-        bodies.put("/json/stations/changed", "[" + String.join(",", log) + "]");
         assertEquals(Arrays.asList("S0", "S" + (RadioRepository.PAGE + 5)), Fakes.names(new RadioRepository(null, base).added()));
-        assertEquals("the log and two pages", 3, asked.size());
+        assertEquals("two pages", 2, pagesAsked());
 
         // One that is nowhere (it is broken, so left out): as many pages as there can be changed stations, no more.
         asked.clear();
         log.add(change("broken", "new"));
-        bodies.put("/json/stations/changed", "[" + String.join(",", log) + "]");
         assertEquals(2, new RadioRepository(null, base).added().size());
-        assertEquals("the log and three pages of the four there are", 4, asked.size());
+        assertEquals("three pages of the six there are", 3, pagesAsked());
 
         // A log that names the same few stations over and over: pages for as many stations as it names, not for as
         // many changes as it has (a busy week, 2026-12-26: 26,000 changes would have been 13 pages for one broken station).
         asked.clear();
-        List<String> again = new ArrayList<>();
-        for (int i = 0; i < 3 * RadioRepository.PAGE; i++) again.add(change("s" + i % 2, "tag-replace"));
-        again.add(change("broken", "new"));
-        bodies.put("/json/stations/changed", "[" + String.join(",", again) + "]");
+        log.clear();
+        for (int i = 0; i < 3 * RadioRepository.PAGE; i++) log.add(change("s" + i % 2, "tag-replace"));
+        log.add(change("broken", "new"));
         assertEquals(Collections.emptyList(), new RadioRepository(null, base).added());
-        assertEquals("the log and one page: three stations are named", 2, asked.size());
+        assertEquals("one page: three stations are named", 1, pagesAsked());
 
         // Nothing new: no page at all.
         asked.clear();
-        bodies.put("/json/stations/changed", "[" + change("s1", "auto") + "]");
+        log.clear();
+        log.add(change("s1", "auto"));
         assertEquals(Collections.emptyList(), new RadioRepository(null, base).added());
-        assertEquals(1, asked.size());
+        assertEquals("only the log", 1, asked.size());
     }
 
     /** One of the directory's servers had copied years of changes as of now, none of them "new": no new stations at all. */
@@ -745,47 +815,80 @@ public class RecentlyAddedTest {
      * asked (in seconds); any other window gets {@code full}. Pages of stations are {@link #stations}'.
      */
     private RadioRepository twoServers(Map<String, String> firstLogs, Map<String, String> otherLogs, String full) throws IOException {
+        return twoServers(firstLogs, otherLogs, path -> full);
+    }
+
+    /** @param full the answer for any other window, by what was asked (its path) */
+    private RadioRepository twoServers(Map<String, String> firstLogs, Map<String, String> otherLogs,
+                                       java.util.function.Function<String, String> full) throws IOException {
+        return twoServers(path -> {
+            String seconds = path.replaceFirst(".*&fallbackseconds=(\\d+)&.*", "$1");
+            String body = (path.startsWith("/first/") ? firstLogs : otherLogs).get(seconds);
+            return body != null ? body : full.apply(path);
+        }, DAY, 14 * DAY);
+    }
+
+    /**
+     * Two servers, "/first", asked first, and "/other", on 20 December 2026: a log of changes is {@code log}'s answer
+     * for what was asked (its path), pages of stations are {@link #stations}'.
+     *
+     * @param maxAge how often the lists are refreshed, which is how far back the log is asked when 14 days are too many
+     * @param newFor how long a station is new
+     */
+    private RadioRepository twoServers(java.util.function.Function<String, String> log, long maxAge, long newFor) throws IOException {
         server.close();
         server = TestServer.start(r -> {
             asked.add(r.path);
-            String body;
-            if (r.path.contains("/json/stations/changed")) {
-                String seconds = r.path.replaceFirst(".*&fallbackseconds=(\\d+)&.*", "$1");
-                body = (r.path.startsWith("/first/") ? firstLogs : otherLogs).getOrDefault(seconds, full);
-            } else body = "[" + String.join(",", stations) + "]";
+            String body = r.path.contains("/json/stations/changed") ? log.apply(r.path) : "[" + String.join(",", stations) + "]";
             return TestServer.reply(200, "Content-Type: application/json\r\n", body);
         });
         String at = "http://127.0.0.1:" + server.getLocalPort();
         RadioRepository radio = new RadioRepository(null, at + "/first", at + "/other");
         radio.clock = () -> java.time.Instant.parse("2026-12-20T20:00:00Z").toEpochMilli();
-        radio.setMaxAge(DAY);
-        radio.setNewFor(14 * DAY);
+        radio.setMaxAge(maxAge);
+        radio.setNewFor(newFor);
         return radio;
     }
 
     private int logsAsked(String server) {
-        return (int) asked.stream().filter(p -> p.startsWith(server + "/json/stations/changed")).count();
+        return logsAskedFrom(server).size();
     }
 
     /**
-     * A log of the last 14 days with more changes than can be read at once, dated within those days (and a few old ones
+     * A log of the last 14 days with more changes than are ever read, dated within those days (and a few old ones
      * copied late): every server's would be as long, so none other is asked for it; the last day's comes next.
      */
     @Test
     public void aLogFullOfItsOwnWindowsChangesIsntAskedOfTheOtherServers() throws Exception {
-        List<String> busy = new ArrayList<>();
-        for (int i = 0; i < RadioRepository.MAX_CHANGES; i++) {
-            // 1 in 100 made in January and copied late; the rest made over the last 14 days.
-            String at = i % 100 == 0 ? "2026-01-14T22:54:03Z" : String.format("2026-12-%02dT12:00:00Z", 7 + i % 13);
-            busy.add(change("b" + i, "tag-replace", at));
-        }
+        // 1 in 100 made in January and copied late; the rest made over the last 14 days.
+        java.util.function.IntFunction<String> busy = i -> change(i, "b" + i, "tag-replace",
+                i % 100 == 0 ? "2026-01-14T22:54:03Z" : String.format("2026-12-%02dT12:00:00Z", 7 + i % 13));
         stations.add(station("n1", "FR", "Nouvelle"));
         String lastDay = String.valueOf(DAY / 1000), oneNew = "[" + change("n1", "new", "2026-12-20T10:00:00Z") + "]";
         RadioRepository radio = twoServers(Collections.singletonMap(lastDay, oneNew), Collections.singletonMap(lastDay, oneNew),
-                "[" + String.join(",", busy) + "]");
+                path -> logPage(path, Integer.MAX_VALUE, busy));
         assertEquals(Collections.singletonList("Nouvelle"), Fakes.names(radio.added()));
-        assertEquals("14 days, then a day, from the first server: " + asked, 2, logsAsked("/first"));
+        assertEquals("14 days as far as it is read, then a day, from the first server", RadioRepository.MAX_CHANGE_READS + 1, logsAsked("/first"));
         assertEquals("the other server's megabytes weren't downloaded", 0, logsAsked("/other"));
+    }
+
+    /**
+     * A server whose full log can't be read on (its changes have no ids to go on from) says nothing of what came
+     * after: another server is asked, rather than taking it that there is too much to read anywhere (found by the
+     * review of this change).
+     */
+    @Test
+    public void aServerWhoseLogCantBeReadOnIsPassedOver() throws Exception {
+        List<String> full = new ArrayList<>();
+        for (int i = 0; i < RadioRepository.MAX_CHANGES; i++) full.add(change("b" + i, "tag-replace", String.format("2026-12-%02dT12:00:00Z", 7 + i % 13)));
+        stations.add(station("n1", "FR", "Nouvelle"));
+        String fourteenDays = String.valueOf(14 * DAY / 1000);
+        RadioRepository radio = twoServers(Collections.emptyMap(),
+                Collections.singletonMap(fourteenDays, "[" + change("n1", "new", "2026-12-10T10:00:00Z") + "]"),
+                "[" + String.join(",", full) + "]");
+        assertEquals("added 10 days ago: only in the 14 days' log", Collections.singletonList("Nouvelle"), Fakes.names(radio.added()));
+        assertEquals(1, logsAsked("/first"));
+        assertEquals(1, logsAsked("/other"));
     }
 
     /** A server whose full log is a history copied anew, dated months before the window (as on 2026-12-20): another is asked. */
@@ -889,5 +992,23 @@ public class RecentlyAddedTest {
         List<Channel> got = new ArrayList<>();
         new RadioBrowse.Query(country, genre, search, "any", false, true).load(radio, got::addAll);
         return Fakes.names(got);
+    }
+
+    /** The clock was a year ahead for two updates of the lists: all marks were too old by it and gone for good. */
+    @Test
+    public void aClockFarAheadDoesntDeleteTheMarks() {
+        long now = 1_800_000_000_000L, ahead = now + 365 * DAY;
+        NewMarks marks = new NewMarks();
+        for (int d = 0; d < 80; d += 10) marks.add("before " + d, now - d * DAY);
+        assertFalse(marks.prune(ahead));
+        marks.add("while ahead", ahead);
+        assertFalse(marks.prune(ahead + DAY));
+        assertEquals("those of the last week, once the clock is right", Collections.singletonList("before 0"), marks.within(now, 7 * DAY));
+        assertEquals("all eight", 8, marks.within(now, NewMarks.KEPT_MS).size());
+        // It was no wrong clock, after all: once what came after is too old itself, everything before it goes.
+        for (int d = 10; d <= 100; d += 10) marks.add("after " + d, ahead + d * DAY);
+        assertTrue(marks.prune(ahead + 100 * DAY));
+        assertEquals("from 20 days after it on", 9, marks.size());
+        assertEquals(0, marks.at("before 0"));
     }
 }

@@ -658,7 +658,7 @@ final class BackupServer {
     /** Copies to or from another TV for the website: the result to answer with (done, busy, cancelled, failed…). */
     private String copyWith(TvSync.Call call, TvSync.Peer target, boolean send) throws IOException, JSONException {
         if (!running || !host.prepareCopy()) return "busy";
-        return copied(call, send, call.send(target, host.name(), send ? new JSONObject(exportBackup(stores)) : null));
+        return copied(call, send, call.send(target, host.name(), send ? new JSONObject(exportSetup(stores)) : null));
     }
 
     /** What the website is told of a copy the other TV answered with this result; a setup it sent is taken here. */
@@ -668,7 +668,8 @@ final class BackupServer {
         if (send && result == TvSync.Result.DONE) return "done";
         // One that came from the other TV isn't taken once Cancel was chosen, or WorldTV stopped.
         if (calledOff) return "cancelled";
-        if (!send && result == TvSync.Result.DONE && !restore.applied(call.backup)) result = TvSync.Result.FAILED;
+        // Its settings, groups and own channels: Recent and the stats here stay, even when an older WorldTV sent its own.
+        if (!send && result == TvSync.Result.DONE && !restore.appliedSetup(call.backup)) result = TvSync.Result.FAILED;
         return result.name().toLowerCase(Locale.ROOT);
     }
 
@@ -905,12 +906,12 @@ final class BackupServer {
             return gone ? null : SyncReply.ok(result("timeout"));
         }
         if (!answer) return SyncReply.ok(result("declined"));
-        if (!offer) return SyncReply.ok("{\"result\":\"done\",\"backup\":" + exportBackup(stores) + "}");
+        if (!offer) return SyncReply.ok("{\"result\":\"done\",\"backup\":" + exportSetup(stores) + "}");
         // Taking the setup means taking it apart once more: one large piece of work at a time, as when it arrived.
         // The website's upload that is being read meanwhile is soon done; if not, the other TV hears this one is busy.
         if (!in.takeLargeTurn(restoreTurnMs)) return new SyncReply("503 Service Unavailable", "{\"ok\":false}", false);
         try {
-            restore.apply(asked.backup);
+            restore.applySetup(asked.backup);
         } catch (IOException | JSONException e) {
             return new SyncReply("500 Internal Server Error", "{\"ok\":false}", false);
         }
@@ -1112,13 +1113,20 @@ final class BackupServer {
                 "Content-Disposition: attachment; filename=\"worldtv-backup.json\"\r\n", body);
     }
 
-    /** Everything in one file, as the tests keep it. */
-    static String exportBackup(SharedPreferences prefs) {
-        return exportBackup(new Stores(prefs));
+    /** Exports settings, groups, custom channels/stations, recents and stats as JSON: a backup, all of it. */
+    static String exportBackup(Stores stores) {
+        return export(stores, true);
     }
 
-    /** Exports settings, groups, custom channels/stations, recents and stats as JSON. */
-    static String exportBackup(Stores stores) {
+    /**
+     * What a sync with another TV sends: settings, groups and the own channels and stations, nothing else (owner,
+     * 2026-12-26). What was played (Recent, the stats) is each TV's own and stays there.
+     */
+    static String exportSetup(Stores stores) {
+        return export(stores, false);
+    }
+
+    private static String export(Stores stores, boolean played) {
         SharedPreferences prefs = stores.main;
         JSONObject root = new JSONObject();
         try {
@@ -1135,6 +1143,7 @@ final class BackupServer {
             if (prefs.contains("groups")) root.put("groups", Util.array(prefs.getString("groups", "[]")));
             else root.put("favorites", Util.array(prefs.getString("favorites", "[]"))); // of older versions
             root.put("custom", Util.array(stores.custom.getString(Stores.CUSTOM, "[]")));
+            if (!played) return root.toString();
             root.put("recents", Util.array(prefs.getString("recents", "[]")));
             String st = stores.stats.getString(Stores.STATS, null);
             if (st != null && !st.isEmpty()) {

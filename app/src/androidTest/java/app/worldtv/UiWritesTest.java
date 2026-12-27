@@ -101,6 +101,9 @@ public class UiWritesTest {
      * so each scroll takes a few seconds.
      */
     private static Watch title(ActivityScenario<MainActivity> scenario, boolean always) {
+        // Not while WorldTV still opens: starting what it was left playing again holds the screen up for most of a
+        // second on a slow TV, which cut one scroll in two here (found 2026-12-27 on the TiVo: 4 scrolls counted).
+        Reach.opened(scenario);
         Watch[] w = {null};
         scenario.onActivity(a -> {
             float dp = a.getResources().getDisplayMetrics().density;

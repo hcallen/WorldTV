@@ -248,7 +248,11 @@ public class PreviewInfoTest {
             scenario.onActivity(a -> {
                 Stats stats = (Stats) Reach.field(a, "stats");
                 List<Channel> all = Reach.guideChannels(a);
+                // Not the channel WorldTV was left playing, which it starts again: what plays is counted by the stream
+                // that plays, and this test's plays are the channel's (found 2026-12-27: no line, when it was that one).
+                Channel playing = (Channel) Reach.field(Reach.call(a, "active"), "channel");
                 for (int i = 0; i < all.size() && rows[1] < 0; i++) {
+                    if (playing != null && playing.key().equals(all.get(i).key())) continue;
                     if (stats.watched(all.get(i), null)[0] == 0 && stats.watched(all.get(i), null)[1] == 0) rows[rows[0] < 0 ? 0 : 1] = i;
                 }
                 assertTrue("the Guide has no two channels that were never watched", rows[1] > 0);

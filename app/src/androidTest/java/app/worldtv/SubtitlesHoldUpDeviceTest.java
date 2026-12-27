@@ -31,6 +31,7 @@ import java.util.concurrent.Executors;
  * stream with subtitles that agree with the picture (subs.m3u8) and with subtitles that count one break more than
  * the picture has had (subs-apart.m3u8), which the player by itself plays for 4 seconds only. And the same stream
  * as a live one, written by the server as it is asked for (live.m3u8, live-apart.m3u8): what the channels were.
+ * And a live one whose subtitle pieces aren't there at all (live-gone.m3u8), for the error the player keeps of them.
  */
 @RunWith(AndroidJUnit4.class)
 public class SubtitlesHoldUpDeviceTest {
@@ -45,6 +46,10 @@ public class SubtitlesHoldUpDeviceTest {
     private ExecutorService workers;
     /** A file the server sends this many ms late, the first time it is asked for; none when null. */
     private volatile String late;
+    /** Whether live-turn.m3u8's subtitle pieces are there (yet): without them the player leaves its subtitles and keeps their error. */
+    private volatile boolean there;
+    /** Part of the names of the channels whose log lines are counted on: the log may hold an earlier run's. */
+    private final String run = Long.toString(System.nanoTime(), 36);
     private static final long LATE_MS = 6_000;
 
     @Before
@@ -53,6 +58,7 @@ public class SubtitlesHoldUpDeviceTest {
         Reach.startOnTheMenu();
         long began = SystemClock.elapsedRealtime();
         server = PanePlayers.serve("hls/muxed", workers = Executors.newCachedThreadPool(), path -> {
+            if (path.endsWith("gone.vtt")) return false; // subtitle pieces that aren't there
             String held = late;
             if (held != null && path.endsWith(held)) {
                 late = null;
@@ -67,6 +73,10 @@ public class SubtitlesHoldUpDeviceTest {
                 case "live-video.m3u8": return live(at, 0, true);
                 case "live-text.m3u8": return live(at, 0, false);
                 case "live-text-apart.m3u8": return live(at, 1, false);
+                case "live-gone.m3u8": return master("live-text-gone.m3u8");
+                case "live-text-gone.m3u8": return live(at, 0, false).replace("none.vtt", "gone.vtt");
+                case "live-turn.m3u8": return master("live-text-turn.m3u8");
+                case "live-text-turn.m3u8": return there ? live(at, 0, false) : live(at, 0, false).replace("none.vtt", "gone.vtt");
                 default: return null;
             }
         });
@@ -162,6 +172,86 @@ public class SubtitlesHoldUpDeviceTest {
                 assertTrue("it doesn't play on (look " + look + "):\n" + about(name), Reach.waitFor(scenario, PanePlayers::playing, 6_000));
                 SystemClock.sleep(2_000);
             }
+            assertFalse("it was given up or loaded again meanwhile:\n" + about(name), about(name).matches(TROUBLE));
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
+    /** The error the player's text renderer has kept of a subtitle stream, or null. */
+    private static Object keptTextError(MainActivity a) {
+        ExoPlayer p = PanePlayers.player(a);
+        try {
+            for (int i = 0; p != null && i < p.getRendererCount(); i++) {
+                if (p.getRenderer(i) instanceof androidx.media3.exoplayer.text.TextRenderer) return WholePictures.KEPT_TEXT_ERROR.get(p.getRenderer(i));
+            }
+            return null;
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /**
+     * A subtitle error of the stream before doesn't hold the next stream up. The player keeps the first error a
+     * subtitle stream had and, with one kept, waits for subtitles that have nothing to show: after a stream whose
+     * subtitle pieces couldn't be loaded, the next one in the same pane (with quiet subtitles, as a music channel's)
+     * showed its picture, went on loading and never played, until it was given up after 15 seconds (found
+     * 2026-12-27 in the owner's log). Here it plays at once, with its subtitles.
+     */
+    @Test
+    public void aSubtitleErrorOfTheStreamBeforeDoesntHoldTheNextOneUp() throws Exception {
+        String before = "Subtitles gone " + run, name = "Quiet subtitles after " + run;
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            play(scenario, "subs-gone", before, "live-gone.m3u8");
+            assertTrue("the stream before never played:\n" + about(before), Reach.waitFor(scenario, PanePlayers::playing, 30_000));
+            // After four tries at a subtitle piece (some 3 seconds) the player leaves those subtitles, and keeps the error.
+            assertTrue("the player kept no error of the subtitles that aren't there", Reach.waitFor(scenario, a -> keptTextError(a) != null, 30_000));
+
+            List<Channel> list = new ArrayList<>();
+            list.add(PanePlayers.channel(server, "subs-quiet-after", name, "live.m3u8"));
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            // The error is forgotten as the stream starts, not a second later when it is first looked at.
+            Reach.taken(scenario);
+            assertEquals("the error of the stream before is still kept", null, Reach.read(scenario, SubtitlesHoldUpDeviceTest::keptTextError));
+            // Well before the 15 seconds after which it was given up.
+            boolean played = Reach.waitUntil(() -> about(name).contains("Plays after"), 10_000);
+            assertTrue("it doesn't play:\n" + about(name), played);
+            assertTrue("it stopped again:\n" + about(name), Reach.waitFor(scenario, PanePlayers::playing, 6_000));
+            assertFalse("it counts as failed", Reach.read(scenario, a -> (Boolean) Reach.field(Reach.call(a, "active"), "failed")));
+            assertTrue("its subtitles, which are fine, aren't chosen",
+                    Reach.read(scenario, a -> MainActivity.ownSubtitlesChosen(PanePlayers.player(a).getCurrentTracks())));
+            assertFalse("its subtitles were left out", Reach.read(scenario, SubtitlesHoldUpDeviceTest::textOff));
+            assertFalse(about(name), about(name).contains(LEFT_OUT));
+            assertFalse("it was given up or loaded again meanwhile:\n" + about(name), about(name).matches(TROUBLE));
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
+    /**
+     * Nor does a subtitle error that is over hold up the stream it was in. The player leaves subtitles whose pieces
+     * can't be loaded and keeps their error; when they are chosen again later (left out and brought back, as
+     * WorldTV does itself) and have nothing to show just then, the player waited for them for good, though they
+     * load fine by now. While a stream buffers, WorldTV has the kept error forgotten every second.
+     */
+    @Test
+    public void aSubtitleErrorThatIsOverDoesntHoldItsOwnStreamUp() throws Exception {
+        String name = "Subtitles there again " + run;
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            play(scenario, "subs-turn", name, "live-turn.m3u8");
+            assertTrue("it never played:\n" + about(name), Reach.waitFor(scenario, PanePlayers::playing, 30_000));
+            assertTrue("the player kept no error of the subtitles that aren't there", Reach.waitFor(scenario, a -> keptTextError(a) != null, 30_000));
+            there = true; // from now on the subtitle pieces load
+            scenario.onActivity(a -> PanePlayers.player(a).setTrackSelectionParameters(PanePlayers.player(a).getTrackSelectionParameters()
+                    .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()));
+            SystemClock.sleep(1_000);
+            scenario.onActivity(a -> Reach.call(Reach.call(a, "active"), "bringSubtitlesBack"));
+            assertTrue("its subtitles weren't chosen again", Reach.waitFor(scenario,
+                    a -> !textOff(a) && MainActivity.ownSubtitlesChosen(PanePlayers.player(a).getCurrentTracks()), 5_000));
+            // It plays on: four looks, 2 seconds apart; held up, it would stand still within a moment and for good.
+            for (int look = 0; look < 4; look++) {
+                SystemClock.sleep(2_000);
+                assertTrue("it doesn't play on (look " + look + "):\n" + about(name), Reach.waitFor(scenario, PanePlayers::playing, 3_000));
+            }
+            assertFalse("its subtitles were left out", Reach.read(scenario, SubtitlesHoldUpDeviceTest::textOff));
             assertFalse("it was given up or loaded again meanwhile:\n" + about(name), about(name).matches(TROUBLE));
             scenario.onActivity(PanePlayers::stop);
         }

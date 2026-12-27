@@ -10169,6 +10169,15 @@ public class MainActivity extends Activity {
         return v.replace("\r", "").replace("\n", "").trim();
     }
 
+    /**
+     * Streams taken for HLS playlists though their address doesn't say so: no ".m3u8" in its path, as in
+     * ".../streams/3/hls" (found 2026-12-27: a channel of the owner's failed as ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+     * while its address answered a good playlist). Read as a media file such a stream isn't recognized; it is then
+     * loaded again as a playlist (Pane.playlistAfterAll) and noted here, so every later start, in any pane, takes it
+     * for one at once. The 64 used most recently, for as long as WorldTV runs.
+     */
+    static final Map<String, Boolean> UNNAMED_PLAYLISTS = Util.recent(64);
+
     private static MediaSource buildMediaSource(Channel.Source s, TransferListener listener) {
         String ua = sanitizeHeaderValue(s.userAgent);
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
@@ -10186,7 +10195,7 @@ public class MainActivity extends Activity {
         MediaItem.Builder item = new MediaItem.Builder().setUri(s.url);
         String path = Uri.parse(s.url).getPath();
         String p = path != null ? path.toLowerCase(Locale.ROOT) : "";
-        if (p.endsWith(".m3u8") || p.contains(".m3u8/")) {
+        if (p.endsWith(".m3u8") || p.contains(".m3u8/") || UNNAMED_PLAYLISTS.get(s.url) != null) {
             return repairedHls(http, item);
         }
         if (p.endsWith(".mpd") || p.contains(".mpd/")) item.setMimeType(MimeTypes.APPLICATION_MPD);
@@ -12379,7 +12388,7 @@ public class MainActivity extends Activity {
 
         /** The address of the stream it plays, or null. */
         private String address() {
-            return channel == null || sourceIndex >= channel.sources.size() ? null : channel.sources.get(sourceIndex).url;
+            return channel == null || channel.sources.isEmpty() ? null : stream().url;
         }
 
         /** Previous channel then goes back to what that pane plays now, unless it doesn't work. */
@@ -12440,14 +12449,42 @@ public class MainActivity extends Activity {
             else if (channel != null) load();
         }
 
+        /** The channel's stream this pane plays, or is trying to. */
+        private Channel.Source stream() {
+            return channel.sources.get(Math.min(sourceIndex, channel.sources.size() - 1));
+        }
+
+        /**
+         * The stream isn't a media file the player knows, and nothing in its address says it is a playlist: it may be
+         * one all the same (UNNAMED_PLAYLISTS), so it is loaded again as a playlist, once. What isn't a playlist either
+         * then fails as one, is told as neither and is no longer taken for one (onPlayerError): a station whose server
+         * sent a page for once is read as a media file again the next time.
+         */
+        private boolean playlistAfterAll(PlaybackException error) {
+            String address = address();
+            // One that has played as a media file is one: an error page it gets while it is loaded again is told as
+            // that, and it keeps the tries a stream that has played is given.
+            if (address == null || playingSince > 0) return false;
+            boolean unrecognized = false;
+            for (Throwable t = error.getCause(); t != null && !unrecognized; t = t.getCause() == t ? null : t.getCause()) {
+                unrecognized = t instanceof androidx.media3.exoplayer.source.UnrecognizedInputFormatException;
+            }
+            if (!unrecognized || UNNAMED_PLAYLISTS.put(address, true) != null) return false;
+            log("Not a media file by what it sends: trying it as a playlist, which its address doesn't say it is", true);
+            load();
+            return true;
+        }
+
+        /** What a stream that was tried as a media file and as a playlist (playlistAfterAll), and is neither, leaves in the log. */
+        static final String NEITHER = "The stream's server sent neither a media file WorldTV plays nor a playlist";
+
         private void load() {
             if (channel == null || channel.sources.isEmpty()) return;
             // Off screen nothing plays (onStop): a list that finished loading just then, or a stream found to try
             // next, started playing behind the home screen (found 2026-12-26). It starts when WorldTV is back (resume).
             if (stopped) return;
             ensurePlayer();
-            MediaSource source = buildMediaSource(channel.sources.get(Math.min(sourceIndex, channel.sources.size() - 1)),
-                    channel.radio ? radioBytes : tvBytes);
+            MediaSource source = buildMediaSource(stream(), channel.radio ? radioBytes : tvBytes);
             logLoading();
             resetTracks();
             videoW = videoH = 0;
@@ -12463,6 +12500,7 @@ public class MainActivity extends Activity {
             playingSince = 0;
             player.prepare();
             player.setPlayWhenReady(true);
+            WholePictures.forgetTextError(player); // a subtitle error of the stream before isn't this one's
             awaitTaken();
             armStall();
         }
@@ -12729,6 +12767,9 @@ public class MainActivity extends Activity {
                 checkFrozen();
                 return;
             }
+            // While it buffers: a subtitle error that is over (the track was left by the player, then chosen again)
+            // would hold it up for good.
+            WholePictures.forgetTextError(player);
             long now = SystemClock.elapsedRealtime();
             // How much is loaded ahead of where it stands, not where that ends in the stream: a live stream's
             // positions are counted from the start of its playlist, which moves on every few seconds, so the end
@@ -13041,6 +13082,7 @@ public class MainActivity extends Activity {
 
         @Override public void onPlayerError(PlaybackException error) {
             if (awaited != null) return; // the stream before's failure: this one is started once the player has taken it (awaitTaken)
+            if (playlistAfterAll(error)) return;
             StringBuilder b = new StringBuilder("Error ").append(error.getErrorCodeName());
             int http = 0;
             for (Throwable t = error.getCause(); t != null; t = t.getCause()) {
@@ -13052,7 +13094,10 @@ public class MainActivity extends Activity {
                 }
                 if (t.getCause() == t) break;
             }
-            log(Diagnostics.inPlainWords(error.errorCode, http)); // what happened, then the player's own name for it
+            String address = address();
+            boolean neither = error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED && address != null
+                    && UNNAMED_PLAYLISTS.remove(address) != null;
+            log(neither ? NEITHER : Diagnostics.inPlainWords(error.errorCode, http)); // what happened, then the player's own name for it
             log(b.toString(), true); // and which stream it was
             if (recover(error)) return;
             androidx.media3.common.Format given = error instanceof ExoPlaybackException ? ((ExoPlaybackException) error).rendererFormat : null;

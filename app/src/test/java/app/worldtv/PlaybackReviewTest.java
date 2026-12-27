@@ -41,4 +41,16 @@ public class PlaybackReviewTest {
         options.newStream(); // another of the channel's streams
         assertNull(options.audio);
     }
+
+    /**
+     * WholePictures.forgetTextError finds a field of Media3's text renderer by its name: 1.6.1 keeps a subtitle
+     * stream's first error there for good, which held later streams up. When this fails after a Media3 update, the
+     * field is gone (Media3 1.8 keeps no such error): then forgetTextError, its two calls, this test,
+     * SubtitlesHoldUpDeviceTest's kept-error test and the rule in proguard-rules.pro can go.
+     */
+    @Test
+    public void theTextRenderersKeptErrorIsFoundByItsName() {
+        org.junit.Assert.assertNotNull("Media3's text renderer has no streamError any more", WholePictures.KEPT_TEXT_ERROR);
+        org.junit.Assert.assertEquals(java.io.IOException.class, WholePictures.KEPT_TEXT_ERROR.getType());
+    }
 }

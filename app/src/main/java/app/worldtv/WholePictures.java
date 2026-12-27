@@ -47,6 +47,45 @@ final class WholePictures extends DefaultRenderersFactory {
         setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON);
     }
 
+    /**
+     * Media3 1.6.1's text renderer keeps the first error a subtitle stream ever had (TextRenderer.streamError) for as
+     * long as the player lives, and with one kept it holds playback up whenever the subtitles chosen have nothing
+     * more to show for now. A pane's player goes from stream to stream: once one stream's subtitle piece had failed
+     * to load, every later stream with quiet subtitles (a music channel's) stayed buffering though its picture and
+     * sound were all there, until it was given up (found 2026-12-27 in the owner's log: "No data arrives: giving up
+     * on this stream" 15 s after its picture, while its pieces kept arriving). Media3 1.8 keeps none and asks the
+     * stream it has now; until WorldTV has that, the kept error is forgotten here, on the player's own thread, and
+     * the renderer asks again by itself: an error of the stream it has now is found again at once, and handled as
+     * before. Null once Media3 has no such thing any more: then this does nothing and can go.
+     */
+    static final java.lang.reflect.Field KEPT_TEXT_ERROR = keptTextError();
+
+    private static java.lang.reflect.Field keptTextError() {
+        try {
+            java.lang.reflect.Field kept = androidx.media3.exoplayer.text.TextRenderer.class.getDeclaredField("streamError");
+            kept.setAccessible(true);
+            return kept;
+        } catch (ReflectiveOperationException | RuntimeException gone) {
+            return null;
+        }
+    }
+
+    /** Has the player's text renderer forget the error it kept of a subtitle stream ({@link #KEPT_TEXT_ERROR}). */
+    static void forgetTextError(androidx.media3.exoplayer.ExoPlayer player) {
+        if (KEPT_TEXT_ERROR == null) return;
+        for (int i = 0; i < player.getRendererCount(); i++) {
+            Renderer text = player.getRenderer(i);
+            if (!(text instanceof androidx.media3.exoplayer.text.TextRenderer)) continue;
+            player.createMessage((type, none) -> {
+                try {
+                    KEPT_TEXT_ERROR.set(text, null);
+                } catch (IllegalAccessException | RuntimeException kept) {
+                    // It stays as Media3 has it.
+                }
+            }).send();
+        }
+    }
+
     @Override
     protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
         return new DefaultAudioSink.Builder(context)

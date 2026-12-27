@@ -368,6 +368,34 @@ final class Reach {
         scenario.onActivity(a -> call(a, "exitFullscreen"));
     }
 
+    /** Asks the companion website on this device, as its page does; json is sent when there is one. @return its answer */
+    static String page(int port, String path, String json) throws java.io.IOException {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + port + "/worldtv" + path).openConnection();
+        c.setRequestProperty("X-WorldTV-Page", "1");
+        if (json != null) {
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.getOutputStream().write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        try (java.io.InputStream in = c.getInputStream()) {
+            return new String(Util.readAll(in, 1_000_000), java.nio.charset.StandardCharsets.UTF_8);
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** The key the website has for the own channel or station of that name, in its /channels.json. */
+    static String ownKey(String channels, String name) throws Exception {
+        org.json.JSONObject d = new org.json.JSONObject(channels);
+        for (String list : new String[]{"tv", "radio"}) {
+            for (int i = 0; i < d.getJSONArray(list).length(); i++) {
+                org.json.JSONObject c = d.getJSONArray(list).getJSONObject(i);
+                if (c.getString("name").equals(name)) return c.getString("key");
+            }
+        }
+        throw new AssertionError("not in My channels: " + name);
+    }
+
     /** Waits until the companion website is up. @return its port */
     static int websitePort(ActivityScenario<MainActivity> scenario) {
         assertTrue("the website never started", waitFor(scenario, a -> {
@@ -392,6 +420,16 @@ final class Reach {
     @SuppressWarnings("unchecked")
     static List<Channel> guideChannels(MainActivity a) {
         return (List<Channel>) field(a, "guideChannels");
+    }
+
+    /**
+     * Plays a row of the Guide in the preview. WorldTV opens where it was left, so the row may be playing there
+     * already (left by an earlier test or run): OK on it then opens full screen, as it does for a viewer, and it is
+     * brought back to the preview here. Found 2026-12-27: two tests failed whenever their row was the one left playing.
+     */
+    static void previewFromGuide(MainActivity a, int row) {
+        call(a, "playFromGuide", row);
+        if ((Boolean) field(a, "fullscreen")) call(a, "exitFullscreen");
     }
 
     /** The channels or stations the list on screen has. */

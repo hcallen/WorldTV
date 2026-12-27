@@ -197,6 +197,26 @@ public class PlaylistLinkTest {
         }
     }
 
+    /**
+     * A stream link that ends in nothing a file ends in (".../streams/3/hls", no ".m3u8") is one stream of one's own,
+     * TV or radio, with the address as given and the name given or its host's (owner, 2026-12-27). It isn't read to
+     * find that out: nothing listens at this address, so reading it would fail.
+     */
+    @Test(timeout = 20_000)
+    public void aStreamLinkWithNoFileEndingIsAddedAsOneStreamWithoutBeingRead() throws Exception {
+        for (boolean radio : new boolean[]{false, true}) {
+            for (String link : new String[]{"http://127.0.0.1:9/streams/3/hls", "http://127.0.0.1:9/live?id=7", "http://127.0.0.1:9/"}) {
+                List<Channel> found = Customs.resolve(radio, "Mine", link);
+                assertEquals(link, 1, found.size());
+                assertEquals("Mine", found.get(0).name);
+                assertEquals(radio, found.get(0).radio);
+                assertEquals(1, found.get(0).sources.size());
+                assertEquals(link, found.get(0).sources.get(0).url);
+            }
+        }
+        assertEquals("127.0.0.1", Customs.resolve(false, "", "http://127.0.0.1:9/streams/3/hls").get(0).name);
+    }
+
     private static String read(byte[] playlist) throws IOException {
         return Customs.playlistText(new ByteArrayInputStream(playlist));
     }

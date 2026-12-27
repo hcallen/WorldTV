@@ -22,10 +22,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -80,7 +76,7 @@ public class QuietRefreshTest {
                 // to date"): a real change, so it is let finish before the revision is read.
                 Reach.waitForUpdateCheck(scenario);
                 // The page fetches the settings when they change, as Recent just did: it notes what they show then.
-                assertTrue(new JSONObject(page(port, "/settings.json", null)).has("sections"));
+                assertTrue(new JSONObject(Reach.page(port, "/settings.json", null)).has("sections"));
                 String[] before = status(port);
                 scenario.onActivity(a -> prefs.registerOnSharedPreferenceChangeListener(watch));
                 // Back to the first: Recent is reordered, not longer.
@@ -247,11 +243,11 @@ public class QuietRefreshTest {
             });
             try {
                 // A channel of my own, so My channels has rows to keep.
-                String added = page(port, "/channels/add", new JSONObject().put("link", stream.get()).put("name", "Quiet refresh test").toString());
+                String added = Reach.page(port, "/channels/add", new JSONObject().put("link", stream.get()).put("name", "Quiet refresh test").toString());
                 assertTrue(added, new JSONObject(added).getBoolean("ok"));
                 assertTrue("the page never showed the channel added", Reach.waitUntil(() ->
                         js(scenario, web.get(), "document.getElementById('mine').textContent.includes('Quiet refresh test')").equals("true"), 30_000));
-                key = keyOf(real.get().channels(), "Quiet refresh test");
+                key = Reach.ownKey(real.get().channels(), "Quiet refresh test");
                 // The update check at start changes the Check for updates row the page shows: let it finish first.
                 Reach.waitForUpdateCheck(scenario);
                 assertTrue("the page never fetched the settings as they are", Reach.waitUntil(() -> js(scenario, web.get(),
@@ -354,38 +350,12 @@ public class QuietRefreshTest {
 
     /** What the page asks every few seconds: the settings and My channels revisions. */
     private static String[] status(int port) throws IOException {
-        String[] both = page(port, "/status", null).split(" ");
+        String[] both = Reach.page(port, "/status", null).split(" ");
         assertEquals("two revisions", 2, both.length);
         return both;
     }
 
     /** What the website answers the page at path: a GET, or with json a POST of it. */
-    private static String page(int port, String path, String json) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/worldtv" + path).openConnection();
-        c.setRequestProperty("X-WorldTV-Page", "1");
-        if (json != null) {
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json");
-            c.getOutputStream().write(json.getBytes(StandardCharsets.UTF_8));
-        }
-        try (InputStream in = c.getInputStream()) {
-            return new String(Util.readAll(in, 1_000_000), StandardCharsets.UTF_8);
-        } finally {
-            c.disconnect();
-        }
-    }
-
-    private static String keyOf(String channels, String name) throws Exception {
-        JSONObject d = new JSONObject(channels);
-        for (String list : new String[]{"tv", "radio"}) {
-            for (int i = 0; i < d.getJSONArray(list).length(); i++) {
-                JSONObject c = d.getJSONArray(list).getJSONObject(i);
-                if (c.getString("name").equals(name)) return c.getString("key");
-            }
-        }
-        throw new AssertionError("not in My channels: " + name);
-    }
-
     /** Runs a script in the page and returns its result as JSON text. */
     private static String js(ActivityScenario<MainActivity> scenario, WebView w, String script) {
         CountDownLatch done = new CountDownLatch(1);

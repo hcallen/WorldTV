@@ -60,7 +60,7 @@ public class PreviewProgramGapTest {
                     Channel c = rows.get(i);
                     if (c.sources.size() != 1 || !Reach.unblocked(c)) continue; // it can't go over to a stream with other listings
                     if (Guide.now((Guide.Program[]) Reach.call(a, "guidePrograms", i), System.currentTimeMillis()) == null) continue;
-                    Reach.call(a, "playFromGuide", i); // in the preview
+                    Reach.previewFromGuide(a, i);
                     return true;
                 }
                 return false;

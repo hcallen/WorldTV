@@ -306,7 +306,7 @@ public class GuideLoadingTest {
                     Guide.Program now = all == null ? null : Guide.now(all, System.currentTimeMillis());
                     if (now == null || now.description.isEmpty() || now.stop - System.currentTimeMillis() < 120_000) continue;
                     expected.set(now.title + "\n" + now.description);
-                    Reach.call(a, "playFromGuide", i); // in the preview
+                    Reach.previewFromGuide(a, i);
                     return true;
                 }
                 return false;

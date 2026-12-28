@@ -18,7 +18,7 @@ import static org.junit.Assert.*;
 public class RadioMemoryTest {
     private ServerSocket server;
     private RadioRepository radio;
-    /** What each list holds: by country code, by searched name, or by language, as the directory is asked. */
+    /** What each list holds: by country code, by searched name, by language or by tag, as the directory is asked. */
     private final Map<String, Integer> sizes = new java.util.concurrent.ConcurrentHashMap<>();
     private final AtomicInteger asked = new AtomicInteger();
     /** The directory stops answering from this station of a list on. */
@@ -45,6 +45,7 @@ public class RadioMemoryTest {
         if (path.startsWith("/json/stations/bycountrycodeexact/")) list = path.substring(path.lastIndexOf('/') + 1);
         else if (params.containsKey("name")) list = params.get("name");
         else if (params.containsKey("language")) list = params.get("language");
+        else if (params.containsKey("tag")) list = params.get("tag");
         Integer size = list != null ? sizes.get(list) : null;
         if (size == null) return TestServer.reply(404, "", "");
         int from = Integer.parseInt(params.getOrDefault("offset", "0"));
@@ -87,15 +88,17 @@ public class RadioMemoryTest {
         assertFalse("its time stayed for good", radio.fetched.containsKey("country-AA"));
         assertTrue(radio.fetched.containsKey("country-BB"));
 
-        // The stations of nine languages: the first goes, eight are kept.
-        String[] codes = {"de", "fr", "es", "it", "nl", "pt", "pl", "sv", "da"};
-        for (String name : new String[]{"german", "french", "spanish", "italian", "dutch", "portuguese", "polish",
-                "swedish", "danish"}) sizes.put(name, 1); // as the directory is asked for them
-        for (String code : codes) radio.byLanguage(code);
-        assertFalse("the first language is still kept", radio.byLanguage.containsKey("de"));
-        assertFalse("its time stayed for good", radio.fetched.containsKey("language-de"));
-        assertTrue(radio.fetched.containsKey("language-fr"));
-        assertTrue(radio.fetched.containsKey("language-da"));
+        // The same for the lists worldwide, languages and genres alike: 10 000.
+        sizes.put("german", 6_000);
+        sizes.put("french", 6_000);
+        sizes.put("blues", 1);
+        radio.byLanguage("de", added -> true);
+        radio.byGenre("blues", added -> true);
+        radio.byLanguage("fr", added -> true);
+        assertFalse("the first language is still kept", radio.worldwide.containsKey("de"));
+        assertFalse("its time stayed for good", radio.fetched.containsKey("worldwide-de"));
+        assertTrue(radio.fetched.containsKey("worldwide-genre-blues"));
+        assertTrue(radio.fetched.containsKey("worldwide-fr"));
 
         // Two searches of 6 000 stations are more than the 10 000 kept.
         sizes.put("one", 6_000);
@@ -144,7 +147,7 @@ public class RadioMemoryTest {
         sizes.put("german", 1);
         radio.byCountry("AA", added -> true);
         radio.search("jazz", added -> true);
-        radio.byLanguage("de");
+        radio.byLanguage("de", added -> true);
         assertEquals(3, radio.fetched.size());
         radio.makeDue();
         sizes.put("AA", 4);
@@ -152,7 +155,7 @@ public class RadioMemoryTest {
         sizes.put("german", 6);
         assertEquals(4, radio.byCountry("AA", added -> true).size());
         assertEquals(5, radio.search("jazz", added -> true).size());
-        assertEquals(6, radio.byLanguage("de").size());
+        assertEquals(6, radio.byLanguage("de", added -> true).size());
     }
 
     /** The older list stands in only for one that didn't come at all: never after part of the new one, nor for a viewer who moved on. */

@@ -44,8 +44,16 @@ public class SongChangeTest {
         });
     }
 
+    /** The stations played here aren't left as the last one played: the next start would play one of them again. */
+    private Runnable putBack;
+
     @org.junit.Before public void startOnMenu() {
         Reach.startOnTheMenu();
+        putBack = Reach.keepPlays();
+    }
+
+    @org.junit.After public void putPlaysBack() {
+        putBack.run();
     }
 
     /**
@@ -117,8 +125,24 @@ public class SongChangeTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
             assertTrue("no stations came", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(a, "shown")).isEmpty()));
-            scenario.onActivity(a -> Reach.call(a, "play", new ArrayList<>((List<?>) Reach.field(a, "shown")), 0, false));
-            stays(scenario, "under the preview", "nowTrack", "nowName", "nowMeta", "hintsView");
+            // The first of the list's stations that plays today: a real station can be off the air (2026-12-28: the first one's certificate had run out).
+            List<?> stations = Reach.read(scenario, a -> new ArrayList<>((List<?>) Reach.field(a, "shown")));
+            boolean plays = false;
+            for (int i = 0; i < Math.min(6, stations.size()) && !plays; i++) {
+                int at = i;
+                scenario.onActivity(a -> Reach.call(a, "play", stations, at, false));
+                plays = Reach.waitFor(scenario, PanePlayers::playing, 12_000);
+            }
+            assertTrue("none of the list's first stations plays", plays);
+            stays(scenario, "under the preview", "nowTrack", "nowName", "nowMeta", "nowWatched", "hintsView");
+            // The song is above the "Listened …" line, right under the station's info (owner, 2026-12-28; it was below it).
+            scenario.onActivity(a -> {
+                View info = (View) Reach.field(a, "nowMeta"), song = (View) Reach.field(a, "nowTrack"), listened = (View) Reach.field(a, "nowWatched");
+                assertTrue("the song's line isn't under the station's info: " + song.getTop() + ", the info ends at " + info.getBottom(),
+                        song.getTop() >= info.getBottom());
+                assertTrue("the song's line ends at " + song.getBottom() + ", below where the listened line starts, " + listened.getTop(),
+                        song.getHeight() > 0 && song.getBottom() <= listened.getTop());
+            });
 
             scenario.onActivity(a -> Reach.call(a, "enterFullscreen"));
             assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "radioStage")).isShown()));

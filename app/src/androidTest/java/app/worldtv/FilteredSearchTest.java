@@ -267,7 +267,8 @@ public class FilteredSearchTest {
                 }
                 if (!c.tags.isEmpty()) {
                     checked[2]++;
-                    boolean shows = meta.contains(c.tags);
+                    // Whatever its letters' case: a station's genres start with a capital in its row (owner, 2026-12-28).
+                    boolean shows = meta.toLowerCase(java.util.Locale.ROOT).contains(c.tags.toLowerCase(java.util.Locale.ROOT));
                     if (!shows) wrong.add(c.name + ": “" + meta + "” with category " + category);
                 }
             }

@@ -100,7 +100,8 @@ public class IconsTest {
     private static boolean isPicture(int code) {
         if (PLAIN.indexOf(code) >= 0 || code >= 0x1F1E6 && code <= 0x1F1FF) return false;
         return code >= 0x1F000 && code < 0x20000 || code >= 0x2600 && code <= 0x27BF || code >= 0x2B00 && code <= 0x2BFF
-                || code >= 0x2300 && code <= 0x23FF || code >= 0x25E7 && code <= 0x25F3 || code == 'ℹ';
+                || code >= 0x2300 && code <= 0x23FF || code >= 0x25E7 && code <= 0x25F3 || code == 'ℹ'
+                || code == '▀' || code == '▬' || code == '▄'; // where captions go: top, middle, bottom
     }
 
     /** The icon found is the emoji's own (found by halving the table, which must be in order). */

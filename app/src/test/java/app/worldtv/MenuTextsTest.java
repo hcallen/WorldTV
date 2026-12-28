@@ -94,9 +94,14 @@ public class MenuTextsTest {
         Map<String, String[]> out = new TreeMap<>();
         for (String category : new String[]{"arrange: n", "arrange: cat", "arrange: e.getKey", "savedCategory: en"}) out.put(category, I18n.CATEGORIES);
         for (String genre : new String[]{"categoryLabel: g", "radioGenreItems: genre"}) out.put(genre, genres.toArray(new String[0]));
-        for (String corner : new String[]{"buildSettings: StreamHealth.CORNER_NAMES", "chooseHealthCorner: name", "showHealthMenu: StreamHealth.cornerName"}) {
+        for (String corner : new String[]{"readingsSettings: StreamHealth.CORNER_NAMES", "chooseCorner: name", "showReadingsMenu: StreamHealth.cornerName"}) {
             out.put(corner, StreamHealth.CORNER_NAMES);
         }
+        List<String> deviceStates = new ArrayList<>(), heats = new ArrayList<>();
+        for (DeviceStatus.State state : DeviceStatus.State.values()) deviceStates.add(state.label);
+        for (int thermal = 0; thermal <= 6; thermal++) if (!heats.contains(DeviceStatus.heat(thermal))) heats.add(DeviceStatus.heat(thermal));
+        out.put("sampleDevice: device.state.label", deviceStates.toArray(new String[0]));
+        out.put("sample: heat", heats.toArray(new String[0]));
         for (String label : new String[]{"buildSettings: c.labels", "showCaptionMenu: c.labels", "showCaptionMenu: label"}) out.put(label, captions.toArray(new String[0]));
         for (String title : new String[]{"buildSettings: c.title", "showCaptionMenu: c.title"}) out.put(title, titles.toArray(new String[0]));
         out.put("buildSettings: c.description", descriptions.toArray(new String[0]));
@@ -172,6 +177,30 @@ public class MenuTextsTest {
                 "Every %d", "One", "Two (2)", "Hint")), s.texts.keySet());
         assertEquals(Collections.singleton("Page:4"), s.texts.get("Third"));
         assertEquals(Collections.singleton("build: genre"), s.unknown.keySet());
+    }
+
+    /**
+     * A station's genres start with a capital wherever its line shows them (owner, 2026-12-28), though the radio
+     * directory writes them small; what is kept and searched stays as it came. A TV channel's categories and the
+     * words of your own stations (a playlist's group, a server's name) are left as they are.
+     */
+    @Test
+    public void aStationsGenresStartWithACapital() {
+        Channel station = new Channel(true, "r", "Radio C");
+        station.tags = "arts / classical";
+        assertEquals("Arts / Classical", station.meta());
+        assertEquals("Arts / Classical", station.playbackDescription(-1));
+        assertEquals("as it came", "arts / classical", station.tags);
+        assertEquals("80s / Hip-hop", Channel.genres("80s / hip-hop"));
+        assertEquals("only the first letter of each", "Classic rock / BBC", Channel.genres("classic rock / BBC"));
+        assertEquals("Ελληνικά / Élan", Channel.genres("ελληνικά, élan"));
+        assertEquals("", Channel.genres(""));
+        Channel mine = new Channel(true, "custom:1", "My station");
+        mine.tags = "ice2.somafm.com";
+        assertEquals("ice2.somafm.com", mine.meta());
+        Channel tv = new Channel(false, "a.es", "A");
+        tv.tags = "iPlayer extras";
+        assertEquals("iPlayer extras", tv.meta());
     }
 
     /** Recent and groups keep a channel's categories in words, in the menu language they were saved in. */

@@ -136,22 +136,29 @@ public class MultiLayoutTest {
         assertEquals("Vertical", l.name(2));
     }
 
-    /** Every layout and every corner has an icon of its own that WorldTV can draw, in front of its name. */
+    /**
+     * Every layout and every place on the screen has an icon of its own that WorldTV can draw, in front of its
+     * name: the layouts, the corners of the tiles of readings and where captions go (owner, 2026-12-28: "all of
+     * the options that have to do with positions have icons in front of the options").
+     */
     @Test
-    public void everyLayoutAndCornerHasAnIconOfItsOwnInFront() {
+    public void everyLayoutAndPlaceHasAnIconOfItsOwnInFront() {
         List<String> names = new ArrayList<>(Arrays.asList(MultiLayout.choices(2)));
         names.addAll(Arrays.asList(MultiLayout.choices(4)));
         names.addAll(Arrays.asList(StreamHealth.CORNER_NAMES));
-        Set<String> icons = new HashSet<>(), distinct = new HashSet<>(names);
-        assertEquals("four layouts and four corners", 8, distinct.size());
+        names.addAll(Arrays.asList(MainActivity.CaptionChoice.POSITION.labels));
+        Set<String> icons = new HashSet<>(), pictures = new HashSet<>(), distinct = new HashSet<>(names);
+        assertEquals("four layouts, four corners and three places for captions", 11, distinct.size());
         for (String name : distinct) {
             String label = MainActivity.choiceLabel(name);
             assertTrue(label, label.endsWith("  " + name));
             String icon = label.substring(0, label.length() - name.length() - 2);
             assertTrue(name + " has a picture: " + icon, Icons.find(icon, 0) >= 0 && Icons.end(icon, 0) == icon.length());
             assertTrue(name + " shares " + icon, icons.add(icon));
+            assertTrue(name + " is drawn as another is", pictures.add(Icons.TABLE[Icons.find(icon, 0)][1]));
         }
         assertEquals(MainActivity.CHOICE_ICONS.length, icons.size()); // and no icon is kept for a choice that isn't offered
         assertEquals("a choice without an icon is its name alone", "Hidden", MainActivity.choiceLabel("Hidden"));
+        assertEquals("a size is no place", "100%", MainActivity.choiceLabel("100%"));
     }
 }

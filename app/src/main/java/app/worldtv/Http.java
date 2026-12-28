@@ -22,6 +22,11 @@ final class Http {
         return open(url, true, null);
     }
 
+    /** As {@link #open(String)}, for a server that is given only this long to be reached and to answer. */
+    static HttpURLConnection open(String url, int connectMs, int readMs) throws IOException {
+        return open(url, true, null, connectMs, readMs);
+    }
+
     /** Opens an HTTPS-only GET connection, rejecting cleartext URLs and https-to-http downgrades. */
     static HttpURLConnection openHttps(String url) throws IOException {
         return open(url, false, null);

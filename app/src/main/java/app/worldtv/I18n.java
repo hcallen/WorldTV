@@ -356,6 +356,17 @@ final class I18n {
         return collator.compare(a, b);
     }
 
+    /** Whether a name counts for its place in a list from its very first character ({@link #fromFirstLetter}). */
+    static boolean startsWithLetter(String name) {
+        return !name.isEmpty() && letterOrNumber(name.codePointAt(0));
+    }
+
+    /** Whether the menu language lists the names in its own letters before the Latin ones, as Greek and Chinese do. */
+    static boolean ownLettersFirst() {
+        for (String letter : new String[]{"α", "अ", "ก", "あ", "가", "一"}) if (compare(letter, "a") < 0) return true;
+        return false;
+    }
+
     private static String[] row(String en) {
         String[] r = T.get(en);
         if (r == null) T.put(en, r = new String[COLUMNS.length]);
@@ -485,6 +496,7 @@ final class I18n {
         m("Sleep timer: stopping in 1 minute", "Temporizador: se detendrá en 1 minuto", "Minuterie : arrêt dans 1 minute", "Sleep-Timer: Stopp in 1 Minute", "Temporizador: parando em 1 minuto", "Timer: arresto tra 1 minuto");
         m("Sleep timer ended  ·  Press OK or Play to resume", "Temporizador terminado  ·  Pulsa OK o Play para continuar", "Minuterie terminée  ·  Appuyez sur OK ou Play pour reprendre", "Sleep-Timer abgelaufen  ·  OK oder Play drücken zum Fortsetzen", "Temporizador encerrado  ·  Pressione OK ou Play para continuar", "Timer terminato  ·  Premi OK o Play per riprendere");
         m("◀ or BACK  go back", "◀ o ATRÁS  volver", "◀ ou RETOUR  revenir", "◀ oder ZURÜCK  zurückgehen", "◀ ou VOLTAR  voltar", "◀ o INDIETRO  torna");
+        m("BACK  go back", "ATRÁS  volver", "RETOUR  revenir", "ZURÜCK  zurückgehen", "VOLTAR  voltar", "INDIETRO  torna");
         m("Previous channel", "Canal anterior", "Chaîne précédente", "Vorheriger Sender", "Canal anterior", "Canale precedente");
         m("Previous station", "Emisora anterior", "Station précédente", "Vorheriger Sender", "Estação anterior", "Stazione precedente");
         m("No previous station yet", "Aún no hay emisora anterior", "Aucune station précédente", "Noch kein vorheriger Sender", "Nenhuma estação anterior ainda", "Nessuna stazione precedente");
@@ -659,6 +671,33 @@ final class I18n {
         m("Stream health", "Estado de la transmisión", "État du flux", "Streamstatus", "Saúde da transmissão", "Stato dello stream");
         m("Stream health position", "Posición del estado de la transmisión", "Position de l'état du flux", "Position des Streamstatus", "Posição da saúde da transmissão", "Posizione dello stato dello stream");
         m("The corner where they appear", "La esquina donde aparecen", "Le coin où ils apparaissent", "Die Ecke, in der sie erscheinen", "O canto onde aparecem", "L'angolo in cui appaiono");
+        m("Device status", "Estado del dispositivo", "État de l'appareil", "Gerätestatus", "Estado do dispositivo", "Stato del dispositivo");
+        m("Device status position", "Posición del estado del dispositivo", "Position de l'état de l'appareil", "Position des Gerätestatus", "Posição do estado do dispositivo", "Posizione dello stato del dispositivo");
+        m("The TV's CPU, memory, network, storage and heat in a corner of the screen", "CPU, memoria, red, almacenamiento y temperatura del televisor en una esquina de la pantalla", "Processeur, mémoire, réseau, stockage et température de la TV dans un coin de l’écran", "CPU, Arbeitsspeicher, Netzwerk, Speicherplatz und Wärme des Fernsehers in einer Ecke des Bildschirms", "CPU, memória, rede, armazenamento e temperatura da TV em um canto da tela", "CPU, memoria, rete, spazio e temperatura della TV in un angolo dello schermo");
+        m("The corner where it appears", "La esquina donde aparece", "Le coin où il apparaît", "Die Ecke, in der er erscheint", "O canto onde aparece", "L'angolo in cui appare");
+        m("Normal", "Normal", "Normal", "Normal", "Normal", "Normale");
+        m("Warm", "Templado", "Tiède", "Warm", "Morno", "Tiepido");
+        m("Hot", "Caliente", "Chaud", "Heiß", "Quente", "Caldo");
+        m("Very hot", "Muy caliente", "Très chaud", "Sehr heiß", "Muito quente", "Molto caldo");
+        m("Too hot", "Demasiado caliente", "Trop chaud", "Zu heiß", "Quente demais", "Troppo caldo");
+        m("Low on memory", "Poca memoria", "Mémoire faible", "Wenig Arbeitsspeicher", "Pouca memória", "Poca memoria");
+        m("Device", "Dispositivo", "Appareil", "Gerät", "Dispositivo", "Dispositivo");
+        m("CPU", "CPU", "Processeur", "CPU", "CPU", "CPU");
+        m("Memory", "Memoria", "Mémoire", "Arbeitsspeicher", "Memória", "Memoria");
+        m("Java heap", "Memoria Java", "Mémoire Java", "Java-Heap", "Memória Java", "Memoria Java");
+        m("Network", "Red", "Réseau", "Netzwerk", "Rede", "Rete");
+        m("Storage", "Almacenamiento", "Stockage", "Speicherplatz", "Armazenamento", "Spazio");
+        m("Display", "Pantalla", "Écran", "Anzeige", "Tela", "Schermo");
+        m("Heat", "Temperatura", "Température", "Wärme", "Temperatura", "Temperatura");
+        m("%d cores", "%d núcleos", "%d cœurs", "%d Kerne", "%d núcleos", "%d core");
+        m("Using %s", "En uso: %s", "Utilisé : %s", "Belegt: %s", "Em uso: %s", "In uso: %s");
+        m("%1$s free of %2$s", "%1$s libres de %2$s", "%1$s libres sur %2$s", "%1$s von %2$s frei", "%1$s livres de %2$s", "%1$s liberi su %2$s");
+        m("%1$s of %2$s", "%1$s de %2$s", "%1$s sur %2$s", "%1$s von %2$s", "%1$s de %2$s", "%1$s su %2$s");
+        m("%s free", "%s libres", "%s libres", "%s frei", "%s livres", "%s liberi");
+        m("%s down", "%s de bajada", "%s en réception", "%s Download", "%s de download", "%s in download");
+        m("Load %s", "Carga %s", "Charge %s", "Last %s", "Carga %s", "Carico %s");
+        m("%s of its limit", "%s de su límite", "%s de sa limite", "%s des Limits", "%s do limite", "%s del limite");
+        m("Not connected", "Sin conexión", "Non connecté", "Nicht verbunden", "Sem conexão", "Non connesso");
         m("The stream has ended.", "La transmisión ha terminado.", "Le stream est terminé.", "Der Stream ist beendet.", "A transmissão terminou.", "La diretta è terminata.");
         m("Time buffering", "Tiempo de búfer", "Temps de mise en mémoire tampon", "Pufferzeit", "Tempo de buffer", "Tempo di buffering");
         m("Top left", "Arriba a la izquierda", "En haut à gauche", "Oben links", "Superior esquerdo", "In alto a sinistra");
@@ -705,6 +744,8 @@ final class I18n {
         m("Device language", "Idioma del dispositivo", "Langue de l'appareil", "Gerätesprache", "Idioma do aparelho", "Lingua del dispositivo");
         m("Start-up", "Al iniciar", "Démarrage", "Start", "Ao abrir", "Avvio");
         m("The same list, channel, full screen and multi-view as when you left", "La misma lista, canal, pantalla completa y multivista que al salir", "La même liste, chaîne, plein écran et multi-vue qu'en quittant", "Dieselbe Liste, derselbe Sender, Vollbild und Multi-View wie beim Verlassen", "A mesma lista, canal, tela cheia e multitela de quando você saiu", "Stessa lista, canale, schermo intero e multi-view di quando sei uscito");
+        m("TV groups", "Grupos de TV", "Groupes TV", "TV-Gruppen", "Grupos de TV", "Gruppi TV");
+        m("Radio groups", "Grupos de radio", "Groupes radio", "Radio-Gruppen", "Grupos de rádio", "Gruppi radio");
         m("Where you left off", "Donde lo dejaste", "Là où vous en étiez", "Wo du aufgehört hast", "De onde parou", "Dove eri rimasto");
         m("Start in", "Empezar en", "Démarrer sur", "Starten mit", "Começar em", "Avvia in");
         m("Which mode WorldTV opens in", "En qué modo se abre WorldTV", "Le mode à l'ouverture de WorldTV", "In welchem Modus WorldTV startet", "Em qual modo o WorldTV abre", "La modalità con cui si apre WorldTV");

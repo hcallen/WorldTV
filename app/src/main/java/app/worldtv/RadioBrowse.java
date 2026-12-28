@@ -63,9 +63,21 @@ final class RadioBrowse {
         private final boolean prime;
         /** Only the stations added last: they are one list, which the country and the search are applied to here. */
         private final boolean added;
+        /** The directory's most listened-to stations, in its order. */
+        private final boolean ranking;
         private final String normalized;
 
         Query(String country, String genre, String search, String language, boolean prime, boolean added) {
+            this(country, genre, search, language, prime, added, false);
+        }
+
+        /** Popular worldwide's: no filters. */
+        static Query popular() {
+            return new Query(null, null, "", "any", false, false, true);
+        }
+
+        private Query(String country, String genre, String search, String language, boolean prime, boolean added, boolean ranking) {
+            this.ranking = ranking;
             this.country = country;
             this.genre = genre;
             this.search = search;
@@ -95,12 +107,24 @@ final class RadioBrowse {
 
         /** The same search, country and language with another genre (null: all). */
         Query withGenre(String other) {
-            return new Query(country, other, search, language, prime, added);
+            return new Query(country, other, search, language, prime, added, ranking);
         }
 
-        /** What the directory is asked for: the genre and a search within a country are applied here. */
+        private static final String EVERYTHING = "all";
+
+        /**
+         * What the directory is asked for: a search within a country is applied here, and so is the genre, but for a
+         * genre worldwide. That one is asked for in every language, which is applied here then: a genre has fewer
+         * stations than a large language.
+         */
         String source() {
-            return added ? "a:" : country != null ? "c:" + country : !search.isEmpty() ? "s:" + search : (prime ? "p:" : "l:") + language;
+            return ranking ? "popular" : added ? "a:" : country != null ? "c:" + country : !search.isEmpty() ? "s:" + search
+                    : prime ? "p:" + language : genre != null ? "g:" + genre : language.equals("any") ? EVERYTHING : "l:" + language;
+        }
+
+        /** Every station there is, with no filter at all: loaded in parts ({@link RadioRepository.AllStations}). */
+        boolean everything() {
+            return source().equals(EVERYTHING);
         }
 
         void load(RadioRepository radio, RadioRepository.PageListener listener) throws IOException {
@@ -119,11 +143,14 @@ final class RadioBrowse {
                 I18n.sortKeysAhead(left);
                 return listener.onPage(left);
             };
-            if (added) page.onPage(radio.added());
+            if (ranking) page.onPage(radio.popular());
+            else if (added) page.onPage(radio.added());
             else if (country != null) radio.byCountry(country, page);
             else if (!search.isEmpty()) radio.search(search, page);
             else if (prime) page.onPage(radio.widely(language));
-            else page.onPage(language.equals("any") ? radio.popular() : radio.byLanguage(language));
+            else if (genre != null) radio.byGenre(genre, page);
+            else if (everything()) radio.allStations().load(0, 1, listener); // its first part, with its sort keys made
+            else radio.byLanguage(language, page);
         }
     }
 }

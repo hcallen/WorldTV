@@ -109,11 +109,14 @@ final class Reach {
     }
 
     /**
-     * Forgets where WorldTV was left (a list, the Guide) and Search & browse's filters, so it opens on the browse screen
-     * with every channel, also when a test before was stopped halfway.
+     * Forgets where WorldTV was left (a list, the Guide, what was playing) and Search & browse's filters, so it opens on
+     * the browse screen with every channel, the highlight on its first row and nothing under the preview, also when a
+     * test before was stopped halfway or left what it played. Something left playing is started again when WorldTV
+     * opens: the highlight goes to its row, and a long line scrolling by under the preview keeps the screen drawing,
+     * so a test's looks at the screen come many seconds late (found 2026-12-28, in three tests).
      */
     static void startOnTheMenu() {
-        prefs("worldtv_state").edit().remove("leftOff").putString("browseCountry", "").remove("browseCategory").commit();
+        prefs("worldtv_state").edit().remove("leftOff").remove("last").putString("browseCountry", "").remove("browseCategory").commit();
         prefs("worldtv").edit().remove("set_broadcastLang").commit();
     }
 
@@ -513,6 +516,34 @@ final class Reach {
         });
     }
 
+    // ------------------------------------------------------------------ the options pop-up
+
+    /** The rows of the options pop-up, or of what is open in it (a submenu, a list of choices). */
+    static List<View> optionRows(MainActivity a) {
+        android.view.ViewGroup rows = (android.view.ViewGroup) field(a, "quickMenuRows");
+        List<View> out = new ArrayList<>();
+        for (int i = 0; i < rows.getChildCount(); i++) out.add(rows.getChildAt(i));
+        return out;
+    }
+
+    /** A row's title (line 0) or what it says under it (line 1); "" while that line is hidden. */
+    static String optionText(View row, int line) {
+        TextView t = (TextView) ((android.view.ViewGroup) ((android.view.ViewGroup) row).getChildAt(0)).getChildAt(line);
+        return t.getVisibility() == View.VISIBLE ? t.getText().toString() : "";
+    }
+
+    static List<String> optionTitles(MainActivity a) {
+        List<String> out = new ArrayList<>();
+        for (View row : optionRows(a)) out.add(optionText(row, 0));
+        return out;
+    }
+
+    /** The options row with this title. */
+    static View optionRow(MainActivity a, String title) {
+        for (View row : optionRows(a)) if (optionText(row, 0).equals(title)) return row;
+        throw new AssertionError("no row " + title + " in " + optionTitles(a));
+    }
+
     /** Where a view is in the window, and how big. */
     static Rect place(View v) {
         int[] at = new int[2];
@@ -558,6 +589,22 @@ final class Reach {
             if (t != meta && t != name && t.isShown() && t.length() > 0) line.append(Channel.KINDS).append(t.getText());
         }
         return line.toString();
+    }
+
+    /** What every text under a view says, in the order they are laid out, shown or not (those of Settings' sections that aren't open too). */
+    static List<String> texts(View v) {
+        List<String> out = new ArrayList<>();
+        for (TextView t : textsIn(v)) out.add(t.getText().toString());
+        return out;
+    }
+
+    /** Every text showing under a view that starts with this: a tile of readings ("Stream health ", "Device status "). */
+    static List<TextView> shownStarting(View v, String start) {
+        List<TextView> out = new ArrayList<>();
+        if (v.getVisibility() != View.VISIBLE) return out;
+        if (v instanceof TextView && ((TextView) v).getText().toString().startsWith(start)) out.add((TextView) v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) out.addAll(shownStarting(((ViewGroup) v).getChildAt(i), start));
+        return out;
     }
 
     private static List<TextView> textsIn(View v) {

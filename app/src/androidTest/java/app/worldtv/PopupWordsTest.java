@@ -157,12 +157,14 @@ public class PopupWordsTest {
                         {"chooseSleepTimer", "Sleep timer", "Sleep timer"},
                         {"showHealthMenu", "Stream health", "Stream health"},
                         {"chooseHealthCorner", "Stream health position", "Stream health position"},
+                        {"showDeviceMenu", "Device status", "Device status"},
+                        {"chooseDeviceCorner", "Device status position", "Device status position"},
                         {"showCaptionMenu", "Closed captions", "Closed captions"},
                 };
                 for (String[] o : opened) {
                     String title = Reach.read(scenario, a -> {
                         Reach.call(a, "showQuickMenu");
-                        if (o[0].equals("showHealthMenu") || o[0].equals("showCaptionMenu")) Reach.call(a, o[0], 0);
+                        if (o[0].equals("showHealthMenu") || o[0].equals("showDeviceMenu") || o[0].equals("showCaptionMenu")) Reach.call(a, o[0], 0);
                         else Reach.call(a, o[0]);
                         return ((TextView) Reach.field(a, "quickMenuTitle")).getText().toString();
                     });

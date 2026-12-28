@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -22,6 +23,12 @@ import java.util.List;
 @UnstableApi
 @RunWith(AndroidJUnit4.class)
 public class MyChannelsTest {
+    /** The highlight starts on the list's first row: what a test before left playing would have it on that channel's row. */
+    @Before
+    public void startOnTheMenu() {
+        Reach.startOnTheMenu();
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     public void theListIsAToZAndAnAdditionKeepsTheHighlight() {

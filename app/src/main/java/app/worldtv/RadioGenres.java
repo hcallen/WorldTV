@@ -41,6 +41,20 @@ final class RadioGenres {
      */
     private static final java.util.List<String> WORD_EDGE = java.util.Collections.singletonList("rap");
 
+    /**
+     * What the directory is asked for so that every station of a genre comes: it finds the tags that hold a text, so a
+     * fragment that holds another one ("electronic", "electro") finds nothing more. None for a genre there isn't.
+     */
+    static java.util.List<String> searches(String key) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String[] genre : RADIO_GENRES) {
+            if (!genre[0].equals(key)) continue;
+            java.util.List<String> all = java.util.Arrays.asList(genre).subList(2, genre.length);
+            for (String one : all) if (all.stream().noneMatch(other -> !other.equals(one) && one.contains(other))) out.add(one);
+        }
+        return out;
+    }
+
     static int classify(String tags) {
         if (tags.isEmpty()) return 0;
         String lower = tags.toLowerCase(Locale.ROOT);

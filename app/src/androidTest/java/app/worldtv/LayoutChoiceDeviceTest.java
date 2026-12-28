@@ -45,30 +45,6 @@ public class LayoutChoiceDeviceTest {
         putBack.run();
     }
 
-    private static List<View> rows(MainActivity a) {
-        ViewGroup rows = (ViewGroup) Reach.field(a, "quickMenuRows");
-        List<View> out = new ArrayList<>();
-        for (int i = 0; i < rows.getChildCount(); i++) out.add(rows.getChildAt(i));
-        return out;
-    }
-
-    private static String text(View row, int line) {
-        TextView t = (TextView) ((ViewGroup) ((ViewGroup) row).getChildAt(0)).getChildAt(line);
-        return t.getVisibility() == View.VISIBLE ? t.getText().toString() : "";
-    }
-
-    private static List<String> titles(MainActivity a) {
-        List<String> out = new ArrayList<>();
-        for (View row : rows(a)) out.add(text(row, 0));
-        return out;
-    }
-
-    /** The options row with this title. */
-    private static View row(MainActivity a, String title) {
-        for (View row : rows(a)) if (text(row, 0).equals(title)) return row;
-        throw new AssertionError("no row " + title + " in " + titles(a));
-    }
-
     /** Where a stream is in the window: left, top, right, bottom. */
     private static int[] place(MainActivity a, int pane) {
         View box = (View) Reach.field(Array.get(Reach.field(a, "panes"), pane), "box");
@@ -85,9 +61,9 @@ public class LayoutChoiceDeviceTest {
     private static String layoutRow(ActivityScenario<MainActivity> scenario) {
         return Reach.read(scenario, a -> {
             Reach.call(a, "showQuickMenu");
-            View row = row(a, "🔲  Layout");
+            View row = Reach.optionRow(a, "🔲  Layout");
             row.requestFocus();
-            return text(row, 1);
+            return Reach.optionText(row, 1);
         });
     }
 
@@ -96,13 +72,13 @@ public class LayoutChoiceDeviceTest {
         return Reach.read(scenario, a -> {
             Reach.call(a, "chooseLayout");
             assertEquals("the list is Layout's", "🔲  Layout", ((TextView) Reach.field(a, "quickMenuTitle")).getText().toString());
-            return titles(a);
+            return Reach.optionTitles(a);
         });
     }
 
     private static void choose(ActivityScenario<MainActivity> scenario, String layout) {
         scenario.onActivity(a -> {
-            row(a, layout).performClick();
+            Reach.optionRow(a, layout).performClick();
             assertFalse("the pop-up stayed over the new layout", showing(a));
         });
     }
@@ -137,7 +113,7 @@ public class LayoutChoiceDeviceTest {
                 });
                 assertEquals(SIDE, layoutRow(scenario));
                 assertEquals(Arrays.asList(SIDE, VERTICAL, FOCUS), layoutList(scenario));
-                scenario.onActivity(a -> assertSame("the list starts on the layout in use", row(a, SIDE), a.getCurrentFocus()));
+                scenario.onActivity(a -> assertSame("the list starts on the layout in use", Reach.optionRow(a, SIDE), a.getCurrentFocus()));
 
                 // Vertical: one above the other, each across the whole screen.
                 choose(scenario, VERTICAL);
@@ -168,7 +144,7 @@ public class LayoutChoiceDeviceTest {
                 });
                 assertEquals(VERTICAL, layoutRow(scenario));
                 layoutList(scenario);
-                scenario.onActivity(a -> assertSame("the list starts on the layout in use", row(a, VERTICAL), a.getCurrentFocus()));
+                scenario.onActivity(a -> assertSame("the list starts on the layout in use", Reach.optionRow(a, VERTICAL), a.getCurrentFocus()));
 
                 // Focus: the highlighted stream large, the other beside it.
                 int large = Reach.read(scenario, a -> (int) Reach.field(a, "splitActive"));
@@ -221,6 +197,47 @@ public class LayoutChoiceDeviceTest {
         }
     }
 
+    /**
+     * Where captions go is a position too (owner, 2026-12-28: "all of the options that have to do with positions
+     * have icons in front of the options"): Top, Middle and Bottom each have their icon in the options pop-up's
+     * Closed captions rows and list, and in Settings; a size has none. The website's list keeps the names alone.
+     */
+    @Test
+    public void whereCaptionsGoHasItsIcons() throws Exception {
+        Runnable restore = Reach.keep(Reach.prefs("worldtv"), "set_captionPosition");
+        Reach.prefs("worldtv").edit().putString("set_captionPosition", "bottom").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Reach.playFullScreen(scenario, 1);
+            scenario.onActivity(a -> {
+                Reach.call(a, "showQuickMenu");
+                Reach.call(a, "showCaptionMenu", 0);
+                assertEquals("▄  Bottom", Reach.optionText(Reach.optionRow(a, "Placement"), 1));
+                assertEquals("a size has no icon", "100%", Reach.optionText(Reach.optionRow(a, "Size"), 1));
+                Reach.optionRow(a, "Placement").requestFocus();
+                Reach.optionRow(a, "Placement").performClick();
+                assertEquals(Arrays.asList("▀  Top", "▬  Middle", "▄  Bottom"), Reach.optionTitles(a));
+                assertSame("the list starts on the place in use", Reach.optionRow(a, "▄  Bottom"), a.getCurrentFocus());
+                Reach.optionRow(a, "▀  Top").performClick();
+                assertEquals("back in the captions' rows, with the new place", "▀  Top", Reach.optionText(Reach.optionRow(a, "Placement"), 1));
+                assertEquals("top", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_captionPosition", ""));
+                Reach.call(a, "hideQuickMenu");
+            });
+            Reach.exitFullScreen(scenario);
+            scenario.onActivity(a -> {
+                Reach.call(a, "showSettings");
+                List<String> texts = Reach.texts((View) Reach.field(a, "root"));
+                assertTrue("Settings' row doesn't say the place after its icon: " + texts, texts.contains("▀  Top  ›"));
+                assertFalse("the row says it without the icon", texts.contains("Top  ›"));
+            });
+            String site = Reach.read(scenario, a -> String.valueOf(Reach.call(Reach.field(a, "settingsModel"), "json")));
+            assertTrue(site, site.contains("[\"top\",\"Top\"]") && site.contains("[\"center\",\"Middle\"]") && site.contains("[\"bottom\",\"Bottom\"]"));
+            for (String icon : new String[]{"▀", "▬", "▄"}) assertFalse("an icon the website can't draw: " + icon, site.contains(icon));
+        } finally {
+            restore.run();
+        }
+    }
+
     /** Each corner stream health can go in has its icon in front: in the options pop-up, its list, and Settings. */
     @Test
     public void theCornersOfStreamHealthHaveTheirIcons() throws Exception {
@@ -237,21 +254,20 @@ public class LayoutChoiceDeviceTest {
                 scenario.onActivity(a -> {
                     Reach.call(a, "showQuickMenu");
                     Reach.call(a, "showHealthMenu", 0);
-                    assertEquals("◳  Top right", text(row(a, "Stream health position"), 1));
-                    row(a, "Stream health position").requestFocus();
+                    assertEquals("◳  Top right", Reach.optionText(Reach.optionRow(a, "Stream health position"), 1));
+                    Reach.optionRow(a, "Stream health position").requestFocus();
                     Reach.call(a, "chooseHealthCorner");
-                    assertEquals(Arrays.asList("◰  Top left", "◳  Top right", "◱  Bottom left", "◲  Bottom right"), titles(a));
-                    assertSame("the list starts on the corner in use", row(a, "◳  Top right"), a.getCurrentFocus());
-                    row(a, "◱  Bottom left").performClick();
-                    assertEquals("back in stream health's rows, with the new corner", "◱  Bottom left", text(row(a, "Stream health position"), 1));
+                    assertEquals(Arrays.asList("◰  Top left", "◳  Top right", "◱  Bottom left", "◲  Bottom right"), Reach.optionTitles(a));
+                    assertSame("the list starts on the corner in use", Reach.optionRow(a, "◳  Top right"), a.getCurrentFocus());
+                    Reach.optionRow(a, "◱  Bottom left").performClick();
+                    assertEquals("back in stream health's rows, with the new corner", "◱  Bottom left", Reach.optionText(Reach.optionRow(a, "Stream health position"), 1));
                     assertEquals("bottom-left", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_healthCorner", ""));
                     Reach.call(a, "hideQuickMenu");
                 });
                 Reach.exitFullScreen(scenario);
                 scenario.onActivity(a -> {
                     Reach.call(a, "showSettings");
-                    List<String> texts = new ArrayList<>();
-                    texts((View) Reach.field(a, "root"), texts);
+                    List<String> texts = Reach.texts((View) Reach.field(a, "root"));
                     assertTrue("Settings' row doesn't say its corner after its icon: " + texts, texts.contains("◱  Bottom left  ›"));
                     assertFalse("the row says it without the icon", texts.contains("Bottom left  ›"));
                 });
@@ -263,11 +279,5 @@ public class LayoutChoiceDeviceTest {
                 scenario.onActivity(a -> restore.get().run());
             }
         }
-    }
-
-    /** Every text under a view, those of Settings' sections that aren't open too. */
-    private static void texts(View v, List<String> out) {
-        if (v instanceof TextView) out.add(((TextView) v).getText().toString());
-        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) texts(((ViewGroup) v).getChildAt(i), out);
     }
 }

@@ -450,7 +450,7 @@ final class Diagnostics {
             b.append("TV memory: ").append(mb(info.availMem)).append(" free of ").append(mb(info.totalMem))
                     .append(info.lowMemory ? " (low)" : "").append('\n');
         }
-        b.append("Free storage: ").append(mb(c.getFilesDir().getUsableSpace())).append('\n');
+        b.append("Free storage: ").append(mb(freeStorage(c))).append('\n');
         long listed = TvRepository.updatedAt(c.getFilesDir());
         b.append("Channel list: ").append(listed > 0 ? "updated " + time(listed) : "not downloaded").append('\n');
         SharedPreferences prefs = c.getSharedPreferences("worldtv", Context.MODE_PRIVATE);
@@ -463,11 +463,17 @@ final class Diagnostics {
 
     /** The picture sent to the TV, which can be larger than what apps draw on. */
     private static String output(Context c) {
+        int[] mode = outputMode(c);
+        return mode == null ? "" : ", output " + mode[0] + "×" + mode[1] + " at " + mode[2] + " Hz";
+    }
+
+    /** That picture's {width, height, pictures a second}; null when the TV doesn't tell. */
+    static int[] outputMode(Context c) {
         DisplayManager dm = (DisplayManager) c.getSystemService(Context.DISPLAY_SERVICE);
         Display d = dm == null ? null : dm.getDisplay(Display.DEFAULT_DISPLAY);
-        if (d == null) return "";
+        if (d == null) return null;
         Display.Mode mode = d.getMode();
-        return ", output " + mode.getPhysicalWidth() + "×" + mode.getPhysicalHeight() + " at " + Math.round(mode.getRefreshRate()) + " Hz";
+        return new int[]{mode.getPhysicalWidth(), mode.getPhysicalHeight(), Math.round(mode.getRefreshRate())};
     }
 
     private static String decoders; // asking takes a while, and the answer never changes
@@ -508,18 +514,48 @@ final class Diagnostics {
 
     /** Only the kind: no names or addresses. */
     private static String network() {
+        List<String> kinds = networkKinds();
+        if (kinds == null) return "unknown";
+        kinds.remove(OTHER_NETWORK);
+        return kinds.isEmpty() ? "none" : String.join(" / ", kinds);
+    }
+
+    /** The room left (bytes) where WorldTV keeps its files: the report's and Device status' "free". */
+    static long freeStorage(Context c) {
+        return c.getFilesDir().getUsableSpace();
+    }
+
+    /** In networkKinds: a network that is up but of none of the kinds told by name. */
+    static final String OTHER_NETWORK = "";
+
+    /**
+     * The kinds of network the TV is on now ("Wi-Fi", "Ethernet", "VPN", and OTHER_NETWORK for one of another
+     * kind); none for no network, null when it can't be told.
+     */
+    static List<String> networkKinds() {
         List<String> kinds = new ArrayList<>();
         try {
             for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!n.isUp() || n.isLoopback() || !n.getInetAddresses().hasMoreElements()) continue;
-                String name = n.getName();
-                String kind = name.startsWith("wlan") ? "Wi-Fi" : name.startsWith("eth") ? "Ethernet" : name.startsWith("tun") ? "VPN" : null;
+                boolean reaches = false; // has an address that goes beyond its own link
+                for (java.net.InetAddress address : Collections.list(n.getInetAddresses())) reaches |= !address.isLinkLocalAddress();
+                String kind = networkKind(n.getName(), reaches);
                 if (kind != null && !kinds.contains(kind)) kinds.add(kind);
             }
         } catch (IOException | RuntimeException e) {
-            return "unknown";
+            return null;
         }
-        return kinds.isEmpty() ? "none" : String.join(" / ", kinds);
+        return kinds;
+    }
+
+    /**
+     * The kind of network an interface that is up, with an address, stands for: by its name the ones told by name;
+     * OTHER_NETWORK for another that {@code reaches} beyond its own link; null for one that is no network to be on
+     * (Android keeps a "dummy0" up with nothing but a link-local address, also while the TV is off every network).
+     */
+    static String networkKind(String name, boolean reaches) {
+        return name.startsWith("wlan") ? "Wi-Fi" : name.startsWith("eth") ? "Ethernet" : name.startsWith("tun") ? "VPN"
+                : reaches && !name.startsWith("dummy") ? OTHER_NETWORK : null;
     }
 
     /** Android's own record of when and why the app ended: also covers freezes and low memory, which leave no crash report. */

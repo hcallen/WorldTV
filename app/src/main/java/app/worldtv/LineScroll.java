@@ -9,8 +9,11 @@ package app.worldtv;
 final class LineScroll {
     /** As often as a long title scrolls by. */
     static final int PASSES = ArrowText.MARQUEE_REPEATS;
-    /** The wait at the start, the time to move up one line, and the wait at the end. */
-    static final long START_MS = 3000, LINE_MS = 2500, END_MS = 2500;
+    /**
+     * The wait at the start, the time to move up one line, and the wait at the end: long enough there to read the
+     * last lines before it starts over (owner, 2026-12-28; 2.5 s until then, which was too short).
+     */
+    static final long START_MS = 3000, LINE_MS = 2500, END_MS = 6000;
 
     private LineScroll() {
     }

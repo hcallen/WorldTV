@@ -77,7 +77,8 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **Sound on every TV:** Plays broadcast MP2 sound even on TVs that can't decode it themselves.
 - **Sleep timer:** Stops playback after the time you set.
 - **Stream health:** Resolution, bitrate and buffer, in the corner you choose.
-- **Opens where you left off,** or always in TV or Radio.
+- **Device status:** The TV's CPU, memory, network, storage and heat, in a corner of its own.
+- **Opens where you left off,** or always in TV, Radio or the groups of either.
 
 ### Finding things
 - **Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.

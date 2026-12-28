@@ -197,7 +197,7 @@ public class PreviewInfoTest {
                 if (up[0] && program.getScrollY() == 0) starts[0]++;
                 up[0] = program.getScrollY() > 0;
                 return program.getEllipsize() == TextUtils.TruncateAt.END && program.getScrollY() == 0 && settled(a);
-            }, 45_000));
+            }, 60_000)); // three times 11.5 s: 3 s at its start, 2.5 s up the line, 6 s at its end
             scenario.onActivity(a -> {
                 TextView program = (TextView) Reach.field(a, "nowProgram");
                 assertEquals("times it went by", 3, starts[0]);

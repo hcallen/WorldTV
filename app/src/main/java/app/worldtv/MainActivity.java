@@ -325,7 +325,7 @@ public class MainActivity extends Activity {
         getWindow().setBackgroundDrawable(null);
         rebuilt = getLastNonConfigurationInstance() != null;
         leftOff = takeLeftOff();
-        radioMode = comesBack() ? prefs.getBoolean("radioMode", false) : setting("startMode", "left").equals("radio");
+        radioMode = comesBack() ? prefs.getBoolean("radioMode", false) : setting("startMode", "left").startsWith("radio");
         if (prefs.getBoolean("reopenSettings", false)) {
             prefs.edit().remove("reopenSettings").apply();
             reopeningSettings = true;
@@ -392,7 +392,7 @@ public class MainActivity extends Activity {
         tellClock();
         updateRadioStageClock(); // a paused station gets no player-ready callback
         startBackupServer();
-        syncHealth();
+        syncReadings();
         followPrimeTime();
         primeTimeMoved();
         markNewIfDue(); // after days away
@@ -425,7 +425,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(hideSplitBar);
         splitOutline.clear();
         hideSplitHud();
-        syncHealth();
+        syncReadings();
         saveStatsNow();
         for (Pane p : panes) p.halt(null);
         for (Pane p : panes) p.playTime.stop(); // nothing to count until it plays again
@@ -734,12 +734,13 @@ public class MainActivity extends Activity {
         nowProgram.setPadding(0, dp(10), 0, 0);
         nowProgram.setVisibility(View.GONE);
         right.addView(nowProgram);
+        // A station's song, above its "Listened …" line (owner, 2026-12-28; it was below it). A channel has no such line.
+        nowTrack = songLine(14, 0);
+        right.addView(nowTrack);
         nowWatched = marquee(text(14, MUTED, false), true);
         nowWatched.setPadding(0, dp(8), 0, 0);
         nowWatched.setVisibility(View.INVISIBLE); // its place is kept: nothing under it moves when it has something to say
         right.addView(nowWatched);
-        nowTrack = songLine(14, 0);
-        right.addView(nowTrack);
         hintsView = text(HINT_SP, MUTED, false);
         hintsView.setLineSpacing(dp(3), 1f);
         hintsView.setPadding(0, dp(18), 0, 0);
@@ -834,6 +835,7 @@ public class MainActivity extends Activity {
         infoBadges = new LinearLayout(this);
         infoBadges.setPadding(dp(32), dp(28), dp(32), 0);
         root.addView(infoBadges, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
+        infoBadges.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftReadings()); // a badge came, went or grew: Device status keeps clear of them
         infoBar = vbox();
         infoBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> liftOverlays());
         infoBar.setPadding(dp(56), dp(48), dp(56), dp(32));
@@ -894,6 +896,7 @@ public class MainActivity extends Activity {
         channelList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (channelList.hasFocus() && onFolder() != hintsForFolder) updateHints(channelList);
+                loadFurther(false, position);
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
@@ -1608,8 +1611,8 @@ public class MainActivity extends Activity {
                 this::changeLanguage);
 
         header("Start-up");
-        choice("startMode", "Start in", "Which mode WorldTV opens in",
-                new String[]{"left", "tv", "radio"}, new String[]{"Where you left off", "TV", "Radio"}, "left", null);
+        choice("startMode", "Start in", "Which mode WorldTV opens in", START_IN,
+                new String[]{"Where you left off", "TV", "Radio", "TV groups", "Radio groups"}, "left", null);
 
         header("Browsing");
         subheader("Lists");
@@ -1671,11 +1674,10 @@ public class MainActivity extends Activity {
         choice("stallSecs", "Give up on a stream after", "How long to wait before trying the backup stream",
                 new String[]{"10", "15", "25", "40"},
                 new String[]{secs(10), secs(15), secs(25), secs(40)}, String.valueOf(DEFAULT_STALL_SECS), null);
-        subheader("Stream health");
-        choice("health", "Stream health", "Playback details in a corner of the screen",
-                new String[]{"off", "on"}, new String[]{"Hidden", "Shown"}, "off", this::syncHealth);
-        choice("healthCorner", "Stream health position", "The corner where they appear",
-                StreamHealth.CORNERS, StreamHealth.CORNER_NAMES, StreamHealth.DEFAULT_CORNER, this::syncHealth);
+        readingsSettings("health", "Stream health", "Playback details in a corner of the screen",
+                "Stream health position", "The corner where they appear", StreamHealth.DEFAULT_CORNER, this::syncHealth);
+        readingsSettings("device", "Device status", "The TV's CPU, memory, network, storage and heat in a corner of the screen",
+                "Device status position", "The corner where it appears", DeviceStatus.DEFAULT_CORNER, this::syncDevice);
 
         subheader("Closed captions");
         choice("captions", "Show captions", "Shown when a channel includes them",
@@ -2459,15 +2461,18 @@ public class MainActivity extends Activity {
             {"Closed captions", "💬"}, {"Switch stream", "📡"}, {"Groups", "📁"}, {"Watch this one full screen", "🎦"},
             {"Remove this stream", "➖"}, {"Layout", "🔲"}, {"Put in main view", "⭐"}, {"Previous channel", "🔙"},
             {"Previous station", "🔙"}, {"Audio track", "🔊"}, {"Sleep timer", "🌙"}, {"Stream health", "📊"},
-            {"Stream health position", "📍"}, {"Prime time", "🌇"}};
+            {"Stream health position", "📍"}, {"Prime time", "🌇"}, {"Device status", "🖥"},
+            {"Device status position", "📍"}};
 
     /**
      * The choices that have an icon in front, wherever they are listed (the options pop-up and Settings): a layout
-     * or a corner is told quicker by its picture than by its name.
+     * or a place on the screen is told quicker by its picture than by its name. Every choice of a position has one
+     * (owner, 2026-12-28): the tiles' corners and where captions go.
      */
     static final String[][] CHOICE_ICONS = {
             {MultiLayout.SIDE, "◫"}, {MultiLayout.VERTICAL, "⬒"}, {MultiLayout.GRID, "🔲"}, {MultiLayout.FOCUS, "◧"},
-            {"Top left", "◰"}, {"Top right", "◳"}, {"Bottom left", "◱"}, {"Bottom right", "◲"}};
+            {"Top left", "◰"}, {"Top right", "◳"}, {"Bottom left", "◱"}, {"Bottom right", "◲"},
+            {"Top", "▀"}, {"Middle", "▬"}, {"Bottom", "▄"}};
 
     /** What icon() gives for a label that isn't in its table. */
     private static final String NO_ICON = "•";
@@ -2541,6 +2546,14 @@ public class MainActivity extends Activity {
         settingsSection.setVisibility(View.GONE);
         settingsRows.addView(settingsSection, new LinearLayout.LayoutParams(MATCH, WRAP));
         settingsSections.add(settingsSection);
+    }
+
+    /** A tile of readings' part of Settings (Stream health, Device status): shown or hidden, and its corner. */
+    private void readingsSettings(String key, String name, String about, String position, String where, String corner,
+                                  Runnable sync) {
+        subheader(name);
+        choice(key, name, about, new String[]{"off", "on"}, new String[]{"Hidden", "Shown"}, "off", sync);
+        choice(key + "Corner", position, where, StreamHealth.CORNERS, StreamHealth.CORNER_NAMES, corner, sync);
     }
 
     /** A small heading inside a long Settings section. */
@@ -2947,6 +2960,11 @@ public class MainActivity extends Activity {
     private boolean listPickerMenu;
     /** Runs when the list closes, by choice or BACK (set just after showing it). */
     private Runnable listPickerOnHide;
+    /**
+     * What BACK shows in place of this list, when it was opened from another one: a stream's groups go back to the
+     * channel's streams (owner, 2026-12-28). A choice made in the list closes it for good, as ever.
+     */
+    private Runnable listPickerBack;
     /** Goes up each time a list opens, so slow work can tell whether its list is still the one showing. */
     private int listPickerSerial;
     private View listPickerReturn;
@@ -3032,7 +3050,10 @@ public class MainActivity extends Activity {
     private void showListPickerKeys(boolean letters, String note) {
         String hold = listPickerLongPick == null ? null : listPickerHoldKey != null ? listPickerHoldKey : I18n.t("Hold OK  ·  remove");
         UiWrites.setIfChanged(listPickerHint, note == null ? KeyHints.row(letters ? I18n.t("◀ ▶ or Hold ▲ ▼  jump by letter") : null,
-                listPickerMenu ? I18n.t("◀  ·  show the menu") : null, I18n.t("OK  select  ·  BACK  cancel"), hold)
+                listPickerMenu ? I18n.t("◀  ·  show the menu") : null,
+                // Opened from another list, BACK shows that one again.
+                I18n.t(listPickerBack == null ? "OK  select  ·  BACK  cancel" : "OK  select"),
+                listPickerBack == null ? null : I18n.t("BACK  go back"), hold)
                 : hold == null ? note : android.text.TextUtils.concat(note, "\n", KeyHints.row(hold))); // the note, then what Hold OK does
     }
 
@@ -3130,6 +3151,7 @@ public class MainActivity extends Activity {
         listPickerNoHold = null;
         listPickerHoldKey = null;
         listPickerReturn = null;
+        listPickerBack = null;
         Runnable onHide = listPickerOnHide;
         listPickerOnHide = null;
         if (onHide != null) onHide.run();
@@ -5869,7 +5891,7 @@ public class MainActivity extends Activity {
         setGroups(Group.menu(false), null, false);
         tvLoadingShown = true;
         chosenWhileLoading = null;
-        loadToken++;
+        newLoad();
         setChannels(I18n.t("TV channels"), new ArrayList<>(),
                 I18n.t("Loading the channel list…\nThe first launch takes a little longer."));
     }
@@ -5928,7 +5950,7 @@ public class MainActivity extends Activity {
                 }
                 buildTvGroups();
                 if (error != null && tv.data() == null) {
-                    loadToken++;
+                    newLoad();
                     setChannels(I18n.t("TV channels"), new ArrayList<>(), noTvListText());
                 } else if (chosen != null && !fullscreen && !anyOverlayShowing()) {
                     // What was chosen in the menu while the list loaded, now that it can be opened. Not over what
@@ -6001,7 +6023,7 @@ public class MainActivity extends Activity {
             return;
         }
         setGroups(Group.menu(true), null, false);
-        int request = ++loadToken;
+        int request = newLoad();
         setChannels(I18n.t("Radio"), new ArrayList<>(), I18n.t("Loading radio stations…"));
         askForRadioCountries(fr -> {
             busy.done("radio");
@@ -6172,6 +6194,8 @@ public class MainActivity extends Activity {
                 searchBox.setText(left.optString("search"));
                 browsePill.cancel(); // openGroup searches at once
             }
+        } else if (!resumedLast && startsInGroups()) {
+            for (Group g : list) if (g.type == Group.GROUPS) preferredId = g.id;
         }
         int idx = -1;
         for (int i = 0; i < list.size(); i++) if (list.get(i).id.equals(preferredId)) { idx = i; break; }
@@ -6366,7 +6390,7 @@ public class MainActivity extends Activity {
         if (g.type != Group.SEARCH && (searchBox.hasFocus() || searchChip.hasFocus())
                 || !filters && isInside(getCurrentFocus(), browseBar)) focusLeft();
         applySearchRowVisibility(false);
-        final int token = ++loadToken;
+        final int token = newLoad();
         String nothingHere = I18n.t(radioMode ? "No stations here." : "No channels here.");
         switch (g.type) {
             case Group.CUSTOM: {
@@ -6386,7 +6410,7 @@ public class MainActivity extends Activity {
                 break;
             case Group.POPULAR:
                 // The directory's most listened-to stations, in its order, whatever the filters in Search & browse.
-                loadPaged(token, g.label, ArrayList::new, new RadioBrowse.Query(null, null, "", "any", false, false),
+                loadPaged(token, g.label, ArrayList::new, RadioBrowse.Query.popular(),
                         I18n.t("No stations found."));
                 break;
             default:
@@ -6451,7 +6475,10 @@ public class MainActivity extends Activity {
     /** Both sorted lists in one new sorted list; neither is changed. */
     static <T> List<T> mergeSorted(List<T> sorted, List<T> add, java.util.Comparator<? super T> order) {
         List<T> out = new ArrayList<>(sorted.size() + add.size());
-        int i = 0, j = 0;
+        // Everything before the first one's place stays as it is: all of it, when the page goes at the end.
+        int i = add.isEmpty() ? sorted.size() : Collections.binarySearch(sorted, add.get(0), (x, y) -> order.compare(x, y) <= 0 ? -1 : 1), j = 0;
+        if (i < 0) i = -i - 1;
+        out.addAll(sorted.subList(0, i));
         while (i < sorted.size() && j < add.size()) {
             out.add(order.compare(add.get(j), sorted.get(i)) < 0 ? add.get(j++) : sorted.get(i++));
         }
@@ -6902,7 +6929,7 @@ public class MainActivity extends Activity {
     }
 
     private void runSearch(String query) {
-        final int token = ++loadToken;
+        final int token = newLoad();
         final String q = query.trim();
         fillRecentSearches(q);
         if (!radioMode) {
@@ -7727,9 +7754,13 @@ public class MainActivity extends Activity {
         };
     }
 
-    /** The same in every language, to count those; without a country or a search, the directory's list is only its most popular. */
+    /**
+     * The same in every language, to count those; null when the list in use was asked for in one language, or is only
+     * the most popular (prime time's).
+     */
     private Channels radioLanguages(String country, String genre, String query, RadioBase base) {
-        return addedOnly(true) || country != null || !query.isEmpty() ? radioStations(country, genre, query, "any", base) : null;
+        boolean every = addedOnly(true) || country != null || !query.isEmpty() || genre != null && !primeOnly();
+        return every ? radioStations(country, genre, query, "any", base) : null;
     }
 
     private void loadAdded() {
@@ -8019,6 +8050,7 @@ public class MainActivity extends Activity {
         if (!again) {
             followFrom = null;
             if (left) notePrimeList(shown, true);
+            if (left && everyStation) keepNear(shown);
             shown = next;
         } else if (next.isEmpty()) {
             if (followFrom == null && playingFrom(shown)) followFrom = shown; // kept only while something plays from it
@@ -8027,6 +8059,7 @@ public class MainActivity extends Activity {
             replaceShown(next);
         }
         leavePrimeLists();
+        everyStation = allLists[0].from != null;
         resultsTitle = title;
         loadingMore = false;
         int nc = shownCountries.size();
@@ -8061,19 +8094,178 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** Kept short so a long count never squeezes the title down to "…". */
     private static String listCount(List<Group> rows, List<Channel> channels) {
+        return listCount(rows, channels, channels.size(), false);
+    }
+
+    /**
+     * Kept short so a long count never squeezes the title down to "…".
+     *
+     * @param total   how many the list has, those not loaded yet too; 0 when that isn't known
+     * @param loading more of them are on their way
+     */
+    private static String listCount(List<Group> rows, List<Channel> channels, int total, boolean loading) {
         int countries = 0;
         for (Group g : rows) if (g.type == Group.COUNTRY) countries++;
         String count = countries == 0 ? "" : countries == 1 ? I18n.t("1 country") : I18n.f("%d countries", countries);
-        return channels.isEmpty() ? count : count + (count.isEmpty() ? "" : Channel.KINDS_TIGHT) + channels.size();
+        if (channels.isEmpty()) return count;
+        if (total > 0) count += (count.isEmpty() ? "" : Channel.KINDS_TIGHT) + total;
+        return loading ? count + (count.isEmpty() ? "" : Channel.KINDS) + I18n.t("loading more…") : count;
     }
 
     private void updateTitle() {
-        String count = listCount(shownCountries, shown);
-        if (loadingMore && !shown.isEmpty()) count += Channel.KINDS + I18n.t("loading more…");
+        String count = listCount(shownCountries, shown, listTotal(false), loadingMore);
         UiWrites.setIfChanged(middleTitle, resultsTitle);
         UiWrites.setIfChanged(middleCount, count);
+    }
+
+    private void updatePickerCount() {
+        UiWrites.setIfChanged(splitPickerCount, listCount(splitPickerCountries, splitPickerChannels, listTotal(true), pickerLoading));
+    }
+
+    /** How far a list has come in all the stations there are ({@link RadioRepository.AllStations}). */
+    private static final class AllList {
+        /** Null for any other list. */
+        RadioRepository.AllStations from;
+        int told;
+        boolean loading;
+        long failedAt;
+
+        void start(RadioRepository.AllStations from) {
+            this.from = from;
+            told = 0;
+            loading = from != null;
+            failedAt = 0;
+        }
+
+        boolean more() {
+            return from != null && from.more(told);
+        }
+    }
+
+    /** Search & browse's and the pop-up's. */
+    private final AllList[] allLists = {new AllList(), new AllList()};
+    /** {@link #shown} is of all the stations. */
+    private boolean everyStation;
+    /** So many rows before the end of what is loaded, the next part is asked for: a held key goes through them meanwhile. */
+    static final int NEAR_END = 100;
+    private static final long FURTHER_RETRY_MS = 10_000;
+
+    /** Another list is loaded, whatever was on its way for the one before. @return its number */
+    private int newLoad() {
+        allLists[0].start(null);
+        return ++loadToken;
+    }
+
+    /** How many a list has in all: the directory's number (as Refresh tells it) while only parts of it are loaded; 0 if not known. */
+    private int listTotal(boolean pop) {
+        int loaded = (pop ? splitPickerChannels : shown).size();
+        if (!allLists[pop ? 1 : 0].more()) return loaded;
+        int all = stationsIn(radioCountries);
+        return all == 0 ? 0 : Math.max(all, loaded);
+    }
+
+    /** With every station listed and the highlight near the end of those loaded, the next part comes. */
+    private void loadFurther(boolean pop, int row) {
+        AllList list = allLists[pop ? 1 : 0];
+        if (list.loading || !list.more() || row < (pop ? splitPickerAdapter : channelAdapter).getCount() - NEAR_END
+                || list.failedAt != 0 && SystemClock.elapsedRealtime() - list.failedAt < FURTHER_RETRY_MS) return;
+        RadioRepository.AllStations from = list.from;
+        int token = pop ? splitPickerLoad : loadToken, told = list.told;
+        java.util.function.BooleanSupplier wanted = () -> token == (pop ? splitPickerLoad : loadToken);
+        list.loading = true;
+        showLoadingFurther(pop, true);
+        runBg(() -> {
+            boolean loaded = false;
+            try {
+                from.load(told, told + 1, page -> {
+                    if (!wanted.getAsBoolean()) return false;
+                    postUi(() -> {
+                        if (!wanted.getAsBoolean()) return;
+                        list.told += page.size();
+                        if (pop) addPickerPage(page, "");
+                        else addPage(page);
+                    });
+                    return true;
+                });
+                loaded = true;
+            } catch (IOException e) {
+                if (wanted.getAsBoolean()) Diagnostics.log("More stations couldn't be loaded: " + e);
+            }
+            boolean ok = loaded;
+            postUi(() -> {
+                if (!wanted.getAsBoolean()) return;
+                list.loading = false;
+                if (!ok && list.failedAt == 0) toast(I18n.t("Couldn't load the rest of this list")); // once, not at every try
+                list.failedAt = ok ? 0 : SystemClock.elapsedRealtime();
+                showLoadingFurther(pop, false);
+                loadFurther(pop); // a letter jump may have reached the end again
+            });
+        });
+    }
+
+    private void loadFurther(boolean pop) {
+        loadFurther(pop, (pop ? splitPickerList : channelList).getSelectedItemPosition());
+    }
+
+    private void showLoadingFurther(boolean pop, boolean loading) {
+        if (pop) {
+            pickerLoading = loading;
+            updatePickerCount();
+        } else {
+            loadingMore = loading;
+            updateTitle();
+        }
+    }
+
+    /** What plays from all the stations goes on with those near it once their list closes: they aren't all kept for it. */
+    private void keepNear(List<Channel> all) {
+        for (Pane p : panes) {
+            if (p.playlist == all) {
+                int from = nearFrom(p.playIndex);
+                p.playlist = near(all, from);
+                if (p.playIndex >= 0) p.playIndex -= from;
+            }
+            if (p.prevPlaylist == all) {
+                int from = nearFrom(p.prevPlayIndex);
+                p.prevPlaylist = near(all, from);
+                if (p.prevPlayIndex >= 0) p.prevPlayIndex -= from;
+            }
+        }
+    }
+
+    private static final int NEAR = 500;
+
+    private static int nearFrom(int index) {
+        return Math.max(0, index - NEAR);
+    }
+
+    /** A list of its own of the stations from {@link #nearFrom} on, as many after the one it is for as before it. */
+    private static List<Channel> near(List<Channel> all, int from) {
+        return new ArrayList<>(all.subList(from, Math.min(all.size(), from + 2 * NEAR)));
+    }
+
+    /**
+     * Another page of the list on screen: merged into it A to Z, as sorting thousands of stations again on every page
+     * froze the screen while a video was playing. The highlight stays on its station.
+     *
+     * @return whether the filters let any of it through
+     */
+    private boolean addPage(List<Channel> page) {
+        List<Channel> filtered = filterDisplayChannels(page);
+        if (filtered == null || filtered.isEmpty()) return false;
+        Channel keep = selectedChannel();
+        replaceShown(withPage(shown, filtered));
+        if (sortableGroup()) {
+            int idx = keep != null ? shown.indexOf(keep) : -1;
+            if (idx >= 0) selectInPlace(channelList, idx + shownCountries.size());
+        }
+        checkPlayingRow();
+        boolean emptyHadFocus = emptyText.hasFocus();
+        channelAdapter.notifyDataSetChanged();
+        updateTitle();
+        focusLoaded(emptyHadFocus); // the pages before can have held nothing the filters let through
+        return true;
     }
 
     /**
@@ -8086,6 +8278,11 @@ public class MainActivity extends Activity {
                            String emptyMessage) {
         // Filled again (refill): the rows stay until the new ones come, and the highlight then goes back to its row.
         final ListCursor place = channelAdapter.getCount() > 0 ? refilling : null;
+        // Of all the stations as many as it takes to get to the highlight's row again, else the first part.
+        final int want = place == null ? 1 : Math.max(1, channelList.getSelectedItemPosition() + 1);
+        final AllList all = allLists[0];
+        final RadioRepository.AllStations every = job.everything() ? radio.allStations() : null;
+        all.start(every);
         if (place == null) setResults(title, countries.get(), new ArrayList<>(), I18n.t("Loading…"));
         loadingMore = true;
         final boolean[] first = {true}; // touched only on the UI thread
@@ -8097,11 +8294,12 @@ public class MainActivity extends Activity {
             try {
                 String from = job.source();
                 postUi(() -> browseRadioBase.start(from));
-                job.load(radio, added -> {
+                RadioRepository.PageListener pages = added -> {
                     if (token != loadToken) return false; // user moved on; stop downloading
                     final List<Channel> page = added;
                     postUi(() -> {
                         if (token != loadToken) return;
+                        all.told += page.size();
                         if (first[0]) {
                             first[0] = false;
                             // The title as it is now: the countries may have come since, naming the chosen one.
@@ -8117,21 +8315,8 @@ public class MainActivity extends Activity {
                             updateTitle();
                             randomOnceLoaded(token);
                         } else if (!page.isEmpty()) {
-                            List<Channel> filtered = filterDisplayChannels(page);
-                            if (filtered == null || filtered.isEmpty()) return;
                             Channel keep = selectedChannel();
-                            // Merge each page into the sorted list: re-sorting thousands of stations on
-                            // every page froze the screen while a video was playing.
-                            replaceShown(withPage(shown, filtered));
-                            if (sortableGroup()) {
-                                int idx = keep != null ? shown.indexOf(keep) : -1;
-                                if (idx >= 0) selectInPlace(channelList, idx + shownCountries.size());
-                            }
-                            checkPlayingRow();
-                            boolean emptyHadFocus = emptyText.hasFocus();
-                            channelAdapter.notifyDataSetChanged();
-                            updateTitle();
-                            focusLoaded(emptyHadFocus); // the pages before can have held nothing the filters let through
+                            if (!addPage(page)) return;
                             if (keep != meanwhile[0]) back[0] = null; // the viewer has moved on
                             int row = back[0] == null ? -1 : back[0].find(shownCountries, shown);
                             if (row >= 0) {
@@ -8141,7 +8326,9 @@ public class MainActivity extends Activity {
                         }
                     });
                     return true;
-                }, feed(browseRadioBase, from));
+                };
+                if (every != null) every.load(0, want, pages); // not into the base: no picker can count by a part of them
+                else job.load(radio, pages, feed(browseRadioBase, from));
             } catch (Exception e) {
                 if (token == loadToken) Diagnostics.log("Stations couldn't be loaded: " + e);
                 err = I18n.t("Couldn't load this list.\nCheck the internet connection and try again.");
@@ -8149,9 +8336,11 @@ public class MainActivity extends Activity {
             final String fe = err;
             postUi(() -> {
                 if (token != loadToken) return;
-                if (fe == null) browseRadioBase.done(job.source());
+                all.loading = false;
+                if (fe == null && every == null) browseRadioBase.done(job.source());
                 if (first[0] && place != null && fe != null) { // what was listed stays
                     first[0] = loadingMore = false;
+                    all.start(null); // nor does more of it come: the next part would be the first again
                     updateTitle();
                     toast(I18n.t("Couldn't load the rest of this list"));
                 } else if (first[0]) {
@@ -8169,6 +8358,7 @@ public class MainActivity extends Activity {
                     if (fe != null) toast(I18n.t("Couldn't load the rest of this list"));
                 }
                 focusChannelsWhenLoaded = false; // nothing more comes to wait for
+                loadFurther(false);
             });
         });
     }
@@ -8497,12 +8687,12 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Random in Search & browse or the pop-up picks from the list in use. For radio with no search, page or
-     * filter, that list is only a start, so it picks from the popular stations instead when nothing is listed.
-     * A group's Random is only there with stations listed: it picks from the group.
+     * Whether Random in Search & browse or the pop-up picks from every station there is: when the list in use is all
+     * of them (Radio's with no search and no filter), of which only a part is loaded. Otherwise it picks from the list
+     * in use: a group's Random plays something from the group.
      */
-    private boolean randomFromPopular(boolean radio, boolean searched) {
-        return radio && !searched && radioBrowse.country() == null && radioBrowse.genre() == null;
+    private boolean randomFromAll(boolean pop) {
+        return allLists[pop ? 1 : 0].from != null;
     }
 
     /** Why Random can't play anything from these, or null when it can. */
@@ -8514,27 +8704,22 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    /** Random for radio: from the stations listed, or from the popular ones while nothing is. */
-    private void playRandomStation(List<Channel> listed) {
-        if (!listed.isEmpty()) {
-            playRandom(listed);
-            return;
-        }
-        String lang = broadcastLang();
-        boolean prime = primeOnly(), added = addedOnly(true);
-        int token = loadToken;
+    /** Random for radio with no filter: one of all the stations, or of those listed when the directory can't be reached. */
+    private void playRandomStation(boolean pop) {
+        List<Channel> listed = pop ? new ArrayList<>(splitPickerChannels) : shown;
+        int token = loadToken, total = stationsIn(radioCountries);
         runBg(() -> {
-            List<Channel> found;
+            List<Channel> found = Collections.emptyList();
             try {
-                found = added ? radio.added() : prime ? radio.widely(lang) : lang.equals("any") ? radio.popular() : radio.byLanguage(lang);
+                if (total > 0) found = radio.someOfAll(total, random);
             } catch (IOException e) {
-                found = null;
+                Diagnostics.log("Random couldn't ask for a station: " + e);
             }
-            List<Channel> result = found;
-            postUi(() -> {
-                if (stopped || !radioMode || token != loadToken || anyOverlayShowing()) return; // moved on meanwhile
-                if (result == null) toast(I18n.t("Couldn't reach the radio directory"));
-                else playRandom(notePrimeList(filterChannels(result, true, lang, prime, added, null), true));
+            List<Channel> result = found.isEmpty() ? listed : found;
+            postUi(() -> { // unless the viewer moved on meanwhile
+                if (stopped || (pop ? !fullscreen : !radioMode || token != loadToken) || anyOverlayShowing()) return;
+                if (result.isEmpty()) toast(I18n.t("Couldn't reach the radio directory"));
+                else playRandom(result);
             });
         });
     }
@@ -8562,9 +8747,20 @@ public class MainActivity extends Activity {
     /** The addresses of the streams multi-view's panes played when WorldTV was left, while they are opened again; or null. */
     private org.json.JSONArray reopening;
 
+    /**
+     * Start in's choices: where it was left, a mode (on Search & browse), or a mode's Groups page (owner, 2026-12-28:
+     * "add startup options from TV Groups and Radio Groups").
+     */
+    private static final String[] START_IN = {"left", "tv", "radio", "tvGroups", "radioGroups"};
+
     private boolean startsWhereLeft() {
         String mode = setting("startMode", "left");
-        return !mode.equals("tv") && !mode.equals("radio"); // "last" of older versions too
+        return mode.equals("left") || !Arrays.asList(START_IN).contains(mode); // "last" of older versions too
+    }
+
+    /** Whether this start opens on the Groups page, as Start in says: never a screen that is only built anew. */
+    private boolean startsInGroups() {
+        return !comesBack() && setting("startMode", "left").endsWith("Groups");
     }
 
     /**
@@ -10018,12 +10214,24 @@ public class MainActivity extends Activity {
      * @param stream the one to add, or -1 to ask when there are several
      * @param after  runs when something changed
      */
+    /**
+     * Which of a channel's streams, then that stream's groups. BACK in the groups shows the streams again, on the one
+     * that was chosen, and only BACK there closes it all (owner, 2026-12-28: "it should take you back to the stream
+     * selection pop-up, not close the pop-up all together").
+     */
+    private void streamThenGroups(Channel c, List<Integer> streams, int at, View returnTo, Runnable after) {
+        pickStream(c, streams, at, returnTo, chosen -> {
+            listPickerBack = () -> streamThenGroups(c, streams, chosen, returnTo, after); // before its keys are written
+            showGroupsOf(c, chosen, returnTo, after);
+        });
+    }
+
     private void showGroupsOf(Channel c, int stream, View returnTo, Runnable after) {
         // A group holds a stream, not the channel (owner): with several, which one first, then its groups.
         if (stream < 0 && c.sources.size() > 1) {
             List<Integer> streams = c.streams(-1);
             if (streams.size() != 1) {
-                pickStream(c, streams, returnTo, chosen -> showGroupsOf(c, chosen, returnTo, after));
+                streamThenGroups(c, streams, chosenStream(c), returnTo, after);
                 return;
             }
             stream = streams.get(0);
@@ -11015,7 +11223,7 @@ public class MainActivity extends Activity {
                 p.place(a[0] - b[0], a[1] - b[1], Math.max(1, slot.getWidth()), Math.max(1, slot.getHeight()), PREVIEW_CAPTION_SP);
             }
         }
-        syncHealth();
+        syncReadings();
     }
 
     // ------------------------------------------------------------------ stream health
@@ -11046,22 +11254,44 @@ public class MainActivity extends Activity {
         return StreamHealth.corner(setting("healthCorner", StreamHealth.DEFAULT_CORNER));
     }
 
+    /** The gap (dp) between a tile of readings and the screen's edges, and between two tiles in one corner. */
+    private static final int READINGS_MARGIN_DP = 14, READINGS_GAP_DP = 8;
+
+    /** A tile of readings in a corner of the screen, hidden until it is asked for: Stream health's and Device status' look. */
+    private TextView readingsTile(String corner) {
+        TextView tile = text(12, TEXT, false);
+        tile.setBackground(round(Palette.alpha(BG, 0xB3), 0x33FFFFFF, dp(1)));
+        tile.setPadding(dp(10), dp(6), dp(10), dp(6));
+        tile.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(WRAP, WRAP, StreamHealth.gravity(corner));
+        int margin = dp(READINGS_MARGIN_DP);
+        lp.setMargins(margin, margin, margin, margin);
+        root.addView(tile, lp);
+        return tile;
+    }
+
     private void buildHealthTile() {
-        healthTile = text(12, TEXT, false);
-        healthTile.setBackground(round(Palette.alpha(BG, 0xB3), 0x33FFFFFF, dp(1)));
-        healthTile.setPadding(dp(10), dp(6), dp(10), dp(6));
-        healthTile.setVisibility(View.GONE);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.END);
-        lp.setMargins(dp(14), dp(14), dp(14), dp(14));
-        root.addView(healthTile, lp);
+        healthTile = readingsTile(StreamHealth.DEFAULT_CORNER);
         // Its size follows the readings: it moves out of the way of what is near it again.
         healthTile.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (multiView() && healthTile.getLineCount() > healthMinLines) {
                 healthMinLines = healthTile.getLineCount();
                 healthTile.setMinLines(healthMinLines);
             }
-            liftHealth();
+            liftReadings();
         });
+        deviceTile = readingsTile(DeviceStatus.DEFAULT_CORNER);
+        deviceTile.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            // As wide as it has been: a reading that gets a digit shorter doesn't make it jump.
+            if (deviceShowing && r - l > deviceTile.getMinWidth()) deviceTile.setMinWidth(r - l);
+            liftReadings();
+        });
+    }
+
+    /** Both tiles of readings follow the screen: they show only in full screen while WorldTV is on screen. */
+    private void syncReadings() {
+        syncHealth();
+        syncDevice();
     }
 
     /** Readings show, and are sampled, only in full screen while WorldTV is on screen: for the highlighted stream. */
@@ -11072,19 +11302,132 @@ public class MainActivity extends Activity {
         healthPane = shown;
         if (shown == null) {
             healthTile.setVisibility(View.GONE);
+            liftReadings(); // Device status, when it was beside these, goes back to its corner
             return;
         }
         placeHealth();
         healthTile.setVisibility(View.VISIBLE);
         healthTick.run();
-        liftHealth();
+        liftReadings();
+    }
+
+    // ------------------------------------------------------------------ device status
+
+    /**
+     * Device status is a tile like Stream health's, for the TV itself (CPU, memory, network, storage, heat): one for
+     * the whole screen, in its own corner. Stream health never moves for it: in the same corner, Device status goes
+     * below it at the top and above it at the bottom.
+     */
+    private TextView deviceTile;
+    private final DeviceStatus device = new DeviceStatus();
+    /** The tile shows and is being sampled; it is in Stream health's corner, where it is at least as wide. */
+    private boolean deviceShowing, deviceShared;
+
+    private final Runnable deviceTick = new Runnable() {
+        @Override
+        public void run() {
+            sampleDevice();
+            ui.postDelayed(this, DeviceStatus.EVERY_MS);
+        }
+    };
+
+    private boolean deviceShown() {
+        return on("device", false);
+    }
+
+    private String deviceCorner() {
+        return StreamHealth.corner(setting("deviceCorner", DeviceStatus.DEFAULT_CORNER), DeviceStatus.DEFAULT_CORNER);
+    }
+
+    /** Device status shows, and is sampled, only in full screen while WorldTV is on screen: it is the TV's, whatever plays. */
+    private void syncDevice() {
+        boolean show = deviceShown() && fullscreen && !stopped;
+        if (show != deviceShowing) {
+            deviceShowing = show;
+            ui.removeCallbacks(deviceTick);
+            if (!show) {
+                deviceTile.setVisibility(View.GONE);
+                deviceTile.setMinWidth(0);
+                device.suspend(); // its next sample starts anew
+                return;
+            }
+            deviceTile.setVisibility(View.VISIBLE);
+            deviceTick.run();
+        }
+        placeDevice();
+    }
+
+    /** Reads the TV once, into the Device status tile. Called only while it shows. */
+    private void sampleDevice() {
+        device.sample(this);
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
+        readingsTitle(b, "Device status", device.state.label, device.state.color);
+        for (Map.Entry<String, String> row : device.rows.entrySet()) readingsRow(b, row.getKey(), row.getValue());
+        UiWrites.setIfChanged(deviceTile, b);
+    }
+
+    /** Its corner, or the one across from it while a pop-up covers the right side; never wider than half the screen. */
+    private void placeDevice() {
+        if (!deviceShowing) return;
+        int screen = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        int widest = DeviceStatus.maxWidth(screen, dp(READINGS_MARGIN_DP), dp(READINGS_GAP_DP));
+        if (deviceTile.getMaxWidth() != widest) {
+            deviceTile.setMinWidth(0);
+            deviceTile.setMaxWidth(widest);
+        }
+        int gravity = StreamHealth.gravity(StreamHealth.shownCorner(deviceCorner(), rightCovered()));
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) deviceTile.getLayoutParams();
+        if (lp.gravity != gravity) {
+            lp.gravity = gravity;
+            deviceTile.setMinWidth(0); // another corner: as wide as its own readings again
+            deviceTile.setLayoutParams(lp);
+        }
+        liftReadings();
+    }
+
+    /** A tile's first line: what it is, in bold, then how things are, in that state's colour. */
+    private static void readingsTitle(android.text.SpannableStringBuilder b, String name, String state, int color) {
+        b.append(I18n.t(name), new android.text.style.StyleSpan(Typeface.BOLD), 0);
+        b.append("  ");
+        b.append("● " + I18n.t(state), new android.text.style.ForegroundColorSpan(color), 0);
+    }
+
+    /** A reading on a line of its own: its name (already in the menu language), muted, then its value. Nothing for no value. */
+    private static void readingsRow(android.text.SpannableStringBuilder b, String name, String value) {
+        if (value == null || value.isEmpty()) return;
+        b.append('\n');
+        b.append(name, new android.text.style.ForegroundColorSpan(MUTED), 0);
+        b.append("  ").append(value);
+    }
+
+    /** The options or the channel pop-up cover the right side: tiles of readings there show across from it meanwhile. */
+    private boolean rightCovered() {
+        return quickMenuShowing() || splitPickerShowing();
+    }
+
+    /** How far from its left the screen is free for readings: all of it, or up to the pop-up on the right while one is open. */
+    private int freeWidth() {
+        FrameLayout over = quickMenuShowing() ? quickMenuOverlay : splitPickerShowing() ? splitPickerOverlay : null;
+        if (over == null) return root.getWidth();
+        FrameLayout.LayoutParams panel = (FrameLayout.LayoutParams) over.getChildAt(0).getLayoutParams(); // sidePanel's
+        return root.getWidth() - panel.width - panel.rightMargin;
+    }
+
+    /** A tile of readings is chosen for this corner. */
+    private boolean readingsIn(String corner) {
+        return healthShown() && healthCorner().equals(corner) || deviceShown() && deviceCorner().equals(corner);
+    }
+
+    /** A pop-up came to cover the right side, or left it: both tiles go to where they show now. */
+    private void placeReadings() {
+        placeHealth();
+        placeDevice();
     }
 
     /** The readings' corner, or the one across from it while the options or the channel pop-up cover the right side. */
     private void placeHealth() {
         if (healthPane == null) return; // not showing
-        boolean covered = quickMenuShowing() || splitPickerShowing();
-        int gravity = StreamHealth.gravity(covered ? healthCorner().replace("right", "left") : healthCorner());
+        int gravity = StreamHealth.gravity(StreamHealth.shownCorner(healthCorner(), rightCovered()));
         boolean multi = multiView();
         int width = multi ? Math.min(dp(StreamHealth.MULTI_VIEW_WIDTH_DP),
                 root.getWidth() > 0 ? Math.max(dp(200), root.getWidth() * 2 / 5) : dp(StreamHealth.MULTI_VIEW_WIDTH_DP)) : WRAP;
@@ -11115,51 +11458,126 @@ public class MainActivity extends Activity {
     /** Captions and readings move out of the way of the bars that come and go. */
     private void liftOverlays() {
         liftCaptions();
-        liftHealth();
+        liftReadings();
     }
 
     /**
      * Readings stay in their corner of the screen, moved only out of the way of what comes and goes there:
-     * the info bar below, and in multi-view the streams' names at their top left.
+     * the info bar below, and in multi-view the streams' names at their top left. Stream health first, as if it
+     * were alone: Device status never moves it.
      */
-    private void liftHealth() {
-        if (healthTile == null) return; // still being built
+    private void liftReadings() {
+        if (healthTile == null || deviceTile == null) return; // still being built
         float shift = 0;
         if (healthTile.getVisibility() == View.VISIBLE) {
             if (healthCorner().startsWith("bottom")) {
-                View below = multiView() ? splitBar : infoBar;
-                if (below != null && below.getVisibility() == View.VISIBLE) shift = -below.getHeight();
+                View below = barBelow();
+                if (below != null) shift = -below.getHeight();
+                // Over the name of a stream it would cover there (multi-view's small streams), when there is room above it.
+                beside.clear();
+                namesShown();
+                float[] tile = {healthTile.getLeft(), healthTile.getTop(), healthTile.getRight(), healthTile.getBottom()};
+                float over = DeviceStatus.clear(tile, shift, true, beside, false);
+                if (DeviceStatus.fits(tile, over, 0, root.getHeight())) shift = over;
             } else {
-                for (int i = 0; i < splitCount && multiView(); i++) {
-                    View box = panes[i].box, name = panes[i].badge;
-                    if (name.getVisibility() != View.VISIBLE) continue;
-                    float left = box.getX() + name.getLeft(), top = box.getY() + name.getTop();
-                    float right = box.getX() + name.getRight(), bottom = box.getY() + name.getBottom();
-                    if (left < healthTile.getRight() && right > healthTile.getLeft()
-                            && top < healthTile.getBottom() && bottom > healthTile.getTop()) {
-                        shift = Math.max(shift, bottom + dp(6) - healthTile.getTop());
+                beside.clear();
+                namesShown();
+                for (float[] name : beside) {
+                    if (name[0] < healthTile.getRight() && name[2] > healthTile.getLeft()
+                            && name[1] < healthTile.getBottom() && name[3] > healthTile.getTop()) {
+                        shift = Math.max(shift, name[3] + name[4] - healthTile.getTop());
                     }
                 }
             }
         }
         if (healthTile.getTranslationY() != shift) healthTile.setTranslationY(shift);
+        liftDevice();
     }
 
-    private void addHealthRows() {
-        quickRow(option("Stream health"), I18n.t(healthShown() ? "Shown" : "Hidden"), () -> showHealthMenu(0));
+    /** The bar along the bottom of full screen while it is up (the channel's, or multi-view's keys); null otherwise. */
+    private View barBelow() {
+        View below = multiView() ? splitBar : infoBar;
+        return below != null && below.getVisibility() == View.VISIBLE ? below : null;
+    }
+
+    /** What a tile of readings may not cover, each {left, top, right, bottom, the gap to keep}; filled anew for each. */
+    private final List<float[]> beside = new ArrayList<>();
+
+    private void keepClearOf(View v, float x, float y, int gap) {
+        if (v.getVisibility() == View.VISIBLE && v.getWidth() > 0) beside.add(new float[]{x, y, x + v.getWidth(), y + v.getHeight(), gap});
+    }
+
+    /** Multi-view's names of its streams, those that show, are kept clear of. */
+    private void namesShown() {
+        for (int i = 0; i < splitCount && multiView(); i++) {
+            View box = panes[i].box, name = panes[i].badge;
+            keepClearOf(name, box.getX() + name.getLeft(), box.getY() + name.getTop(), dp(6));
+        }
+    }
+
+    /**
+     * Device status goes where Stream health, the streams' names, the channel's badges and the bar along the bottom
+     * leave it room: from its corner it steps past whatever it would cover (down from a top corner, up from a
+     * bottom one), and where that column has no room for it, beside the column (DeviceStatus.place). With no room
+     * there either it waits unseen, still read, and is back as soon as there is room. In Stream health's corner it
+     * is at least as wide.
+     */
+    private void liftDevice() {
+        if (!deviceShowing) return;
+        String at = StreamHealth.shownCorner(deviceCorner(), rightCovered());
+        boolean bottom = at.startsWith("bottom"), health = healthTile.getVisibility() == View.VISIBLE;
+        beside.clear();
+        if (health) keepClearOf(healthTile, healthTile.getX(), healthTile.getY(), dp(READINGS_GAP_DP));
+        namesShown();
+        for (int i = 0; i < infoBadges.getChildCount() && infoBadges.getVisibility() == View.VISIBLE; i++) {
+            View badge = infoBadges.getChildAt(i);
+            keepClearOf(badge, infoBadges.getX() + badge.getLeft(), infoBadges.getY() + badge.getTop(), dp(6));
+        }
+        View below = barBelow();
+        float[] tile = {deviceTile.getLeft(), deviceTile.getTop(), deviceTile.getRight(), deviceTile.getBottom()};
+        float start = bottom && below != null ? -below.getHeight() : 0;
+        float[] to = DeviceStatus.place(tile, start, bottom, at.endsWith("right"), beside, dp(READINGS_GAP_DP),
+                new float[]{0, 0, freeWidth(), below != null ? below.getY() : root.getHeight()});
+        float sideways = to == null ? 0 : to[0], down = to == null ? start : to[1];
+        if (deviceTile.getTranslationX() != sideways) deviceTile.setTranslationX(sideways);
+        if (deviceTile.getTranslationY() != down) deviceTile.setTranslationY(down);
+        int see = to != null ? View.VISIBLE : View.INVISIBLE;
+        if (deviceTile.getVisibility() != see) deviceTile.setVisibility(see);
+        boolean shared = health && at.equals(StreamHealth.shownCorner(healthCorner(), rightCovered()));
+        if (deviceShared && !shared) deviceTile.setMinWidth(0); // by itself again: as wide as its own readings
+        deviceShared = shared;
+        int least = shared ? Math.min(healthTile.getWidth(), deviceTile.getMaxWidth()) : 0;
+        if (deviceTile.getMinWidth() < least) deviceTile.setMinWidth(least);
+    }
+
+    /** A tile of readings' row in the options: whether it shows; OK opens its own rows. */
+    private void addReadingsRow(String name, boolean shown, Runnable open) {
+        quickRow(option(name), I18n.t(shown ? "Shown" : "Hidden"), open);
     }
 
     /** Stream health's own submenu, like Closed captions: the same rows as in Settings. */
     private void showHealthMenu(int focus) {
-        openSubMenu(option("Stream health"), this::showHealthMenu);
-        boolean shown = healthShown();
-        quickRow(I18n.t("Stream health"), I18n.t(shown ? "Shown" : "Hidden"), () -> {
-            prefs.edit().putString("set_health", shown ? "off" : "on").apply();
-            syncHealth();
+        showReadingsMenu("Stream health", "Stream health position", "health", healthShown(), healthCorner(),
+                this::syncHealth, this::showHealthMenu, this::chooseHealthCorner, focus);
+    }
+
+    /** Device status' own submenu, as Stream health's. */
+    private void showDeviceMenu(int focus) {
+        showReadingsMenu("Device status", "Device status position", "device", deviceShown(), deviceCorner(),
+                this::syncDevice, this::showDeviceMenu, this::chooseDeviceCorner, focus);
+    }
+
+    /** A tile of readings' rows in the options: shown or hidden (kept as {@code key}), and its corner. */
+    private void showReadingsMenu(String name, String position, String key, boolean shown, String corner, Runnable sync,
+                                  java.util.function.IntConsumer reopen, Runnable chooseCorner, int focus) {
+        openSubMenu(option(name), reopen);
+        quickRow(I18n.t(name), I18n.t(shown ? "Shown" : "Hidden"), () -> {
+            prefs.edit().putString("set_" + key, shown ? "off" : "on").apply();
+            sync.run();
             refreshSettingsRows();
-            showHealthMenu(0);
+            reopen.accept(0);
         });
-        quickRow(I18n.t("Stream health position"), choiceLabel(StreamHealth.cornerName(healthCorner())), this::chooseHealthCorner);
+        quickRow(I18n.t(position), choiceLabel(StreamHealth.cornerName(corner)), chooseCorner);
         quickMenuRows.getChildAt(Math.min(focus, quickMenuRows.getChildCount() - 1)).requestFocus();
     }
 
@@ -11311,10 +11729,11 @@ public class MainActivity extends Activity {
         Pane p = active();
         Channel current = p.channel;
         if (current == null) return;
-        String number = p.playlist.size() > 1 && p.playIndex >= 0 ? (p.playIndex + 1) + "    " : "";
-        UiWrites.setIfChanged(infoName, number + current.name + (channelGroups.contains(current.key()) ? "   📁" : ""));
+        // The name alone: no number of its entry in the list in front (owner, 2026-12-28).
+        UiWrites.setIfChanged(infoName, current.name + (channelGroups.contains(current.key()) ? "   📁" : ""));
         infoBadgesUsed = 0;
-        infoBadges.setGravity(healthShown() && healthCorner().equals("top-left") ? Gravity.END : Gravity.START);
+        // The badges go where no tile of readings is: left, else right, else between the two.
+        infoBadges.setGravity(!readingsIn("top-left") ? Gravity.START : !readingsIn("top-right") ? Gravity.END : Gravity.CENTER_HORIZONTAL);
         if (p.sourceIndex >= 0 && p.sourceIndex < current.sources.size()) {
             Channel.Source source = current.sources.get(p.sourceIndex);
             if (current.sources.size() > 1) infoBadge(current.streamNumber(p.sourceIndex));
@@ -11832,14 +12251,22 @@ public class MainActivity extends Activity {
     }
 
     private void chooseHealthCorner() {
+        chooseCorner("Stream health position", "healthCorner", healthCorner(), this::syncHealth);
+    }
+
+    private void chooseDeviceCorner() {
+        chooseCorner("Device status position", "deviceCorner", deviceCorner(), this::syncDevice);
+    }
+
+    /** The list of corners for a tile of readings, kept as {@code key}. */
+    private void chooseCorner(String title, String key, String corner, Runnable sync) {
         List<String> labels = new ArrayList<>();
         for (String name : StreamHealth.CORNER_NAMES) labels.add(choiceLabel(name));
-        showQuickChoices(option("Stream health position"), labels,
-                Arrays.asList(StreamHealth.CORNERS).indexOf(healthCorner()), i -> {
-                    prefs.edit().putString("set_healthCorner", StreamHealth.CORNERS[i]).apply();
-                    syncHealth();
-                    refreshSettingsRows();
-                });
+        showQuickChoices(option(title), labels, Arrays.asList(StreamHealth.CORNERS).indexOf(corner), i -> {
+            prefs.edit().putString("set_" + key, StreamHealth.CORNERS[i]).apply();
+            sync.run();
+            refreshSettingsRows();
+        });
     }
 
     private void backFromQuickMenu() {
@@ -11882,23 +12309,34 @@ public class MainActivity extends Activity {
             play.run();
             return;
         }
-        // Hold OK on a stream: its groups, as Hold OK on a channel with one stream (owner, 2026-12-18).
-        listPickerLongPick = val -> showGroupsOf(ch, Integer.parseInt(val), returnTo, null);
+        chooseStream(ch, streams, chosenStream(ch), returnTo, play);
+    }
+
+    /** @param at the stream the highlight starts on */
+    private void chooseStream(Channel ch, List<Integer> streams, int at, View returnTo, Runnable play) {
+        // Hold OK on a stream: its groups, as Hold OK on a channel with one stream (owner, 2026-12-18). BACK there
+        // shows the streams again, on that one.
+        listPickerLongPick = val -> {
+            int held = Integer.parseInt(val);
+            listPickerBack = () -> chooseStream(ch, streams, held, returnTo, play); // before its keys are written
+            showGroupsOf(ch, held, returnTo, null);
+        };
         listPickerHoldKey = I18n.t("Hold OK  ·  add to or remove from a group");
-        pickStream(ch, streams, returnTo, stream -> {
+        pickStream(ch, streams, at, returnTo, stream -> {
             rememberStream(ch, stream, true);
             play.run();
         });
     }
 
-    private void pickStream(Channel ch, List<Integer> streams, View returnTo, java.util.function.IntConsumer done) {
+    /** @param at the stream the highlight starts on */
+    private void pickStream(Channel ch, List<Integer> streams, int at, View returnTo, java.util.function.IntConsumer done) {
         List<String[]> items = new ArrayList<>();
         java.util.SortedSet<Integer> numbered = ch.streamsNumbered(streams);
         for (int i : streams) items.add(new String[]{String.valueOf(i), streamRow(ch, i, numbered), ""});
         listPickerNote = I18n.f("%d streams. They can show different programs.", items.size());
         listPickerUnmarked = true; // starts on the one chosen before, without a ✓
         // Numbered rows, not names: no letter jumps.
-        showListPicker("📡  " + ch.name, items, items.size(), String.valueOf(chosenStream(ch)),
+        showListPicker("📡  " + ch.name, items, items.size(), String.valueOf(at),
                 val -> done.accept(Integer.parseInt(val)), returnTo);
     }
 
@@ -11993,9 +12431,9 @@ public class MainActivity extends Activity {
         openSubMenu(option("Closed captions"), this::showCaptionMenu);
         quickRow(I18n.t("Show captions"), I18n.t(active().options.captions(captionsOn()) ? "On" : "Off"), this::toggleCaptionsQuick);
         for (CaptionChoice c : CaptionChoice.values()) {
-            quickRow(I18n.t(c.title), I18n.t(c.labels[captionChoice(c)]), () -> {
+            quickRow(I18n.t(c.title), choiceLabel(c.labels[captionChoice(c)]), () -> {
                 List<String> labels = new ArrayList<>();
-                for (String label : c.labels) labels.add(I18n.t(label));
+                for (String label : c.labels) labels.add(choiceLabel(label)); // a place has its icon in front, as in Settings
                 showQuickChoices(popupTitle(c.title, icon(OPTION_ICONS, "Closed captions")), labels, captionChoice(c), i -> {
                     prefs.edit().putString("set_" + c.key, c.values[i]).apply();
                     applyCaptionStyle();
@@ -12031,7 +12469,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(hideInfo);
         setInfoVisible(false);
         quickMenuOverlay.setVisibility(View.VISIBLE);
-        placeHealth();
+        placeReadings();
         populateQuickMenu(row);
     }
 
@@ -12175,7 +12613,6 @@ public class MainActivity extends Activity {
                 });
             }
         }
-        addHealthRows();
         if (active().hasPrevious()) {
             Channel prev = active().prevChannel;
             String flag = prev.country != null && prev.country.length() == 2 ? Util.flag(prev.country) + " " : "";
@@ -12188,6 +12625,9 @@ public class MainActivity extends Activity {
         int left = sleepMinutesLeft();
         quickRow(option("Sleep timer"),
                 left > 0 ? I18n.f("%d min left", left) : I18n.t("Off"), this::chooseSleepTimer);
+        // The two tiles of readings end the list, Stream health right above Device status (owner, 2026-12-28).
+        addReadingsRow("Stream health", healthShown(), () -> showHealthMenu(0));
+        addReadingsRow("Device status", deviceShown(), () -> showDeviceMenu(0));
     }
 
     /** BACK in the picker then returns to the row it was opened from. */
@@ -12228,7 +12668,7 @@ public class MainActivity extends Activity {
         choiceReturnRow = subMenuReturnRow = -1;
         subMenu = null;
         quickMenuOverlay.setVisibility(View.GONE);
-        placeHealth();
+        placeReadings();
         if (fullscreen) playerFocus.requestFocus();
     }
 
@@ -12345,6 +12785,7 @@ public class MainActivity extends Activity {
             box.setVisibility(View.GONE);
             box.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 if (r - l != or - ol || b - t != ob - ot) v.post(this::fit);
+                if (l != ol || t != ot) liftOverlays(); // it moved, its name with it: readings and captions keep clear of where the name is now
             });
             root.addView(box, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
         }
@@ -12365,6 +12806,7 @@ public class MainActivity extends Activity {
             if (channel != null && !channel.key().equals(next.key())) leave(this);
             playlist = list;
             playIndex = index;
+            if (list == shown) loadFurther(false, index + shownCountries.size());
             recordPlayTime(); // close out the time for the channel being left
             playTime.chosen();
             channel = next;
@@ -13257,9 +13699,7 @@ public class MainActivity extends Activity {
                     p.getPlayWhenReady(), p.isPlaying(), paused);
             long buffering = health.track(state, SystemClock.uptimeMillis());
             android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
-            b.append(I18n.t("Stream health"), new android.text.style.StyleSpan(Typeface.BOLD), 0);
-            b.append("  ");
-            b.append("● " + I18n.t(state.label), new android.text.style.ForegroundColorSpan(state.color), 0);
+            readingsTitle(b, "Stream health", state.label, state.color);
             // With several streams on screen, which one these are.
             if (multiView() && channel != null) b.append('\n').append(channel.name, new android.text.style.StyleSpan(Typeface.BOLD), 0);
             if (p != null) {
@@ -13294,10 +13734,7 @@ public class MainActivity extends Activity {
         }
 
         private void healthRow(android.text.SpannableStringBuilder b, String label, String value) {
-            if (value == null || value.isEmpty()) return;
-            b.append('\n');
-            b.append(I18n.t(label), new android.text.style.ForegroundColorSpan(MUTED), 0);
-            b.append("  ").append(value);
+            readingsRow(b, I18n.t(label), value);
         }
 
         void resetTracks() {
@@ -13697,7 +14134,7 @@ public class MainActivity extends Activity {
         recordPlayTime();
         updateNowPlaying();
         panes[0].screenChanged();
-        syncHealth();
+        syncReadings();
         if (!fullscreen) {
             checkPlayingRow();
             refreshVisibleChannelRows(channelList, shownCountries, shown, ROW_PLAYING, null);
@@ -13733,12 +14170,12 @@ public class MainActivity extends Activity {
 
     /** Random on the pop-up's Search tab: one of the channels its search and filters leave, for the active pane. */
     private void playRandomFromPicker() {
-        List<Channel> pool = new ArrayList<>(splitPickerChannels);
-        if (randomFromPopular(splitPickerRadio, !filterQuery(true).isEmpty())) {
+        if (randomFromAll(true)) {
+            playRandomStation(true); // before the pop-up lets go of its list
             hideSplitPicker();
-            playRandomStation(pool);
             return;
         }
+        List<Channel> pool = new ArrayList<>(splitPickerChannels);
         if (pool.isEmpty() && pickerLoading) { // the stations arrive a moment later, as in Search & browse
             pickerRandomWait.on(splitPickerLoad);
             return;
@@ -13812,8 +14249,7 @@ public class MainActivity extends Activity {
 
     /** Random on Search & browse (its only place, owner 2026-12-17): one of what its search and filters leave. */
     private void playRandomHere() {
-        boolean searched = !filterQuery(false).isEmpty();
-        if (randomFromPopular(radioMode, searched)) playRandomStation(shown);
+        if (randomFromAll(false)) playRandomStation(false);
         else if (loadingMore && shown.isEmpty()) randomWait.on(loadToken); // the stations arrive a moment later
         else playRandom(shown);
     }
@@ -13942,9 +14378,10 @@ public class MainActivity extends Activity {
                 else choosePickerCountry(g.id, true);
                 return;
             }
-            int at = position - splitPickerCountries.size();
-            if (at >= splitPickerChannels.size()) return;
-            List<Channel> copy = new ArrayList<>(splitPickerChannels);
+            int row = position - splitPickerCountries.size();
+            if (row >= splitPickerChannels.size()) return;
+            int from = allLists[1].from == null ? 0 : nearFrom(row), at = row - from; // as keepNear
+            List<Channel> copy = allLists[1].from == null ? new ArrayList<>(splitPickerChannels) : near(splitPickerChannels, from);
             boolean filtered = splitPickerTab == TAB_BROWSE;
             chooseStream(copy.get(at), splitPickerList, () -> {
                 tieToGroup(copy, at, true);
@@ -13958,6 +14395,12 @@ public class MainActivity extends Activity {
                     play(copy, at, false);
                 }
             });
+        });
+        splitPickerList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                loadFurther(true, position);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
         listWrap.addView(splitPickerList, new FrameLayout.LayoutParams(MATCH, MATCH));
         listWrap.addView(splitPickerEmpty, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -14018,7 +14461,7 @@ public class MainActivity extends Activity {
             if (at >= 0) splitPickerList.setSelection(at);
         }
         splitPickerOverlay.setVisibility(View.VISIBLE);
-        placeHealth();
+        placeReadings();
         if (splitPickerAdapter.getCount() > 0) {
             splitPickerList.requestFocus();
         } else {
@@ -14030,7 +14473,7 @@ public class MainActivity extends Activity {
         if (!splitPickerShowing()) return;
         hideKeyboard();
         splitPickerOverlay.setVisibility(View.GONE);
-        placeHealth();
+        placeReadings();
         pickerFocusWhenLoaded = false;
         splitPickerLoad++;
         pickerPill.cancel();
@@ -14046,6 +14489,7 @@ public class MainActivity extends Activity {
      * again (found 2026-12-26). It is filled again when it opens.
      */
     private void letGoOfPickerLists() {
+        allLists[1].start(null);
         if (!splitPickerChannels.isEmpty() || !splitPickerCountries.isEmpty()) {
             splitPickerChannels.clear();
             splitPickerCountries.clear();
@@ -14166,6 +14610,7 @@ public class MainActivity extends Activity {
 
     private void refreshSplitPickerList() {
         pickerPill.cancel();
+        allLists[1].start(null);
         pickerLoading = false;
         pickerListOld = false;
         splitPickerChannels.clear();
@@ -14223,6 +14668,9 @@ public class MainActivity extends Activity {
             RadioBrowse.Query query = radioBrowse.query(q, lang, primeOnly(), addedOnly(true));
             String from = query.source();
             pickerRadioBase.start(from);
+            AllList all = allLists[1];
+            RadioRepository.AllStations every = query.everything() ? radio.allStations() : null;
+            all.start(every);
             pickerLoading = true;
             splitPickerCountries.addAll(matchCountries(q));
             UiWrites.setIfChanged(splitPickerEmpty, I18n.t("Loading…"));
@@ -14232,34 +14680,15 @@ public class MainActivity extends Activity {
                     if (load != splitPickerLoad) return false;
                     postUi(() -> {
                         if (load != splitPickerLoad || !splitPickerShowing()) return;
-                        List<Channel> matches = filterChannels(added, true, lang, primeOnly(), addedOnly(true), current());
-                        if (matches.isEmpty()) return;
-                        boolean first = splitPickerChannels.isEmpty();
-                        ListCursor cursor = new ListCursor(splitPickerCountries, splitPickerChannels,
-                                splitPickerList.getSelectedItemPosition());
-                        List<Channel> merged = withPageAToZ(splitPickerChannels, matches);
-                        addNewCountries(q);
-                        splitPickerChannels.clear(); // played from a copy of it, never from this one
-                        splitPickerChannels.addAll(merged);
-                        splitPickerAdapter.notifyDataSetChanged();
-                        if (pickerFocusWhenLoaded) {
-                            pickerFocusWhenLoaded = false;
-                            // Not from a list of choices opened meanwhile: its keys would act on the stations under it.
-                            if (!overPicker()) splitPickerList.requestFocus();
-                        }
-                        if (!first) splitPickerList.setSelection(cursor.resolve(splitPickerCountries, splitPickerChannels));
-                        else if (!splitPickerList.hasFocus()) restorePickerPosition();
-                        else {
-                            int index = indexOf(splitPickerChannels, current());
-                            if (index >= 0) splitPickerList.setSelection(index + splitPickerCountries.size());
-                        }
-                        if (first) pickerRandomOnceLoaded(load);
+                        all.told += added.size();
+                        if (addPickerPage(added, q)) pickerRandomOnceLoaded(load);
                     });
                     return true;
                 };
                 boolean loaded = false;
                 try {
-                    query.load(radio, page, feed(pickerRadioBase, from));
+                    if (every != null) every.load(0, 1, page); // as in loadPaged
+                    else query.load(radio, page, feed(pickerRadioBase, from));
                     loaded = true;
                 } catch (IOException ignored) {
                     // Keep pages already shown if the directory becomes unavailable.
@@ -14267,12 +14696,14 @@ public class MainActivity extends Activity {
                 boolean complete = loaded;
                 postUi(() -> {
                     if (load != splitPickerLoad) return;
-                    pickerLoading = false;
-                    if (complete) pickerRadioBase.done(from);
+                    all.loading = pickerLoading = false;
+                    if (complete && every == null) pickerRadioBase.done(from);
                     if (splitPickerShowing()) {
                         UiWrites.setIfChanged(splitPickerEmpty, q.isEmpty() && complete ? nothingListed(true, "No stations here.") : I18n.t("No stations here."));
                         if (addNewCountries(q)) splitPickerAdapter.notifyDataSetChanged(); // no station matched, but a country does
+                        else updatePickerCount();
                         pickerRandomOnceLoaded(load); // says nothing was found
+                        loadFurther(true);
                     }
                 });
             });
@@ -14281,6 +14712,31 @@ public class MainActivity extends Activity {
         splitPickerChannels.addAll(recents.list(true, recentLimit()));
         UiWrites.setIfChanged(splitPickerEmpty, nothingRecent(true));
         splitPickerAdapter.notifyDataSetChanged();
+    }
+
+    /** Another page of the pop-up's stations, as {@link #addPage}. @return whether these are the first in its list */
+    private boolean addPickerPage(List<Channel> page, String q) {
+        List<Channel> matches = filterChannels(page, true, broadcastLang(), primeOnly(), addedOnly(true), current());
+        if (matches.isEmpty()) return false;
+        boolean first = splitPickerChannels.isEmpty();
+        ListCursor cursor = new ListCursor(splitPickerCountries, splitPickerChannels, splitPickerList.getSelectedItemPosition());
+        List<Channel> merged = withPageAToZ(splitPickerChannels, matches);
+        addNewCountries(q);
+        splitPickerChannels.clear(); // played from a copy of it, never from this one
+        splitPickerChannels.addAll(merged);
+        splitPickerAdapter.notifyDataSetChanged();
+        if (pickerFocusWhenLoaded) {
+            pickerFocusWhenLoaded = false;
+            // Not from a list of choices opened meanwhile: its keys would act on the stations under it.
+            if (!overPicker()) splitPickerList.requestFocus();
+        }
+        if (!first) selectInPlace(splitPickerList, cursor.resolve(splitPickerCountries, splitPickerChannels));
+        else if (!splitPickerList.hasFocus()) restorePickerPosition();
+        else {
+            int index = indexOf(splitPickerChannels, current());
+            if (index >= 0) splitPickerList.setSelection(index + splitPickerCountries.size());
+        }
+        return first;
     }
 
     /** With Recently added, the pop-up's country rows come with the new stations ({@link #matchCountries}); false if there are none to add. */
@@ -14661,7 +15117,11 @@ public class MainActivity extends Activity {
 
         if (listPickerShowing()) {
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
-                if (up) hideListPicker();
+                if (up) {
+                    Runnable back = listPickerBack; // one screen back: the list this one was opened from
+                    hideListPicker();
+                    if (back != null) back.run();
+                }
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_LEFT && listPickerMenu) {
@@ -15283,7 +15743,7 @@ public class MainActivity extends Activity {
         @Override
         public void notifyDataSetChanged() {
             super.notifyDataSetChanged();
-            if (pop) UiWrites.setIfChanged(splitPickerCount, listCount(splitPickerCountries, splitPickerChannels));
+            if (pop) updatePickerCount();
         }
 
         private List<Group> countries() { return pop ? splitPickerCountries : shownCountries; }

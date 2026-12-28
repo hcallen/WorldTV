@@ -347,14 +347,14 @@ public class ReloadTest {
         }
     }
 
-    /** The Prime time filter asks for many more stations than the 300 listed without it, and keeps the two lists apart. */
+    /** The Prime time filter asks for many more stations than the 300 of Popular worldwide, and keeps the two lists apart. */
     @Test
     public void thePrimeTimeFilterHasItsOwnLongerList() throws Exception {
         serve("/json/stations/search", new String[]{"[" + station("p1", "Popular One", "pop") + "]", null, null});
         RadioRepository r = radio(null, 60 * 60_000, new AtomicLong(System.currentTimeMillis()));
         for (boolean prime : new boolean[]{false, true, false, true}) {
             List<Channel> got = new ArrayList<>();
-            new RadioBrowse.Query(null, null, "", "any", prime, false).load(r, got::addAll);
+            (prime ? new RadioBrowse.Query(null, null, "", "any", true, false) : RadioBrowse.Query.popular()).load(r, got::addAll);
             assertEquals(1, got.size());
         }
         assertEquals("one download each", 2, count(full, "/json/stations/search"));

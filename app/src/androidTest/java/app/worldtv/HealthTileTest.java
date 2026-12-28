@@ -62,8 +62,7 @@ public class HealthTileTest {
                 List<String> seen = new ArrayList<>();
                 scenario.onActivity(a -> {
                     View root = (View) Reach.field(a, "root");
-                    List<TextView> tiles = new ArrayList<>();
-                    tiles(root, tiles);
+                    List<TextView> tiles = Reach.shownStarting(root, "Stream health ");
                     assertEquals("one set of readings on screen, not one a stream", 1, tiles.size());
                     TextView tile = tiles.get(0);
                     assertSame("the readings belong to the screen, not to a stream", root, tile.getParent());
@@ -99,8 +98,7 @@ public class HealthTileTest {
                 assertTrue("single-stream health tile should reset minLines to 0", Reach.waitFor(scenario, a ->
                         ((TextView) Reach.field(a, "healthTile")).getMinLines() == 0));
                 scenario.onActivity(a -> {
-                    List<TextView> tiles = new ArrayList<>();
-                    tiles((View) Reach.field(a, "root"), tiles);
+                    List<TextView> tiles = Reach.shownStarting((View) Reach.field(a, "root"), "Stream health ");
                     assertEquals(1, tiles.size());
                     String text = tiles.get(0).getText().toString();
                     assertTrue("one stream: no name needed", !text.contains(two.get(0).name) && !text.contains(two.get(1).name));
@@ -140,14 +138,5 @@ public class HealthTileTest {
         View tile = (View) Reach.field(a, "healthTile"), root = (View) Reach.field(a, "root");
         if (!tile.isShown() || tile.isLayoutRequested() || tile.getWidth() == 0) return 0;
         return (tile.getLeft() + tile.getRight()) / 2f / root.getWidth();
-    }
-
-    /** Every Stream health tile showing under a view. */
-    private static void tiles(View v, List<TextView> out) {
-        if (v.getVisibility() != View.VISIBLE) return;
-        if (v instanceof TextView && ((TextView) v).getText().toString().startsWith("Stream health ")) out.add((TextView) v);
-        if (v instanceof ViewGroup) {
-            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) tiles(((ViewGroup) v).getChildAt(i), out);
-        }
     }
 }

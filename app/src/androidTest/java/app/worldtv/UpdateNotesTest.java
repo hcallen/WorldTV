@@ -30,7 +30,7 @@ public class UpdateNotesTest {
 
     @Before
     public void startOnTheMenu() {
-        Reach.startOnTheMenu();
+        Reach.startOnTheMenu(); // nothing under the preview: the notes go by the clock, each look must get its turn at once
     }
 
     private static UpdateRelease release(int lines) throws Exception {
@@ -94,9 +94,9 @@ public class UpdateNotesTest {
                 assertEquals("they start at their first line", 0, scrolled(scenario));
                 SystemClock.sleep(1500);
                 assertEquals("they wait there first, to be read", 0, scrolled(scenario));
-                // A pass: 3 s at the start, 2.5 s a line, 2.5 s at the end. Two lines at most here: 10.5 s at most.
+                // A pass: 3 s at the start, 2.5 s a line, 6 s at the end. Two lines at most here: 14 s at most.
                 int arrivals = 0, last = 0, highest = 0;
-                long until = shown + 3 * 10_500 + 6_000;
+                long until = shown + 3 * 14_000 + 6_000;
                 long lastArrival = 0;
                 while (SystemClock.uptimeMillis() < until) {
                     int now = scrolled(scenario);

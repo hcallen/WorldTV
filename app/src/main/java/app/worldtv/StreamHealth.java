@@ -68,8 +68,21 @@ final class StreamHealth {
         StringBuilder b = new StringBuilder();
         if (width > 0 && height > 0) b.append(width).append('×').append(height);
         if (fps > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(Math.round(fps)).append(" fps");
-        if (bitrate > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(String.format(Locale.ROOT, "%.2f Mbps", bitrate / 1_000_000.0));
+        if (bitrate > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(mbps(bitrate));
         return b.toString();
+    }
+
+    private static String mbps(long bitsPerSecond) {
+        return String.format(Locale.ROOT, "%.2f Mbps", bitsPerSecond / 1_000_000.0);
+    }
+
+    private static String kbps(long bitsPerSecond) {
+        return Math.round(bitsPerSecond / 1000.0) + " kbps";
+    }
+
+    /** A rate in the unit that suits it: "6.40 Mbps", "320 kbps". */
+    static String rate(long bitsPerSecond) {
+        return bitsPerSecond >= 1_000_000 ? mbps(bitsPerSecond) : kbps(Math.max(0, bitsPerSecond));
     }
 
     /** "mp4a.40.2 · 48 kHz · 2 ch · 128 kbps"; unknown parts are left out. */
@@ -78,7 +91,7 @@ final class StreamHealth {
         if (codec != null && !codec.isEmpty()) b.append(codec);
         if (sampleRate > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(String.format(Locale.ROOT, "%.1f kHz", sampleRate / 1000.0).replace(".0 ", " "));
         if (channels > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(channels).append(" ch");
-        if (bitrate > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(Math.round(bitrate / 1000.0)).append(" kbps");
+        if (bitrate > 0) Channel.sep(b, Channel.KINDS_TIGHT).append(kbps(bitrate));
         return b.toString();
     }
 
@@ -104,7 +117,17 @@ final class StreamHealth {
     }
 
     static String corner(String value) {
-        return Arrays.asList(CORNERS).contains(value) ? value : DEFAULT_CORNER;
+        return corner(value, DEFAULT_CORNER);
+    }
+
+    /** A saved corner, or {@code otherwise} when it isn't one. */
+    static String corner(String value, String otherwise) {
+        return Arrays.asList(CORNERS).contains(value) ? value : otherwise;
+    }
+
+    /** Where a tile chosen for {@code corner} shows: across from it while a pop-up covers the right side. */
+    static String shownCorner(String corner, boolean rightCovered) {
+        return rightCovered ? corner.replace("right", "left") : corner;
     }
 
     static String nextCorner(String value) {

@@ -73,6 +73,17 @@ public class Channel {
     /** The same channel, tied to one of its streams or (with null) to none. */
     Channel withStream(String url) {
         if (java.util.Objects.equals(url, groupStream)) return this;
+        Channel c = copy();
+        c.groupStream = url;
+        return c;
+    }
+
+    /** The same station under the name its stream has told since this one was made ({@link RadioNames}). */
+    Channel named() {
+        return name.equals(RadioNames.readable(id, name)) ? this : copy();
+    }
+
+    private Channel copy() {
         Channel c = new Channel(radio, id, name);
         c.country = country;
         c.countryName = countryName;
@@ -83,7 +94,7 @@ public class Channel {
         c.languages = languages;
         c.sources.addAll(sources);
         c.added = added;
-        c.groupStream = url;
+        c.groupStream = groupStream;
         return c;
     }
 
@@ -125,7 +136,9 @@ public class Channel {
     public Channel(boolean radio, String id, String name) {
         this.radio = radio;
         this.id = id;
-        this.name = name;
+        // A station's name the directory lost letters of is the one its stream told, once it has: in every list,
+        // in Recent, in groups and in what was saved before (owner, 2026-12-28).
+        this.name = radio ? RadioNames.readable(id, name) : name;
         this.key = (radio ? "radio:" : "tv:") + id;
     }
 
@@ -323,8 +336,22 @@ public class Channel {
         StringBuilder sb = new StringBuilder();
         if (!countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
         // Channels saved by older versions have commas between their categories.
-        if (!tags.isEmpty()) sep(sb).append(tags.replace(", ", BETWEEN));
+        if (!tags.isEmpty()) sep(sb).append(radio && !id.startsWith("custom:") ? genres(tags) : tags.replace(", ", BETWEEN));
         return sb;
+    }
+
+    /**
+     * A station's genres as they show: each starts with a capital ("Arts / Classical"; owner, 2026-12-28:
+     * "capitalize the music genres that appear in the radio descriptions"). The radio directory writes them small,
+     * and so they are kept and searched. Your own stations have their own words, left as they are.
+     */
+    static String genres(String tags) {
+        StringBuilder out = new StringBuilder(tags.length());
+        for (String genre : tags.replace(", ", BETWEEN).split(java.util.regex.Pattern.quote(BETWEEN))) {
+            if (out.length() > 0) out.append(BETWEEN);
+            out.append(I18n.capital(genre));
+        }
+        return out.toString();
     }
 
     private static String locked(StringBuilder sb, boolean locked) {

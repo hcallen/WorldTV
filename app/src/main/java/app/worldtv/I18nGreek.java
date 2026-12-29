@@ -194,7 +194,7 @@ final class I18nGreek {
         g("From a phone or computer on your home network", "Από κινητό ή υπολογιστή στο οικιακό σου δίκτυο");
         g("Not connected to a network", "Χωρίς σύνδεση σε δίκτυο");
         g("Sync with another TV", "Συγχρονισμός με άλλη τηλεόραση");
-        g("Copy your setup to or from another TV on your home network", "Αντίγραψε τη διαμόρφωσή σου σε άλλη τηλεόραση του οικιακού σου δικτύου ή από αυτήν");
+        g("Copy your setup to or from another TV on your home network. You'll need to select Allow on the other TV", "Αντίγραψε τη διαμόρφωσή σου σε άλλη τηλεόραση του οικιακού σου δικτύου ή από αυτήν. Θα χρειαστεί να επιλέξεις «Να επιτραπεί» στην άλλη τηλεόραση");
         g("Looking for other TVs…", "Αναζήτηση άλλων τηλεοράσεων…");
         g("No other TVs found", "Δεν βρέθηκαν άλλες τηλεοράσεις");
         g("Open WorldTV on the other TV on your home network.", "Άνοιξε το WorldTV στην άλλη τηλεόραση του οικιακού σου δικτύου.");

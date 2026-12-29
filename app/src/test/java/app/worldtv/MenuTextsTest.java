@@ -524,4 +524,19 @@ public class MenuTextsTest {
         for (Channel c : list) names.add(c.name);
         assertEquals(Arrays.asList("Άλφα", "άνεμος", "Εκκλησία", "Έψιλον", "Ζήτα", "Ωμέγα"), names);
     }
+
+    /** The sync setting says beforehand that the other TV has to allow it (owner, 2026-12-29), by the name its button has. */
+    @Test
+    public void syncSaysToSelectAllowOnTheOtherTvInEveryLanguage() {
+        try {
+            for (String code : I18n.CODES) {
+                if (code.equals("auto")) continue;
+                I18n.set(code);
+                String text = I18n.t("Copy your setup to or from another TV on your home network. You'll need to select Allow on the other TV");
+                assertTrue(code + ": " + text, text.contains(I18n.t("Allow")));
+            }
+        } finally {
+            I18n.set("en");
+        }
+    }
 }

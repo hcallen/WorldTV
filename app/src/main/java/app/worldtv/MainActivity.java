@@ -1748,7 +1748,7 @@ public class MainActivity extends Activity {
         settingsModel.withSetup(); // the website's own syncing and backups (owner, 2026-12-28: one section for all)
         subheader("Other TVs").appOnly();
         final View[] syncRow = {null};
-        action("Sync with another TV", () -> I18n.t("Copy your setup to or from another TV on your home network"),
+        action("Sync with another TV", () -> I18n.t("Copy your setup to or from another TV on your home network. You'll need to select Allow on the other TV"),
                 () -> "›", () -> showSync(syncRow[0]), () -> { }).appOnly();
         syncRow[0] = actionRow;
         subheader("Channel lists");

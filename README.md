@@ -7,7 +7,7 @@
 WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack.com), that plays public live TV channels and internet radio stations from every country. Search and browse by country and category, spin a 3D globe, or add your own stream links and playlists.
 
 > [!IMPORTANT]
-> **WorldTV hosts no video or audio; it only plays publicly listed streams.**
+> **WorldTV hosts no video or audio; it only plays publicly listed streams.** TV channels come from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), and radio stations from [radio-browser.info](https://www.radio-browser.info).
 
 ![Search & browse showing Outdoor channels in the United States, with country, category and language filters, a live preview and the on-screen key hints](docs/screenshots/guide.jpg)
 

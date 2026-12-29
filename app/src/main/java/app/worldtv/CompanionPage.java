@@ -78,7 +78,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <button id='add'>{{Add}}</button>
 <h3>{{Or from a playlist file}}</h3>
 <div class='pick'><button id='list-pick' aria-describedby='list-name'>{{Choose file}}</button><span id='list-name'>{{No file chosen}}</span></div>
-<input id='list' type='file' hidden accept='.m3u,.pls,.txt,audio/x-mpegurl,audio/x-scpls' aria-label='{{Playlist file}}'>
+<input id='list' type='file' hidden autocomplete='off' accept='.m3u,.pls,.txt,audio/x-mpegurl,audio/x-scpls' aria-label='{{Playlist file}}'>
 <button id='addFile' class='plain'>{{Add everything in the file}}</button>
 <div id='addMsg' role='status'></div></div>
 <div id='mine'></div></section>
@@ -98,7 +98,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <div class='grp'>{{Restore from a file}}</div>
 <div class='card'><h2>{{Restore a backup}}</h2><p>{{From a backup of this TV or another one. Replaces what's on this TV.}}</p>
 <div class='pick'><button id='file-pick' aria-describedby='file-name'>{{Choose file}}</button><span id='file-name'>{{No file chosen}}</span></div>
-<input id='file' type='file' hidden accept='.json,application/json' aria-label='{{Backup file}}'>
+<input id='file' type='file' hidden autocomplete='off' accept='.json,application/json' aria-label='{{Backup file}}'>
 <button id='restore' class='plain'>{{Upload and restore}}</button></div>
 <div id='backupMsg' role='status'></div></div>
 <div id='setRows'></div><div id='setMsg' role='status'></div></section>
@@ -133,7 +133,13 @@ function f(text,...values){let i=0;return text.replace(/%(?:(\\d)\\$)?[sd]/g,(al
 // A phone's browser may translate the page: it rewrites the texts where they stand. So what is shown is never read back
 // to decide anything (what was last said is kept here), and names, addresses and logs are marked to be left as they are.
 const own=e=>{e.translate=false;return e},trouble={};
-let sending=0; // what the TV is being sent just now: a file, a change, a sync
+let sending=0; // what is under way with the TV just now: a file sent (read, too) or downloaded, a change, a sync
+// The page is loaded again for another menu language, or once the TV is back: not under something being sent, a link
+// or name typed or a file chosen. It waits then, and every poll asks again.
+let stale=false;
+const draft=()=>['link','name'].some(id=>$(id).value)||['list','file'].some(id=>$(id).files&&$(id).files.length);
+function reload(){stale=true;if(sending||draft())return false;location.reload();return true}
+async function whileSending(work){sending++;try{return await work()}finally{sending--}}
 async function get(path,msg,options){
  const sends=options&&options.method==='POST';if(sends)sending++;if(!options||!options.signal)delete trouble[msg];
  try{const r=await fetch('/worldtv'+path,Object.assign({cache:'no-store'},options,{headers:Object.assign({'X-WorldTV-Page':'1'},options&&options.headers)}));
@@ -222,8 +228,7 @@ $('refreshStats').onclick=stats;
 
 async function loadSettings(signal){
  const d=await ask('/settings.json','setMsg',null,signal);if(!d)return;
- // Another menu language on the TV: the page is written in it, once nothing is being sent (the next poll asks again).
- if(d.lang!==LANG){if(!sending)location.reload();return}
+ if(d.lang!==LANG&&reload())return; // another menu language on the TV: the page is written in it
  revision.settings=String(d.rev);showTv(d.tv);
  if(!differs('settings',d.sections))return;settings=d.sections;
  // The menu's entries are made again only when the sections themselves are other ones (this TV has others),
@@ -362,11 +367,12 @@ for(const id of ['list','file']){
  $(id).onchange=()=>{const f=$(id).files[0],name=$(id+'-name');name.translate=!f;name.textContent=f?f.name:'{{No file chosen}}'}}
 $('addFile').onclick=async()=>{const f=$('list').files[0];if(!f){$('addMsg').textContent='{{Choose a playlist file first.}}';return}
  if(f.size>MAX_BYTES/2){$('addMsg').textContent='{{That file is too large.}}';return}
- $('name').value='';if(await add({playlist:asBytes(new Uint8Array(await f.arrayBuffer())),bytes:true},$('addFile'))){$('list').value='';$('list').onchange()}};
+ $('name').value='';if(await whileSending(async()=>add({playlist:asBytes(new Uint8Array(await f.arrayBuffer())),bytes:true},$('addFile')))){$('list').value='';$('list').onchange()}};
 // A file's bytes, a character each: the TV reads them, as it reads a playlist from a link (older files aren't UTF-8).
 function asBytes(b){let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return s}
 
-async function download(path,name,msg){$(msg).textContent='{{Downloading…}}';const r=await get(path,msg);if(!r||r.status===403)return;
+const download=(...what)=>whileSending(()=>fetchFile(...what));
+async function fetchFile(path,name,msg){$(msg).textContent='{{Downloading…}}';const r=await get(path,msg);if(!r||r.status===403)return;
  if(!r.ok){$(msg).textContent=r.status===413?'{{The backup is too large to be restored later. Reduce the saved data and try again.}}':FAILED;return}
  try{const a=el('a');a.href=URL.createObjectURL(await r.blob());a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);$(msg).textContent='{{Downloaded.}}'}catch(e){$(msg).textContent=LOST}}
 const day=()=>{const d=new Date(),two=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())}; // the date here, not in UTC
@@ -375,7 +381,8 @@ $('export').onclick=()=>download('/diagnostics.txt','worldtv-diagnostics-'+day()
 $('restore').onclick=async()=>{const f=$('file').files[0],m=$('backupMsg');if(!f){m.textContent='{{Choose a backup file first.}}';return}
  if(f.size>MAX_BYTES){m.textContent='{{That file is too large.}}';return}
  if(!confirm('{{Replace the setup on the TV with this backup?}}'))return;m.textContent='{{Uploading…}}';
- const r=await get('/restore','backupMsg',{method:'POST',headers:{'Content-Type':'application/json'},body:await f.text()});
+ const r=await whileSending(async()=>get('/restore','backupMsg',{method:'POST',headers:{'Content-Type':'application/json'},body:await f.text()}));
+ if(r&&r.ok){$('file').value='';$('file').onchange()}
  if(r&&r.status!==403)m.textContent=r.ok?'{{Restored. WorldTV is reloading on the TV.}}':'{{That file could not be restored.}}'};
 
 async function load(){const d=await ask('/diagnostics.json','diagMsg');if(!d)return;
@@ -397,7 +404,7 @@ $('clear').onclick=async()=>{if(!confirm('{{Delete the crash reports and the log
 
 let offline=false,next=0,polling=false;
 async function poll(){if(polling)return;polling=true;const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);
- try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(!r.ok)throw 0;const [s,c]=(await r.text()).split(' ');if(offline){location.reload();return}
+ try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(!r.ok)throw 0;const [s,c]=(await r.text()).split(' ');if(stale||offline){if(reload())return;offline=false;document.body.classList.remove('off')}
   // Something changed on the TV: only that part is fetched. An open list here isn't redrawn under the finger.
   // Only successful loads advance revisions. Keep this poll active until both reads finish or time out.
   await Promise.all([s!==revision.settings&&!(picking&&picking===document.activeElement)&&loadSettings(stop.signal),

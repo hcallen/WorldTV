@@ -348,6 +348,24 @@ final class Stats {
         dirty = true;
     }
 
+    /**
+     * What a channel, and its stream, played just now wasn't watched after all ({@link PlayCounter#failed}). The time
+     * tuned in stays: the TV was on.
+     */
+    void takeBack(Channel c, String stream, long ms) {
+        Entry e = entries.get(c.key());
+        if (e == null || ms <= 0) return;
+        int y = thisYear();
+        e.ms = Math.max(0, e.ms - ms);
+        e.years.computeIfPresent(y, (year, t) -> Math.max(0, t - ms));
+        Stream s = stream == null ? null : e.streams.get(stream);
+        if (s != null) {
+            s.ms = Math.max(0, s.ms - ms);
+            s.years.computeIfPresent(y, (year, t) -> Math.max(0, t - ms));
+        }
+        dirty = true;
+    }
+
     /** Adds real network bytes streamed for TV or radio playback. */
     synchronized void addBytes(boolean radio, long bytes) {
         if (bytes <= 0) return;
@@ -364,16 +382,17 @@ final class Stats {
      * One more time watched: counted by {@link PlayCounter} once a visit has played for ten seconds ({@link PlayCounter#COUNTS_AFTER_MS}).
      *
      * @param stream the address of the stream that is counted, or null to count the channel itself
+     * @param by     1, or -1 to take one back ({@link PlayCounter#failed})
      */
-    void countView(Channel c, String stream) {
+    void countView(Channel c, String stream, int by) {
         Entry e = c == null ? null : entries.get(c.key());
         if (e == null) return;
         if (stream == null) {
-            e.views++;
+            e.views = Math.max(0, e.views + by);
         } else {
             Stream s = e.streams.get(stream);
             if (s == null) return;
-            s.views++;
+            s.views = Math.max(0, s.views + by);
         }
         dirty = true;
     }

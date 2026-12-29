@@ -137,9 +137,64 @@ final class RadioBrowse {
             return source().startsWith("l:");
         }
 
+        /** Prime time's list: several countries' stations, and the directory has some streams in more than one. */
+        boolean severalCountries() {
+            return source().startsWith("p:");
+        }
+
         /** Every station there is, with no filter at all: loaded in parts ({@link RadioRepository.AllStations}). */
         boolean everything() {
             return source().equals(EVERYTHING);
+        }
+
+        /** Leaves out the copies as its parts come; null for a list that has none. */
+        Once once() {
+            return severalCountries() ? new Once() : null;
+        }
+
+        /**
+         * A stream the directory has in several countries is listed once (found by Codex, 2026-12-28): given what all
+         * the filters let through, so that a copy they leave out doesn't stand in for one they don't.
+         */
+        final class Once {
+            /** The copy listed of each stream, by its address. */
+            private final java.util.Map<String, Channel> listed = new java.util.HashMap<>();
+            private Channel replaced;
+
+            /**
+             * What to add to the list. The copy that plays, when it comes, takes the place of the one listed, for the
+             * row to show that it plays: never waited for, as it may not come at all ({@link #left} then).
+             *
+             * @param playing what plays, or null
+             */
+            List<Channel> of(List<Channel> part, Channel playing) {
+                replaced = null;
+                List<Channel> out = new ArrayList<>(part.size());
+                for (Channel c : part) {
+                    String url = c.sources.get(0).url;
+                    Channel had = listed.putIfAbsent(url, c);
+                    if (had != null) {
+                        if (playing == null || !c.key().equals(playing.key()) || had.key().equals(c.key())) continue;
+                        listed.put(url, c);
+                        if (!out.remove(had)) replaced = had;
+                    }
+                    out.add(c);
+                }
+                return out;
+            }
+
+            /** What stays of the parts listed before the last one: all but the copy whose place the one that plays took. */
+            List<Channel> left(List<Channel> before) {
+                if (replaced == null) return before;
+                List<Channel> left = new ArrayList<>(before);
+                left.remove(replaced);
+                return left;
+            }
+
+            /** The row's station, or the one that took its place. */
+            Channel now(Channel c) {
+                return c != null && c == replaced ? listed.get(c.sources.get(0).url) : c;
+            }
         }
 
         void load(RadioRepository radio, RadioRepository.PageListener listener) throws IOException {

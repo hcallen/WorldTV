@@ -98,6 +98,16 @@ public class Channel {
         return c;
     }
 
+    /** This station and the same stream under another country, as one: with the genres and languages of both. */
+    Channel with(Channel other) {
+        Channel c = copy();
+        c.genreMask |= other.genreMask;
+        java.util.Set<String> both = new java.util.LinkedHashSet<>(java.util.Arrays.asList(languages));
+        both.addAll(java.util.Arrays.asList(other.languages));
+        c.languages = both.toArray(new String[0]);
+        return c;
+    }
+
     /** Which of its streams a group's channel is tied to, or -1. */
     int groupStream() {
         for (int i = 0; groupStream != null && sources.size() > 1 && i < sources.size(); i++) {

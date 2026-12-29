@@ -656,4 +656,249 @@ public class ReviewFixesDeviceTest {
             }));
         });
     }
+
+    /**
+     * A newer version found while the pop-up is open: it tells of that one, which is what Install now installs (found
+     * by Codex, 2026-12-28: it still told of the one before). One that is no longer on offer closes it.
+     */
+    @Test
+    public void theOpenPopUpTellsOfTheVersionItInstalls() {
+        inTv(scenario -> {
+            found(scenario, "2999.9.1");
+            comes(scenario, "at first", "2999.9.1");
+            found(scenario, null);
+            comes(scenario, "without an answer", "2999.9.1");
+            found(scenario, "2999.9.2");
+            comes(scenario, "with the newer one", "2999.9.2");
+            scenario.onActivity(a -> {
+                assertEquals("WorldTV 2999.9.2", ((TextView) Reach.field(a, "updateNotes")).getText().toString());
+                assertEquals("2999.9.2", ((UpdateRelease) Reach.field(a, "updateRelease")).version);
+            });
+            found(scenario, "1.0.0"); // the newer ones were withdrawn
+            assertFalse("it still offers what is gone", Reach.read(scenario, ReviewFixesDeviceTest::told));
+        });
+    }
+
+    /**
+     * A held key that goes on to the next letter while the last one's stations load: those are left when they come,
+     * and the letter it came to gets its own (found by Codex, 2026-12-28: the list went to the letter before).
+     */
+    private void theLastLetterCounts(boolean pop) throws Exception {
+        String[] words = {"Alpha", "Bravo", "Charlie", "Delta", "Echo"};
+        for (String word : words) for (int i = 0; i < 1500; i++) station(word + i, String.format(java.util.Locale.ROOT, "%s %04d", word, i), "pop");
+        java.util.concurrent.atomic.AtomicReference<CountDownLatch> held = new java.util.concurrent.atomic.AtomicReference<>();
+        CountDownLatch arrived = new CountDownLatch(1);
+        directory.slow = params -> {
+            CountDownLatch wait = held.get();
+            if (wait == null || "1".equals(params.get("limit"))) return;
+            arrived.countDown();
+            try {
+                wait.await();
+            } catch (InterruptedException e) {
+                throw new java.io.IOException(e);
+            }
+        };
+        AllStationsDeviceTest.inRadio(radio(), scenario -> {
+            browse(scenario);
+            AllStationsDeviceTest.loaded(scenario, false);
+            if (pop) {
+                scenario.onActivity(a -> Reach.call(a, "play", new ArrayList<>(AllStationsDeviceTest.list(a, false).subList(0, 3)), 0, true));
+                assertTrue(Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
+                scenario.onActivity(a -> Reach.call(a, "showSplitPicker", false));
+                AllStationsDeviceTest.loaded(scenario, true);
+            }
+            assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.field(all(a, pop), "loading")));
+            CountDownLatch charlie = new CountDownLatch(1);
+            held.set(charlie);
+            scenario.onActivity(a -> {
+                Reach.set(all(a, pop), "pending", 'C');
+                Reach.call(a, "jumpToPlace", pop);
+            });
+            assertTrue("C's stations were never asked for", Reach.waitUntil(() -> arrived.getCount() == 0, 20_000));
+            scenario.onActivity(a -> {
+                Reach.call(a, "stepInAll", all(a, pop), Reach.field(a, pop ? "splitPickerList" : "channelList"), null, 0, 1);
+                assertEquals('D', (char) Reach.field(all(a, pop), "pending"));
+                // Not started yet when C's come: done by hand below, so that they always come first.
+                ((android.os.Handler) Reach.field(a, "ui")).removeCallbacks(((Runnable[]) Reach.field(a, "jumpsToPlace"))[pop ? 1 : 0]);
+            });
+            held.set(null);
+            charlie.countDown();
+            SystemClock.sleep(4_000);
+            scenario.onActivity(a -> {
+                assertEquals("C's stations took D's place", 'D', (char) Reach.field(all(a, pop), "pending"));
+                Reach.call(a, "jumpToPlace", pop);
+            });
+            assertTrue("D's stations never came", Reach.waitFor(scenario, a -> (char) Reach.field(all(a, pop), "pending") == LetterJump.NONE, 30_000));
+            String at = Reach.read(scenario, a -> {
+                android.widget.ListView rows = (android.widget.ListView) Reach.field(a, pop ? "splitPickerList" : "channelList");
+                return ((Channel) rows.getAdapter().getItem(rows.getSelectedItemPosition())).name;
+            });
+            assertEquals("Delta 0000", at);
+        });
+    }
+
+    private static Object all(MainActivity a, boolean pop) {
+        return ((Object[]) Reach.field(a, "allLists"))[pop ? 1 : 0];
+    }
+
+    @Test
+    public void aHeldKeysLastLetterCountsInSearchAndBrowse() throws Exception {
+        theLastLetterCounts(false);
+    }
+
+    @Test
+    public void aHeldKeysLastLetterCountsInChangeStation() throws Exception {
+        theLastLetterCounts(true);
+    }
+
+    /**
+     * A stream the directory has in two countries is one row in Prime time's list and one in every filter's number,
+     * in Search & browse and in the pop-up; one that failed under one country is still there under the other.
+     */
+    @Test
+    public void aStreamInTwoCountriesIsListedAndCountedOnce() throws Exception {
+        station("a", "Same", "jazz");
+        station("b", "Same too", "news");
+        station("c", "Other", "jazz");
+        for (RadioDirectory.Station s : directory.stations) {
+            if (!s.id.equals("c")) s.url = directory.base + "/same";
+            if (s.id.equals("b")) s.country = "FR";
+        }
+        PrimeClock.at("2026-12-28T19:30:00Z"); // 20:30 in Berlin and Paris
+        Runnable failing = Reach.keep(Reach.prefs("worldtv"), "set_hideFailed");
+        try {
+            AllStationsDeviceTest.inRadio(radio(), scenario -> {
+                browse(scenario);
+                AllStationsDeviceTest.loaded(scenario, false);
+                scenario.onActivity(a -> {
+                    Reach.call(a, "setPrimeOnly", true);
+                    Reach.call(a, "changeRadioFilter", false);
+                });
+                AllStationsDeviceTest.loaded(scenario, false);
+                scenario.onActivity(a -> assertEquals(listed(a).toString(), 2, listed(a).size()));
+                assertEquals("{*=2, jazz=2, news=1}", counts(scenario));
+                // Each category lists as many as its number says.
+                for (String[] of : new String[][]{{"jazz", "2"}, {"news", "1"}}) {
+                    scenario.onActivity(a -> choose(a, null, of[0]));
+                    AllStationsDeviceTest.loaded(scenario, false);
+                    assertEquals(of[0], of[1], Reach.read(scenario, a -> String.valueOf(listed(a).size())));
+                }
+                scenario.onActivity(a -> choose(a, null, null));
+                AllStationsDeviceTest.loaded(scenario, false);
+                Reach.prefs("worldtv").edit().putString("set_hideFailed", "on").commit();
+                String first = Reach.read(scenario, a -> listed(a).contains("Same") ? "Same" : "Same too");
+                scenario.onActivity(a -> {
+                    for (Channel c : AllStationsDeviceTest.list(a, false)) if (c.name.equals(first)) Reach.call(Reach.field(a, "stats"), "failed", c);
+                    Reach.call(a, "changeRadioFilter", false);
+                });
+                AllStationsDeviceTest.loaded(scenario, false);
+                List<String> now = Reach.read(scenario, ReviewFixesDeviceTest::listed);
+                assertEquals("the other country's went with it", 2, now.size());
+                assertFalse(now.toString(), now.contains(first));
+                assertTrue(counts(scenario), counts(scenario).startsWith("{*=2, "));
+            });
+        } finally {
+            failing.run();
+            PrimeClock.reset();
+        }
+    }
+
+    /** What the filter of categories says each lists. */
+    @SuppressWarnings("unchecked")
+    private static String counts(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> {
+            Object stations = Reach.call(a, "radioStations", null, null, "", "any", Reach.field(a, "browseRadioBase"));
+            java.util.Map<String, String> counts = new java.util.TreeMap<>();
+            for (String[] item : (List<String[]>) Reach.call(a, "radioGenreItems", null, stations)) counts.put(item[0], item[1].replaceAll(".*\\D", ""));
+            return counts.toString();
+        });
+    }
+
+    /**
+     * The copy of a stream that plays comes after another country's was listed: it takes that one's place, with the
+     * highlight on it, and the stream still has one row (found by the review of 2026-12-28).
+     */
+    private void theCopyThatPlaysTakesTheRow(boolean pop) throws Exception {
+        for (int i = 0; i < RadioRepository.TOLD_AT_LEAST; i++) station("de" + i, name(i), "pop"); // a part of its own
+        station("twin-de", "Same", "pop");
+        station("twin-fr", "Same", "pop");
+        for (int i = 0; i < RadioRepository.TOLD_AT_LEAST + 50; i++) station("fr" + i, "Autre " + i, "pop"); // the larger country comes last
+        for (RadioDirectory.Station s : directory.stations) {
+            if (s.id.startsWith("twin")) s.url = directory.base + "/same";
+            if (s.id.startsWith("fr") || s.id.equals("twin-fr")) s.country = "FR";
+        }
+        CountDownLatch french = new CountDownLatch(1);
+        directory.slow = params -> {
+            if (!"FR".equals(params.get("countrycode"))) return;
+            try {
+                french.await();
+            } catch (InterruptedException e) {
+                throw new java.io.IOException(e);
+            }
+        };
+        Channel plays = new Channel(true, "twin-fr", "Same"); // as from Recent
+        plays.country = "FR";
+        plays.sources.add(new Channel.Source(directory.base + "/same", null, null, null, null, false));
+        PrimeClock.at("2026-12-28T19:30:00Z"); // 20:30 in Berlin and Paris
+        try {
+            AllStationsDeviceTest.inRadio(radio(), scenario -> {
+                browse(scenario);
+                AllStationsDeviceTest.loaded(scenario, false);
+                scenario.onActivity(a -> {
+                    Reach.call(a, "play", new ArrayList<>(Collections.singletonList(plays)), 0, pop);
+                    Reach.call(a, "setPrimeOnly", true);
+                    if (pop) Reach.call(a, "showSplitPicker", false);
+                    else Reach.call(a, "changeRadioFilter", false);
+                });
+                assertTrue("Germany's never came", Reach.waitFor(scenario, a -> twins(a, pop).equals(Collections.singletonList("twin-de")), 30_000));
+                scenario.onActivity(a -> {
+                    android.widget.ListView rows = (android.widget.ListView) Reach.field(a, pop ? "splitPickerList" : "channelList");
+                    rows.requestFocus();
+                    for (int i = 0; i < rows.getCount(); i++) {
+                        Object row = rows.getAdapter().getItem(i);
+                        if (row instanceof Channel && ((Channel) row).id.equals("twin-de")) rows.setSelection(i);
+                    }
+                });
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertEquals("twin-de", highlighted(scenario, pop));
+                french.countDown();
+                assertTrue("France's never came", Reach.waitFor(scenario, a -> twins(a, pop).contains("twin-fr"), 30_000));
+                AllStationsDeviceTest.loaded(scenario, pop);
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertEquals("still one", Collections.singletonList("twin-fr"), Reach.read(scenario, a -> twins(a, pop)));
+                assertEquals("the highlight left it", "twin-fr", highlighted(scenario, pop));
+                scenario.onActivity(a -> {
+                    Reach.call(a, "setPrimeOnly", false);
+                    if (pop) Reach.call(a, "hideSplitPicker");
+                    PanePlayers.stop(a);
+                });
+            });
+        } finally {
+            french.countDown();
+            PrimeClock.reset();
+        }
+    }
+
+    private static List<String> twins(MainActivity a, boolean pop) {
+        List<String> ids = new ArrayList<>();
+        for (Channel c : AllStationsDeviceTest.list(a, pop)) if (c.id.startsWith("twin")) ids.add(c.id);
+        return ids;
+    }
+
+    private static String highlighted(ActivityScenario<MainActivity> scenario, boolean pop) {
+        return Reach.read(scenario, a -> {
+            Object row = ((android.widget.ListView) Reach.field(a, pop ? "splitPickerList" : "channelList")).getSelectedItem();
+            return row instanceof Channel ? ((Channel) row).id : String.valueOf(row);
+        });
+    }
+
+    @Test
+    public void theCopyThatPlaysTakesTheRowInSearchAndBrowse() throws Exception {
+        theCopyThatPlaysTakesTheRow(false);
+    }
+
+    @Test
+    public void theCopyThatPlaysTakesTheRowInChangeStation() throws Exception {
+        theCopyThatPlaysTakesTheRow(true);
+    }
 }

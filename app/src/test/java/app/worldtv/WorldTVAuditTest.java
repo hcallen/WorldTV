@@ -241,7 +241,8 @@ public class WorldTVAuditTest {
     /**
      * A line about a stream names it by its id and its address, after the channel's name (owner, 2026-12-26: "include
      * the stream id and stream url"; until then addresses were never written): the id as iptv-org writes it, with the
-     * feed when the stream has one. Own channels and stations too (the owner's choice). What an error says of an
+     * feed when the stream has one. Own channels and stations too (the owner's choice). Each has
+     * what it is in front, with the status a server refused it with (owner, 2026-12-28). What an error says of an
      * address is still taken out.
      */
     @Test
@@ -249,20 +250,21 @@ public class WorldTVAuditTest {
         Channel listed = new Channel(false, "NewsOne.uk", "News One");
         listed.sources.add(new Channel.Source("https://tv.example/one/sd.m3u8", null, null, "480p", null, false));
         listed.sources.add(new Channel.Source("https://tv.example/one/hd.m3u8?x=1", null, null, "1080p", null, false, "HD"));
-        assertEquals("News One · NewsOne.uk · https://tv.example/one/sd.m3u8", Diagnostics.stream(listed.name, listed, 0));
-        assertEquals("News One · NewsOne.uk@HD · https://tv.example/one/hd.m3u8?x=1", Diagnostics.stream(listed.name, listed, 1));
-        assertEquals("no such stream: the name alone", "News One", Diagnostics.stream(listed.name, listed, 2));
+        assertEquals("Channel: News One · Stream ID: NewsOne.uk · Stream URL: https://tv.example/one/sd.m3u8", Diagnostics.stream(listed, 0, 0));
+        assertEquals("Channel: News One · Stream ID: NewsOne.uk@HD · Stream URL: https://tv.example/one/hd.m3u8?x=1", Diagnostics.stream(listed, 1, 0));
+        assertEquals("Station: Radio One", Diagnostics.named(new Channel(true, "r1", "Radio One")));
+        assertEquals("no such stream: the name alone", "Channel: News One", Diagnostics.stream(listed, 2, 404));
         String link = "http://www.private.example:8080/key/live.m3u8";
         Channel own = Customs.make(false, "Harbour camera", link, null);
 
         File dir = Fakes.tempDir();
         Diagnostics.open(dir);
-        Diagnostics.log("TV: loading stream 2 of 2", Diagnostics.stream(listed.name, listed, 1));
-        Diagnostics.log("Error loading https://cdn.example/segment.ts?key=abc", Diagnostics.stream(own.name, own, 0));
+        Diagnostics.log("TV: loading stream 2 of 2", Diagnostics.stream(listed, 1, 0));
+        Diagnostics.log("Error loading https://cdn.example/segment.ts?key=abc", Diagnostics.stream(own, 0, 403));
         assertTrue(Fakes.waitUntil(() -> sessionFiles(dir).length > 0 && Diagnostics.report().contains("Harbour camera"), 15_000));
         String report = Diagnostics.report();
-        assertTrue(report, report.contains("TV: loading stream 2 of 2  [News One · NewsOne.uk@HD · https://tv.example/one/hd.m3u8?x=1]"));
-        assertTrue(report, report.contains("Error loading (address)  [Harbour camera · " + own.id + " · " + link + "]"));
+        assertTrue(report, report.contains("TV: loading stream 2 of 2  [Channel: News One · Stream ID: NewsOne.uk@HD · Stream URL: https://tv.example/one/hd.m3u8?x=1]"));
+        assertTrue(report, report.contains("Error loading (address)  [Channel: Harbour camera · Stream ID: " + own.id + " · Stream URL: " + link + " · Status code: 403]"));
         assertFalse("an address an error named was written", report.contains("cdn.example"));
     }
 
@@ -3234,7 +3236,7 @@ public class WorldTVAuditTest {
     /** Checks once a second, as the app does, until the watch acts; returns when and what. */
     private static long[] tickUntilAction(StallWatch w, long from, long to, boolean growing, long capMs) {
         for (long t = from; t <= to; t += 1_000) {
-            StallWatch.Step step = w.check(t, growing ? t : 0, capMs);
+            StallWatch.Step step = w.check(t, growing ? t : 700, capMs);
             if (step != StallWatch.Step.WAIT) return new long[]{t, step.ordinal()};
         }
         return new long[]{-1, StallWatch.Step.WAIT.ordinal()};
@@ -3277,7 +3279,7 @@ public class WorldTVAuditTest {
     public void stalledStreamsGiveUpEarlyAndReloadOnceAfterPlaying() {
         int fail = StallWatch.Step.FAIL.ordinal(), reload = StallWatch.Step.RELOAD.ordinal();
         StallWatch w = new StallWatch();
-        // Nothing arrives: gives up after 12.5 s, not the full 25 s.
+        // Nothing more arrives: gives up after 12.5 s, not the full 25 s.
         w.start(0);
         assertArrayEquals(new long[]{13_000, fail}, tickUntilAction(w, 1_000, 60_000, false, 25_000));
         // Data keeps arriving: waits up to the chosen limit.
@@ -3286,7 +3288,7 @@ public class WorldTVAuditTest {
         // A short limit wins over the quiet check.
         w.start(0);
         assertArrayEquals(new long[]{10_000, fail}, tickUntilAction(w, 1_000, 60_000, false, 10_000));
-        // The default 15 s: nothing arriving gives up after 12 s, a slow stream gets the full 15 s.
+        // The default 15 s: nothing more arriving gives up after 12 s, a slow stream gets the full 15 s.
         assertEquals(15, MainActivity.DEFAULT_STALL_SECS);
         w.start(0);
         assertArrayEquals(new long[]{12_000, fail}, tickUntilAction(w, 1_000, 60_000, false, 15_000));

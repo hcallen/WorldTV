@@ -124,17 +124,25 @@ final class Diagnostics {
     /**
      * What a line about a stream says of it (owner, 2026-12-26: "include the stream id and stream url"): the
      * channel's name, the stream's id as iptv-org writes it (the channel's id, with "@" and its feed when it has
-     * one) and its address. Own channels and stations too (the owner's choice).
+     * one) and its address, each with what it is in front, and the status its server refused it with (owner, 2026-12-28:
+     * "tag the stream id's and urls like "Stream ID: xxx", "URL: XXXX" and also include the status code when
+     * applicable"). Own channels and stations too (the owner's choice).
      *
-     * @param name what the log calls the channel
+     * @param status the HTTP status, or 0 when its server refused nothing
      */
-    static String stream(String name, Channel c, int index) {
-        if (index < 0 || index >= c.sources.size()) return name;
+    static String stream(Channel c, int index, int status) {
+        if (index < 0 || index >= c.sources.size()) return named(c);
         Channel.Source s = c.sources.get(index);
-        return name + Channel.KINDS_TIGHT + c.id + (s.feed == null || s.feed.isEmpty() ? "" : "@" + s.feed) + Channel.KINDS_TIGHT + s.url;
+        return named(c) + Channel.KINDS_TIGHT + "Stream ID: " + c.id + (s.feed == null || s.feed.isEmpty() ? "" : "@" + s.feed)
+                + Channel.KINDS_TIGHT + "Stream URL: " + s.url + (status > 0 ? Channel.KINDS_TIGHT + "Status code: " + status : "");
     }
 
-    /** @param channel the channel it happened on (or its stream, see {@link #stream}), or null: written as it is */
+    /** What a line says it is about, with what that is in front (owner, 2026-12-28: "add a tag for the channel name"). */
+    static String named(Channel c) {
+        return (c.radio ? "Station: " : "Channel: ") + c.name;
+    }
+
+    /** @param channel the channel it happened on ({@link #named}) (or its stream, see {@link #stream}), or null: written as it is */
     static void log(String event, String channel) {
         String line = time(System.currentTimeMillis()) + "\t" + oneLine(redact(event))
                 + (channel == null || channel.isEmpty() ? "" : "  [" + oneLine(channel) + "]");

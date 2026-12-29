@@ -418,3 +418,68 @@ test('syncing and backups are shown in Sync & data only, also from an old link',
         assert.equal(!$('setup').hidden, shown, hash);
     }
 });
+
+// Found by Codex (2026-12-28): another menu language, or the TV coming back, loaded the page again under what was typed or sent.
+test('the page is not loaded again under a draft, a file or something being sent', async () => {
+    const names = {}, good = tv(names);
+    let there = true;
+    const {globals: browser, document, log, $} = fakePage({fetch: (path, options) => there ? good(path, options) : Promise.reject(new Error('gone'))});
+    await settled();
+    names.lang = 'de';
+    for (const [id, field, value, none] of [['link', 'value', 'https://example.org/a.m3u8', ''], ['name', 'value', 'Animals', ''],
+        ['list', 'files', [{name: 'animals.m3u'}], []], ['file', 'files', [{name: 'backup.json'}], []]]) {
+        $(id)[field] = value;
+        await browser.poll();
+        assert.equal(log.reloaded, 0, 'another language, with ' + id);
+        // The TV goes and comes back: the page goes on, and what was there is still there.
+        there = false;
+        await browser.poll();
+        assert.match(document.body.className, /off/);
+        there = true;
+        await browser.poll();
+        assert.equal(log.reloaded, 0, 'the TV is back, with ' + id);
+        assert.doesNotMatch(document.body.className, /off/);
+        assert.equal($(id)[field], value);
+        $(id)[field] = none;
+    }
+    await browser.poll();
+    assert.equal(log.reloaded, 1, 'once nothing is left to lose');
+});
+
+test('nor while a backup is read and sent, and a restored one is no draft any more', async () => {
+    const names = {}, good = tv(names), {globals: browser, log, $} = fakePage({fetch: good});
+    await settled();
+    browser.confirm = () => true;
+    let read;
+    $('file').files = [{name: 'backup.json', size: 2, text: () => new Promise(done => read = done)}];
+    Object.defineProperty($('file'), 'value', {set() { this.files = []; }});
+    names.slow = Promise.resolve();
+    names.lang = 'de';
+    const restoring = $('restore').onclick();
+    const files = $('file').files;
+    $('file').files = []; // only the reading is left to hold it
+    await browser.poll();
+    assert.equal(log.reloaded, 0, 'while the file is read');
+    $('file').files = files;
+    read('{}');
+    await restoring;
+    assert.equal($('file').files.length, 0);
+    await browser.poll();
+    assert.equal(log.reloaded, 1);
+});
+
+test('nor while a backup is downloaded', async () => {
+    const names = {}, good = tv(names);
+    let arrives;
+    const {globals: browser, log, $} = fakePage({fetch: (path, options) => path === '/worldtv/backup.json'
+        ? new Promise(done => arrives = () => done({ok: false, status: 500})) : good(path, options)});
+    await settled();
+    names.lang = 'de';
+    const saving = $('save').onclick();
+    await browser.poll();
+    assert.equal(log.reloaded, 0, 'while it comes');
+    arrives();
+    await saving;
+    await browser.poll();
+    assert.equal(log.reloaded, 1);
+});

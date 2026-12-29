@@ -28,7 +28,7 @@ import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** What the code audit of 2026-12-17 found in how MainActivity's parts work together, on a device with real channels. */
+/** What the code audit of 2026-12-17 found in how MainActivity's parts work together, on a device with real channels, or a stored stream where any will do. */
 @RunWith(AndroidJUnit4.class)
 public class AuditWiringTest {
     private Runnable putBack;
@@ -371,12 +371,14 @@ public class AuditWiringTest {
 
     /** What played on through Clear stats gained time again, but was never counted as watched. */
     @Test
-    public void whatPlaysOnAfterClearStatsIsWatchedAgain() {
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+    public void whatPlaysOnAfterClearStatsIsWatchedAgain() throws java.io.IOException {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            // From nothing: a test before this one may have watched the same channel and left its count.
+            // From nothing: a run before this one may have left its count.
             scenario.onActivity(a -> Reach.call(a, "clearStats"));
-            Reach.playFullScreen(scenario, 10);
+            Reach.playFullScreen(scenario, java.util.Collections.singletonList(PanePlayers.channel(server, "audit-wiring-live", "Plays on", "live.m3u8")));
             assertTrue("nothing played for ten seconds", Reach.waitFor(scenario, a -> timesWatched(a) == 1, 120_000));
             scenario.onActivity(a -> {
                 Reach.call(a, "clearStats");
@@ -384,6 +386,8 @@ public class AuditWiringTest {
             });
             assertTrue("what plays on isn't counted as watched", Reach.waitFor(scenario, a -> timesWatched(a) == 1, 60_000));
             Reach.exitFullScreen(scenario);
+        } finally {
+            workers.shutdownNow();
         }
     }
 

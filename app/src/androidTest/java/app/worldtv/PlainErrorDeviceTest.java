@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import androidx.test.core.app.ActivityScenario;
@@ -59,11 +60,13 @@ public class PlainErrorDeviceTest {
     /**
      * A stream given up at "Give up on a stream after" says that it took too long, one that fails by itself that it
      * may be offline or blocked (owner, 2026-12-28). With two streams, one of each, waiting longer can still help.
+     * With the time it has by default: at 10 seconds a stream that sends nothing had all of it anyway, at 15 it was
+     * given up 3 seconds early and said not to work (owner's log, the same day).
      */
     @Test
     public void aStreamThatTookTooLongSaysSoAndOneThatIsGoneSaysItMayBeOffline() throws Exception {
         Runnable limit = Reach.keep(Reach.prefs("worldtv"), "set_stallSecs");
-        Reach.prefs("worldtv").edit().putString("set_stallSecs", "10").commit();
+        Reach.prefs("worldtv").edit().remove("set_stallSecs").commit();
         Channel slow = PanePlayers.channel(server, "audit-says-slow", "Never answers", "never.m3u8");
         Channel gone = PanePlayers.channel(server, "audit-says-gone", "Isn't there", "gone.m3u8");
         Channel both = PanePlayers.channel(server, "audit-says-both", "One of each", "never.m3u8");
@@ -79,6 +82,27 @@ public class PlainErrorDeviceTest {
         }
     }
 
+    /** The backup stream is tried as soon as it always was, not after all the time a last stream gets (owner, 2026-12-28). */
+    @Test
+    public void theBackupStreamDoesntWaitForASilentOnesFullTime() throws Exception {
+        Runnable limit = Reach.keep(Reach.prefs("worldtv"), "set_stallSecs");
+        Reach.prefs("worldtv").edit().putString("set_stallSecs", "40").commit(); // left after 20 seconds
+        java.util.concurrent.ExecutorService others = Executors.newCachedThreadPool();
+        try (ServerSocket good = PanePlayers.serve("hls/muxed", others);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Channel c = PanePlayers.channel(server, "audit-backup-early", "Silent, with a backup", "never.m3u8");
+            c.sources.add(PanePlayers.channel(good, "x", "x", "index.m3u8").sources.get(0));
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(c), 0, true));
+            assertTrue("the backup never played, or only after the first had all its time", Reach.waitFor(scenario, PanePlayers::playing, 32_000));
+            scenario.onActivity(a -> assertEquals(1, (int) Reach.field(Reach.call(a, "active"), "sourceIndex")));
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            limit.run();
+            others.shutdownNow();
+        }
+    }
+
     /** A server that refuses, but takes its time over it, is no slow stream (found in the review of 2026-12-28). */
     @Test
     public void aStreamThatIsRefusedSlowlyIsntSaidToTakeTooLong() throws Exception {
@@ -88,7 +112,7 @@ public class PlainErrorDeviceTest {
             Reach.tv(scenario);
             says(scenario, PanePlayers.channel(server, "audit-says-refused", "Refuses slowly", "refuses.m3u8"),
                     "This channel isn't working right now.\nIt may be offline or blocked in your region.");
-            assertTrue("the limit wasn't what ended it:\n" + Reach.logged(), Reach.waitUntil(() -> Reach.logged().contains("No data arrives: giving up on this stream  [Refuses slowly"), 5_000));
+            assertTrue("the limit wasn't what ended it:\n" + Reach.logged(), Reach.waitUntil(() -> Reach.logged().matches("(?s).*No data arrives: giving up on this stream  \\[Channel: Refuses slowly · Stream ID: audit-says-refused · Stream URL: \\S+ · Status code: \\d{3}\\]\n.*"), 5_000));
             scenario.onActivity(PanePlayers::stop);
         } finally {
             limit.run();
@@ -151,13 +175,13 @@ public class PlainErrorDeviceTest {
     public void anErrorPageInPlaceOfAPlaylistIsToldInPlainWordsAndByThePlayersName() throws Exception {
         told("audit-plain-page", "A page for a playlist", "page.m3u8",
                 "The stream's server sent something that isn't a playlist, often an error page: the stream is probably off at its source",
-                "Error ERROR_CODE_PARSING_MANIFEST_MALFORMED, ParserException");
+                "Error ERROR_CODE_PARSING_MANIFEST_MALFORMED, ParserException", "");
     }
 
     @Test
     public void aStreamThatIsGoneIsToldInPlainWordsAndByThePlayersName() throws Exception {
         told("audit-plain-gone", "A stream that is gone", "gone.m3u8",
-                "The stream is no longer at its address (HTTP 404)", "Error ERROR_CODE_IO_BAD_HTTP_STATUS, HTTP 404");
+                "The stream is no longer at its address (HTTP 404)", "Error ERROR_CODE_IO_BAD_HTTP_STATUS", " · Status code: 404");
     }
 
     /**
@@ -182,7 +206,7 @@ public class PlainErrorDeviceTest {
             });
             assertTrue("the good stream never played:\n" + Reach.logged(), Reach.waitFor(scenario, PanePlayers::playing, 30_000));
             android.os.SystemClock.sleep(1000); // the log is written on a thread of its own
-            String about = java.util.Arrays.stream(Reach.logged().split("\n")).filter(l -> l.contains("[A good one after")).reduce("", (x, y) -> x + "\n" + y);
+            String about = java.util.Arrays.stream(Reach.logged().split("\n")).filter(l -> l.contains("[Channel: A good one after")).reduce("", (x, y) -> x + "\n" + y);
             assertFalse("the error of the stream before is in the log as the good one's:" + about, about.matches("(?s).*(Error |isn't a playlist|Reloading|giving up).*"));
             assertTrue("the good stream's own lines are missing:" + about, about.contains("TV: loading stream 1 of 1") && about.contains("Plays after"));
             assertFalse("the good stream counts as failed", Reach.read(scenario, a -> (Boolean) Reach.field(Reach.call(a, "active"), "failed")));
@@ -194,7 +218,7 @@ public class PlainErrorDeviceTest {
     }
 
     /** Plays the file as a channel's only stream and waits for both lines, the plain one right before the player's. */
-    private void told(String id, String name, String file, String plain, String players) throws Exception {
+    private void told(String id, String name, String file, String plain, String players, String status) throws Exception {
         List<Channel> list = new ArrayList<>();
         list.add(PanePlayers.channel(server, id, name, file));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -204,16 +228,16 @@ public class PlainErrorDeviceTest {
                     a -> (Boolean) Reach.field(Reach.call(a, "active"), "failed"), 60_000));
             String[] log = {""};
             // The line where it starts loading and the player's own line name the stream: its id and address (owner, 2026-12-26).
-            String stream = "  [" + name + " · " + id + " · " + list.get(0).sources.get(0).url + "]";
-            String wanted = plain + "  [" + name + "]\n", after = players + stream;
+            String stream = "  [Channel: " + name + " · Stream ID: " + id + " · Stream URL: " + list.get(0).sources.get(0).url;
+            String wanted = plain + "  [Channel: " + name + "]\n", after = players + stream + status + "]\n";
             boolean both = Reach.waitUntil(() -> { // the log is written on a thread of its own
                 log[0] = Reach.logged();
                 int at = log[0].indexOf(wanted);
                 // The line after the plain one is the player's own: the same moment, the same channel.
-                return log[0].contains("TV: loading stream 1 of 1" + stream + "\n") && at >= 0 && log[0].substring(at + wanted.length()).replaceFirst("^[^\\n]*?(?=Error )", "").startsWith(after);
+                return log[0].contains("TV: loading stream 1 of 1" + stream + "]\n") && at >= 0 && log[0].substring(at + wanted.length()).replaceFirst("^[^\\n]*?(?=Error )", "").startsWith(after);
             }, 10_000);
             String about = java.util.Arrays.stream(log[0].split("\n")) // String.lines() came with Android 14
-                    .filter(l -> l.contains("[" + name)).reduce("", (x, y) -> x + "\n" + y);
+                    .filter(l -> l.contains("[Channel: " + name)).reduce("", (x, y) -> x + "\n" + y);
             assertTrue("the lines about it:" + about, both);
             scenario.onActivity(PanePlayers::stop);
         }

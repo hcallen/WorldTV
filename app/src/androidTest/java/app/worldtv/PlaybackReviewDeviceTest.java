@@ -430,7 +430,7 @@ public class PlaybackReviewDeviceTest {
             }, 90_000));
             assertEquals("what it says", NO_NETWORK, Reach.read(scenario, PlaybackReviewDeviceTest::said));
             assertTrue("the log doesn't say why", Reach.waitUntil(() -> Reach.logged()
-                    .contains("No network: it plays again when there is one  [" + list.get(0).name + "]"), 5_000));
+                    .contains("No network: it plays again when there is one  [Channel: " + list.get(0).name + "]"), 5_000));
             // Still no network: it waits, and asks the server for nothing meanwhile.
             asked.clear();
             assertFalse("tried again without a network: " + asked, Reach.waitUntil(() -> !asked.isEmpty(), 2_500));
@@ -727,6 +727,53 @@ public class PlaybackReviewDeviceTest {
         for (String pictures : new String[]{MimeTypes.APPLICATION_DVBSUBS, MimeTypes.APPLICATION_PGS, MimeTypes.APPLICATION_VOBSUB}) {
             assertFalse(pictures, MainActivity.declaresCaptions(text(pictures, null, "en", "English")));
             assertFalse(pictures + " as the player's cues", MainActivity.declaresCaptions(text(MimeTypes.APPLICATION_MEDIA3_CUES, pictures, "en", "English")));
+        }
+    }
+
+    private static boolean playsOn(MainActivity a, int pane) {
+        ExoPlayer player = (ExoPlayer) Reach.field(((Object[]) Reach.field(a, "panes"))[pane], "player");
+        return player != null && player.getPlayWhenReady() && player.isPlaying();
+    }
+
+    /**
+     * CH+ while paused ends the pause and plays the next channel, and the other stream goes on (found by Codex,
+     * 2026-12-28: the pause stayed on, and with two streams each started the other without end, a crash).
+     */
+    @Test
+    public void anotherChannelWhilePausedEndsThePause() throws Exception {
+        List<Channel> list = stream("one", "two", "three", "four");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            playsAt(scenario, "one");
+            for (int streams = 1; streams <= 2; streams++) {
+                if (streams == 2) {
+                    scenario.onActivity(a -> Reach.call(a, "addMultiViewStream", list, 3));
+                    assertTrue("the second stream never played", Reach.waitFor(scenario, a -> playsOn(a, 0) && playsOn(a, 1), 60_000));
+                }
+                String before = Reach.read(scenario, PlaybackReviewDeviceTest::at);
+                Reach.press(KeyEvent.KEYCODE_MEDIA_PAUSE);
+                assertTrue("not paused", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "paused")));
+                Reach.press(KeyEvent.KEYCODE_CHANNEL_UP);
+                int all = streams;
+                assertTrue(streams + " streams: it doesn't play on", Reach.waitFor(scenario, a -> {
+                    for (int i = 0; i < all; i++) if (!playsOn(a, i)) return false;
+                    return true;
+                }, 60_000));
+                scenario.onActivity(a -> {
+                    assertFalse(all + " streams: still paused", (boolean) Reach.field(a, "paused"));
+                    assertFalse((boolean) Reach.field(a, "pausedByPlayer"));
+                });
+                assertFalse("still on " + before, before.equals(Reach.read(scenario, PlaybackReviewDeviceTest::at)));
+                Reach.press(KeyEvent.KEYCODE_MEDIA_PAUSE);
+                assertTrue("it can't be paused again", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "paused") && !playsOn(a, 0)));
+                Reach.press(KeyEvent.KEYCODE_MEDIA_PLAY);
+                assertTrue("it can't be played again", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "paused") && playsOn(a, 0), 60_000));
+            }
+            scenario.onActivity(a -> {
+                Reach.call(a, "exitSplitScreen", true);
+                PanePlayers.stop(a);
+            });
         }
     }
 }

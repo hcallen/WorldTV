@@ -146,7 +146,8 @@ final class WholePictures extends DefaultRenderersFactory {
         @Override
         protected DecoderReuseEvaluation canReuseCodec(MediaCodecInfo codec, Format oldFormat, Format newFormat) {
             DecoderReuseEvaluation reuse = super.canReuseCodec(codec, oldFormat, newFormat);
-            if (reuse.result == DecoderReuseEvaluation.REUSE_RESULT_NO || !renewForSize(codec.name, oldFormat, newFormat)) return reuse;
+            if (reuse.result == DecoderReuseEvaluation.REUSE_RESULT_NO || !renewForSize(codec.name, oldFormat, newFormat)
+                    && !renewAfterInterlaced(codec.name, oldFormat)) return reuse;
             return new DecoderReuseEvaluation(codec.name, oldFormat, newFormat,
                     DecoderReuseEvaluation.REUSE_RESULT_NO, DecoderReuseEvaluation.DISCARD_REASON_WORKAROUND);
         }
@@ -159,6 +160,32 @@ final class WholePictures extends DefaultRenderersFactory {
      */
     static boolean renewForSize(String decoder, Format before, Format now) {
         return decoder.contains(".goldfish.") && (before.width != now.width || before.height != now.height);
+    }
+
+    /**
+     * Whether what comes after a stream with interlaced pictures (1080i) needs a decoder of its own. The Google TV
+     * Streamer's (c2.mtk) takes the first pictures of a stream without them and never gives one back: the channel
+     * was given up as not working, and played when it was chosen again (owner's log, 2026-12-28; every time in
+     * DecoderChangeDeviceTest). The Fire TV's MediaTek decoder (OMX.MTK) doesn't mind.
+     */
+    static boolean renewAfterInterlaced(String decoder, Format before) {
+        return renewsAfterInterlaced && decoder.startsWith("c2.mtk.") && canBeInterlaced(before);
+    }
+
+    /** Off only in the test of what happens when a decoder is stuck all the same (Pane.decoderRenewed). */
+    static volatile boolean renewsAfterInterlaced = true;
+
+    /** Whether an H.264 stream's settings allow interlaced pictures; false when they can't be read. */
+    static boolean canBeInterlaced(Format format) {
+        if (!MimeTypes.VIDEO_H264.equals(format.sampleMimeType) || format.initializationData.isEmpty()) return false;
+        byte[] settings = format.initializationData.get(0);
+        int at = nextUnit(ByteBuffer.wrap(settings), 0, settings.length);
+        if (at >= settings.length || (settings[at] & 0x1F) != 7) return false;
+        try {
+            return !androidx.media3.container.NalUnitUtil.parseSpsNalUnit(settings, at, settings.length).frameMbsOnlyFlag;
+        } catch (RuntimeException unreadable) {
+            return false;
+        }
     }
 
     /** Whether the bytes before the buffer's position hold (part of) a picture, not only its settings. */

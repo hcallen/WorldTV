@@ -11,7 +11,7 @@ import java.util.ArrayDeque;
 final class StallWatch {
     enum Step { WAIT, RELOAD, FAIL }
 
-    /** Shortest wait with no new data before acting. */
+    /** Shortest wait with no new data before acting, once a stream has sent some of its picture or sound. */
     static final long QUIET_MS = 12_000;
     /** At most this many reloads within {@link #RELOAD_WINDOW_MS}; after that the stream fails over. */
     static final int MAX_RELOADS = 3;
@@ -31,14 +31,17 @@ final class StallWatch {
     static final int MOVING_PICTURES = 100;
 
     private static final long NONE = Long.MIN_VALUE;
-    private boolean buffering, played;
+    private boolean buffering, played, sent;
     private long since, lastProgressAt, lastBuffered = NONE, lastSeen;
+    private boolean waitedLongest;
     private final ArrayDeque<Long> reloads = new ArrayDeque<>();
 
     /** A new stream (or backup stream) starts loading. */
     void start(long now) {
-        played = false;
+        played = sent = false;
         decoderRetried = false;
+        decoderRenewed = false;
+        noPictureSince = NONE;
         frozenSeen = NONE;
         moved = 0;
         reloads.clear();
@@ -189,17 +192,48 @@ final class StallWatch {
 
     /**
      * Whether a buffering stream has stood still, nothing new arriving, for {@link #SUBTITLES_MS}. Asked right
-     * after {@link #check}, which is what notices data arriving.
+     * after {@link #check}, which is what notices data arriving, and {@link #decoderStuck}: while no picture comes
+     * out of the decoder, that is looked at first, whichever of the two waits is over sooner.
      */
     boolean standsStill(long now) {
-        return buffering && now - lastProgressAt >= SUBTITLES_MS;
+        boolean decoderFirst = noPictureSince != NONE && !decoderRenewed;
+        return buffering && !decoderFirst && now - lastProgressAt >= SUBTITLES_MS;
+    }
+
+    /** A decoder that has had enough for a picture and gives none for this long is stuck. */
+    static final long NO_PICTURE_MS = 4_000;
+    private long noPictureSince = NONE, noPictureSeen;
+    private boolean decoderRenewed;
+
+    /**
+     * Whether a stream's decoder is stuck and is to be started again, which is once for each stream. Timed by itself:
+     * a live stream's new pieces keep arriving meanwhile, so it needn't {@link #standsStill}.
+     *
+     * @param none whether the decoder has had enough for a picture by now, and none has come out; asked about once a second
+     */
+    boolean decoderStuck(long now, boolean none) {
+        if (!none || noPictureSince == NONE || now - noPictureSeen > 3_000) noPictureSince = none ? now : NONE;
+        noPictureSeen = now;
+        if (!none || decoderRenewed || now - noPictureSince < NO_PICTURE_MS) return false;
+        return decoderRenewed = true;
+    }
+
+    /** The stream just given up ({@link Step#FAIL}) may have needed more time: it had all the person chose, or had sent nothing yet. */
+    boolean waitedLongest() {
+        return waitedLongest;
+    }
+
+    /** {@link #check(long, long, long, boolean)} of a channel's only stream, or its last. */
+    Step check(long now, long buffered, long capMs) {
+        return check(now, buffered, capMs, false);
     }
 
     /**
      * @param buffered how much of the stream is loaded ahead of where it stands; any change counts as data arriving
      * @param capMs    the longest wait the person chose ("Give up on a stream after")
+     * @param backup   whether the channel has another stream to try
      */
-    Step check(long now, long buffered, long capMs) {
+    Step check(long now, long buffered, long capMs, boolean backup) {
         if (!buffering) return Step.WAIT;
         if (now - lastSeen > 3_000) {
             // Not checked for a while (stopped, then resumed): start the wait over.
@@ -210,12 +244,18 @@ final class StallWatch {
         if (lastBuffered != NONE && buffered != lastBuffered) lastProgressAt = now;
         lastBuffered = buffered;
         long quiet = Math.max(QUIET_MS, capMs / 2);
-        boolean stuck = quiet < capMs && now - lastProgressAt >= quiet;
+        // One without its picture and sound yet may only be slow, and gets all the time the person chose (owner's log,
+        // 2026-12-28: a slow server's channel was given up at 12 s and said not to work). Not while there is another
+        // stream to try: the backup comes as soon as it always did (owner, the same day).
+        sent |= buffered > 0;
+        boolean nothingYet = !played && !sent;
+        boolean stuck = (backup || !nothingYet) && quiet < capMs && now - lastProgressAt >= quiet;
         if (!stuck && now - since < capMs) return Step.WAIT;
         if (takeReload(now)) {
             restart(now);
             return Step.RELOAD;
         }
+        waitedLongest = nothingYet || now - since >= capMs;
         return Step.FAIL;
     }
 }

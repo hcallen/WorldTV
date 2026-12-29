@@ -58,7 +58,7 @@ public class UnnamedPlaylistDeviceTest {
 
     /** The lines of the log about the channel of that name. */
     private static String about(String name) {
-        return java.util.Arrays.stream(Reach.logged().split("\n")).filter(l -> l.contains("[" + name)).reduce("", (x, y) -> x + "\n" + y);
+        return java.util.Arrays.stream(Reach.logged().split("\n")).filter(l -> l.contains("[Channel: " + name)).reduce("", (x, y) -> x + "\n" + y);
     }
 
     private static int times(String text, String part) {
@@ -91,7 +91,7 @@ public class UnnamedPlaylistDeviceTest {
             assertEquals("loaded as a file, then as a playlist:" + log[0], 2, times(log[0], "TV: loading stream 1 of 1"));
             assertFalse("an error is in the log for a stream that plays:" + log[0], log[0].matches("(?s).*(Error |Reloading|isn't |neither ).*"));
             // The line names the stream, as the one where it starts loading does.
-            assertTrue(log[0], log[0].contains(tried + ", which its address doesn't say it is  [" + name + " · audit-unnamed-hls · "
+            assertTrue(log[0], log[0].contains(tried + ", which its address doesn't say it is  [Channel: " + name + " · Stream ID: audit-unnamed-hls · Stream URL: "
                     + list.get(0).sources.get(0).url + "]"));
 
             // Once more: it is a playlist from the start.
@@ -126,13 +126,13 @@ public class UnnamedPlaylistDeviceTest {
             assertTrue("it never gave up on the stream:" + about(name), Reach.waitFor(scenario,
                     a -> (Boolean) Reach.field(Reach.call(a, "active"), "failed"), 60_000));
             String[] log = {""};
-            String neither = "The stream's server sent neither a media file WorldTV plays nor a playlist  [" + name + "]\n";
+            String neither = "The stream's server sent neither a media file WorldTV plays nor a playlist  [Channel: " + name + "]\n";
             boolean told = Reach.waitUntil(() -> {
                 log[0] = about(name) + "\n";
                 int at = log[0].indexOf(neither);
                 // The line after the plain one is the player's own: the same moment, the same channel.
                 return at >= 0 && log[0].substring(at + neither.length()).replaceFirst("^[^\\n]*?(?=Error )", "")
-                        .startsWith("Error ERROR_CODE_PARSING_MANIFEST_MALFORMED, ParserException  [" + name + " · audit-unnamed-page · ");
+                        .startsWith("Error ERROR_CODE_PARSING_MANIFEST_MALFORMED, ParserException  [Channel: " + name + " · Stream ID: audit-unnamed-page · ");
             }, 10_000);
             assertTrue("the lines about it:" + log[0], told);
             assertEquals("tried as a playlist once:" + log[0], 1, times(log[0], "trying it as a playlist"));

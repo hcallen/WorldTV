@@ -169,6 +169,108 @@ public class GroupSortTest {
     }
 
     /**
+     * A stream given up as not working wasn't watched, though it "played" for more than ten seconds: a short clip in
+     * place of a channel that is off the air, a picture that stood still (owner, 2026-12-28). One that played for a
+     * minute was watched, whatever became of it, and so was the channel by its other streams.
+     */
+    @Test
+    public void aStreamGivenUpAsNotWorkingIsNoTimeWatched() {
+        Stats st = new Stats(new Fakes.MemoryPrefs());
+        PlayCounter pane = new PlayCounter();
+        Channel c = tv("Off the air");
+        long at = watch(st, pane, 1_000_000, c, null, 5 * MIN);
+        assertFalse("five minutes of it were watched", pane.failed(st, c, null));
+        assertEquals(1, st.timesWatched(c));
+        at = watch(st, pane, at, c, null, 30_000);
+        assertEquals(2, st.timesWatched(c));
+        assertTrue(pane.failed(st, c, null));
+        assertEquals("a clip of 30 seconds", 1, st.timesWatched(c));
+        assertEquals(5 * MIN, st.timeWatched(c));
+        assertFalse("taken back once", pane.failed(st, c, null));
+        assertEquals(1, st.timesWatched(c));
+        at = watch(st, pane, at, c, null, 5_000);
+        assertTrue("five seconds, no time watched yet", pane.failed(st, c, null));
+        assertEquals(1, st.timesWatched(c));
+        assertEquals("nor any time", 5 * MIN, st.timeWatched(c));
+
+        String one = "https://tv.example/s-1", two = "https://tv.example/s-2";
+        Channel both = Fakes.channel("s", "Two streams", one, two);
+        st.tried(both);
+        pane.chosen();
+        pane.record(st, at, both, one, "1", true);
+        pane.record(st, at += 20_000, null, null, null, true);
+        assertEquals(1, st.timesWatched(both.withStream(one)));
+        assertTrue(pane.failed(st, both, one));
+        assertEquals(0, st.timesWatched(both.withStream(one)));
+        assertEquals("only the stream that failed had played", 0, st.timesWatched(both));
+        pane.record(st, at, both, two, "2", true);
+        pane.record(st, at += 12_000, null, null, null, true);
+        assertEquals("its second stream works", 1, st.timesWatched(both));
+        assertEquals(1, st.timesWatched(both.withStream(two)));
+        pane.record(st, at, both, one, "1", true);
+        pane.record(st, at + 15_000, null, null, null, true);
+        assertTrue(pane.failed(st, both, one));
+        assertEquals("watched by its second stream all the same", 1, st.timesWatched(both));
+        assertEquals(12_000, st.timeWatched(both));
+        assertEquals(0, st.timeWatched(both.withStream(one)));
+        assertEquals(0, st.timesWatched(both.withStream(one)));
+        Channel other = tv("Another one");
+        at = watch(st, pane, at + 20_000, other, null, 20_000);
+        assertFalse("another channel's failure", pane.failed(st, c, null));
+        assertEquals(1, st.timesWatched(other));
+    }
+
+    /** Groups sorted by times and by time watched leave out what failed (owner, 2026-12-28). */
+    @Test
+    public void whatFailedDoesntMoveAChannelUpInAGroup() {
+        Stats st = new Stats(new Fakes.MemoryPrefs());
+        PlayCounter pane = new PlayCounter();
+        Channel works = tv("Works"), fails = tv("Fails");
+        long at = watch(st, pane, 1_000_000, works, null, 45_000);
+        for (int i = 0; i < 3; i++) { // more often, and longer in all, than the one that works
+            at = watch(st, pane, at, fails, null, 30_000);
+            pane.failed(st, fails, null);
+        }
+        for (String sort : new String[]{GroupSort.OFTEN, GroupSort.LONGEST}) {
+            assertEquals(sort, Arrays.asList(works, fails), GroupSort.sorted(Arrays.asList(fails, works), sort, st));
+        }
+    }
+
+    /** Watched for 40 seconds and paused, or the network went: gone when it is started again, it was watched all the same. */
+    @Test
+    public void whatWasWatchedBeforeAPauseStaysWatchedWhenTheStreamIsGoneAfterIt() {
+        Stats st = new Stats(new Fakes.MemoryPrefs());
+        PlayCounter pane = new PlayCounter();
+        Channel c = tv("Paused");
+        long at = watch(st, pane, 1_000_000, c, null, 40_000);
+        pane.settle();
+        assertFalse(pane.failed(st, c, null));
+        assertEquals("gone at once", 1, st.timesWatched(c));
+        pane.record(st, at, c, null, null, true);
+        pane.record(st, at += 12_000, null, null, null, true);
+        assertTrue(pane.failed(st, c, null));
+        assertEquals("a clip in its place now", 1, st.timesWatched(c));
+        assertEquals(40_000, st.timeWatched(c));
+
+        // Seven seconds of one stream and seven of the other are one time the channel was watched.
+        String one = "https://tv.example/p-1", two = "https://tv.example/p-2";
+        Channel both = Fakes.channel("p", "Two paused", one, two);
+        st.tried(both);
+        pane.chosen();
+        pane.record(st, at, both, one, "1", true);
+        pane.record(st, at += 7_000, both, two, "2", true);
+        pane.record(st, at += 7_000, null, null, null, true);
+        pane.settle();
+        assertFalse(pane.failed(st, both, two));
+        assertEquals(1, st.timesWatched(both));
+        assertEquals(14_000, st.timeWatched(both));
+
+        at = watch(st, pane, at, c, null, 20_000);
+        assertTrue("chosen again: what was settled before is another visit's", pane.failed(st, c, null));
+        assertEquals(1, st.timesWatched(c));
+    }
+
+    /**
      * A stream that fails makes WorldTV fall back to another one, and come back: none of that is choosing. However
      * often it goes to and fro, the channel was watched once, and each stream that played for ten seconds once.
      */

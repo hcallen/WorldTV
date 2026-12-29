@@ -499,4 +499,47 @@ public class AllStationsTest {
         assertEquals(100, met.size());
         assertEquals("one request each", 300, asked.size());
     }
+
+    /**
+     * Where the letters start is asked for ahead by one background thread, however often the list is opened while the
+     * directory is slow, and a jump that is no longer wanted waits for it no longer (found by Codex, 2026-12-28: they
+     * took all three threads, and nothing else loaded).
+     */
+    @Test
+    public void onlyOneThreadWaitsForWhereTheLettersStart() throws Exception {
+        sixLetters();
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1), arrived = new java.util.concurrent.CountDownLatch(1);
+        server.slow = params -> {
+            arrived.countDown();
+            try {
+                held.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        java.util.concurrent.ExecutorService three = java.util.concurrent.Executors.newFixedThreadPool(3);
+        try {
+            java.util.concurrent.Callable<Void> ahead = () -> {
+                radio.marksAhead();
+                return null;
+            };
+            java.util.concurrent.Future<Void> first = three.submit(ahead);
+            assertTrue(arrived.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            three.submit(ahead).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            three.submit(ahead).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            java.util.concurrent.atomic.AtomicBoolean wanted = new java.util.concurrent.atomic.AtomicBoolean(true);
+            java.util.concurrent.Future<Integer> jump = three.submit(() -> radio.startFor('C', wanted::get));
+            assertThrows("a jump waits while it is wanted", java.util.concurrent.TimeoutException.class, () -> jump.get(600, java.util.concurrent.TimeUnit.MILLISECONDS));
+            wanted.set(false);
+            java.util.concurrent.ExecutionException left = assertThrows(java.util.concurrent.ExecutionException.class, () -> jump.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals("Cancelled", left.getCause().getMessage());
+            assertFalse(first.isDone());
+            held.countDown();
+            first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(3000, radio.startFor('C'));
+        } finally {
+            held.countDown();
+            three.shutdownNow();
+        }
+    }
 }

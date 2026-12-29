@@ -96,7 +96,7 @@ public class RadioPreviewLogoTest {
                         (int) Reach.read(scenario, a -> (int) Reach.field(Reach.call(a, "active"), "videoW")));
                 assertTrue("the station never played", Reach.waitFor(scenario, a -> !(boolean) Reach.field(Reach.call(a, "active"), "failed") && PanePlayers.playing(a), 20_000));
                 assertEquals("the station's preview while it plays", radioIcon, Reach.read(scenario, RadioPreviewLogoTest::shownGlyph));
-                assertFalse("the log has the channel's picture as the station's:\n" + Reach.logged(), Reach.logged().matches("(?s).*Picture [^\\n]*\\[" + java.util.regex.Pattern.quote(station.name) + ".*"));
+                assertFalse("the log has the channel's picture as the station's:\n" + Reach.logged(), Reach.logged().matches("(?s).*Picture [^\\n]*\\[Station: " + java.util.regex.Pattern.quote(station.name) + ".*"));
             } finally {
                 scenario.onActivity(a -> Reach.call(Reach.call(a, "active"), "release"));
             }

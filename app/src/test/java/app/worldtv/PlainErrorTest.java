@@ -106,4 +106,58 @@ public class PlainErrorTest {
         assertTrue("too few different sentences: " + placed.size(), placed.size() >= 20);
         assertEquals("one the player doesn't have", lastResort, Diagnostics.inPlainWords(999, 0));
     }
+
+    /**
+     * A stream that sent something and then stands still is given up before the time chosen in Settings: it isn't one
+     * that "took too long", for which the message says to choose a longer time (found by Codex, 2026-12-28). One that
+     * has sent nothing yet may only be slow: it gets all that time (owner, 2026-12-28).
+     */
+    @Test
+    public void onlyAStreamThatHadAllItsTimeTookTooLong() {
+        int[][] stoodStill = {{10, 10}, {15, 12}, {25, 13}, {40, 20}}; // chosen, and given up after, in seconds
+        for (int[] s : stoodStill) {
+            StallWatch still = new StallWatch(), slow = new StallWatch(), silent = new StallWatch();
+            still.start(0);
+            slow.start(0);
+            silent.start(0);
+            for (int t = 1; t <= s[0]; t++) {
+                if (t <= s[1]) assertEquals(s[0] + " s, nothing more arriving, at " + t, t == s[1] ? StallWatch.Step.FAIL : StallWatch.Step.WAIT, still.check(t * 1000L, 700, s[0] * 1000L));
+                assertEquals(s[0] + " s, something arriving, at " + t, t == s[0] ? StallWatch.Step.FAIL : StallWatch.Step.WAIT, slow.check(t * 1000L, t, s[0] * 1000L));
+                assertEquals(s[0] + " s, nothing sent yet, at " + t, t == s[0] ? StallWatch.Step.FAIL : StallWatch.Step.WAIT, silent.check(t * 1000L, 0, s[0] * 1000L));
+            }
+            assertEquals("chosen " + s[0], s[0] == s[1], still.waitedLongest());
+            assertTrue(slow.waitedLongest());
+            assertTrue(silent.waitedLongest());
+        }
+    }
+
+    /**
+     * A channel's next stream is tried as soon as it always was (owner, 2026-12-28: the longer wait mustn't hold the
+     * backup up): only its last stream gets all the time. Having sent nothing, the first still "took too long".
+     */
+    @Test
+    public void aSilentStreamWithABackupIsLeftForItEarly() {
+        int[][] left = {{10, 10}, {15, 12}, {25, 13}, {40, 20}}; // chosen, and left for the backup after, in seconds
+        for (int[] s : left) {
+            StallWatch first = new StallWatch();
+            first.start(0);
+            for (int t = 1; t <= s[1]; t++) {
+                assertEquals(s[0] + " s, at " + t, t == s[1] ? StallWatch.Step.FAIL : StallWatch.Step.WAIT, first.check(t * 1000L, 0, s[0] * 1000L, true));
+            }
+            assertTrue(first.waitedLongest());
+        }
+    }
+
+    /** What a stream sent isn't forgotten when it is loaded again (its decoder started again) before it ever played. */
+    @Test
+    public void aStreamThatSentSomethingBeforeItWasLoadedAgainIsntSilent() {
+        StallWatch w = new StallWatch();
+        w.start(0);
+        assertEquals(StallWatch.Step.WAIT, w.check(1_000, 700, 15_000));
+        w.restart(2_000);
+        for (int t = 3; t <= 14; t++) assertEquals("at " + t, t == 14 ? StallWatch.Step.FAIL : StallWatch.Step.WAIT, w.check(t * 1000L, 0, 15_000));
+        assertFalse(w.waitedLongest());
+        w.start(20_000);
+        for (int t = 21; t <= 34; t++) assertEquals("another stream, at " + t, StallWatch.Step.WAIT, w.check(t * 1000L, 0, 15_000));
+    }
 }

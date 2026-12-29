@@ -40,6 +40,8 @@ public class DecoderFallbackTest {
     private Handler handler;
     private final List<MediaCodec> taken = new ArrayList<>();
     private ExoPlayer player;
+    /** Held here: the surface doesn't keep it, and once it is collected no decoder can use the surface (seen on the Bedroom Fire TV, 2026-12-28). */
+    private SurfaceTexture texture;
     private Surface surface;
     private volatile String decoder;
 
@@ -51,7 +53,7 @@ public class DecoderFallbackTest {
         String uri = PanePlayers.copy("hls/muxed", "index.m3u8");
         thread.start();
         handler = new Handler(thread.getLooper());
-        surface = new Surface(new SurfaceTexture(false)); // where a pane's pictures go
+        surface = new Surface(texture = new SurfaceTexture(false)); // where a pane's pictures go
         player = Reach.on(handler, () -> {
             ExoPlayer p = PanePlayers.start(handler, new PaneSelection.Limit(), uri, new AnalyticsListener() {
                 @Override public void onVideoDecoderInitialized(EventTime time, String name, long initializedTimestampMs, long initializationDurationMs) {
@@ -85,6 +87,7 @@ public class DecoderFallbackTest {
         });
         thread.quitSafely();
         if (surface != null) surface.release();
+        if (texture != null) texture.release();
         for (MediaCodec codec : taken) codec.release();
     }
 }

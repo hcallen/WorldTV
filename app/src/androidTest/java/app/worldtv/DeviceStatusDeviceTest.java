@@ -26,7 +26,7 @@ import java.util.List;
 
 /**
  * Device status (owner, 2026-12-28: "a device status display like there is in Sidestream. Make sure it doesn't affect
- * the Stream health display and its position is correct"), with real channels: a tile of the TV's own readings in
+ * the Stream health display and its position is correct"), with real channels, or a stored stream where any will do: a tile of the TV's own readings in
  * its corner of the screen, which never moves Stream health nor covers it, whatever corners the two are given; its
  * row is the last of the options pop-up; and it is sampled only while it shows.
  */
@@ -86,9 +86,10 @@ public class DeviceStatusDeviceTest {
 
     /**
      * Four streams with one large (Focus): the three small ones are a narrow column on the right, each with its
-     * name. With both tiles at the top right there is no room for Device status under Stream health between the
-     * names: it goes beside Stream health and still shows. At the bottom right Stream health steps over the last
-     * stream's name instead of covering it, and Device status again covers neither it nor a name.
+     * name. With both tiles at the top right, Device status stays in that column only where it fits between the names
+     * (it is lower on a TV that can tell less of itself); with no room there it goes beside Stream health and still
+     * shows. At the bottom right Stream health steps over the last stream's name instead of covering it, and Device
+     * status again covers neither it nor a name.
      */
     @Test
     public void besideMultiViewsColumnOfSmallStreamsNothingIsCoveredOrMissing() {
@@ -97,7 +98,9 @@ public class DeviceStatusDeviceTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             List<Channel> four = Reach.playFullScreen(scenario, 4);
+            settle(scenario, true, true);
             scenario.onActivity(a -> {
+                stopReading(a); // before Stream health gets multi-view's width: a reading that comes then would hide a width that was lost
                 for (int i = 1; i < 4; i++) Reach.call(a, "addMultiViewStream", four, i);
             });
             assertTrue("multi-view didn't open four streams", Reach.waitFor(scenario, a -> (int) Reach.field(a, "splitCount") == 4));
@@ -108,6 +111,9 @@ public class DeviceStatusDeviceTest {
                     Reach.call(a, "layoutPlayer");
                     Reach.call(a, "showSplitBar");
                 });
+                // At once, not only with the next reading a second later (found 2026-12-29).
+                assertTrue(row + ": Device status isn't as wide as Stream health, in its corner", Reach.waitFor(scenario, a ->
+                        health(a).getWidth() > 0 && device(a).getWidth() >= health(a).getWidth(), 5_000));
                 assertTrue(row + ": Device status doesn't show", Reach.waitFor(scenario, a -> health(a).isShown() && device(a).isShown()
                         && settled(health(a)) && settled(device(a)) && !((View) Reach.field(a, "root")).isLayoutRequested()));
                 scenario.onActivity(a -> {
@@ -117,14 +123,17 @@ public class DeviceStatusDeviceTest {
                     assertTrue(row + ": Device status isn't whole on the screen: " + d, screen.contains(d));
                     assertTrue(row + ": Device status is on the keys along the bottom: " + d, d.bottom <= bar.top);
                     assertFalse(row + ": they cover each other: " + h + " and " + d, Rect.intersects(h, d));
-                    assertTrue(row + ": Device status isn't beside Stream health, toward the middle: " + d + ", " + h, d.right < h.left);
+                    int room = roomInColumn(names(a, 4), h, row.equals("top") ? h.bottom : screen.top, row.equals("top") ? bar.top : h.top, (int) Reach.call(a, "dp", 6f));
+                    String where = row + ": " + d + ", Stream health " + h + ", room between the names " + room;
+                    if (room < d.height()) assertTrue("no room in the column, and Device status isn't beside Stream health, toward the middle: " + where, d.right < h.left);
+                    else if (room >= d.height() + (int) Reach.call(a, "dp", 8f)) assertEquals("room in its corner's column, and Device status isn't there: " + where, h.right, d.right);
                     for (View name : names(a, 4)) {
                         assertFalse(row + ": Stream health covers a stream's name: " + h + " over " + Reach.place(name), Rect.intersects(h, Reach.place(name)));
                         assertFalse(row + ": Device status covers a stream's name: " + d + " over " + Reach.place(name), Rect.intersects(d, Reach.place(name)));
                     }
                 });
             }
-            // With the names gone again there is room under Stream health: back in its corner, right above it.
+            // With the names gone again there is room in the column: in its corner, right above Stream health.
             scenario.onActivity(a -> Reach.call(a, "hideSplitHud"));
             assertTrue("Device status didn't go back above Stream health", Reach.waitFor(scenario, a -> device(a).isShown()
                     && Reach.place(device(a)).right == Reach.place(health(a)).right && Reach.place(device(a)).bottom < Reach.place(health(a)).top));
@@ -227,6 +236,22 @@ public class DeviceStatusDeviceTest {
         return out;
     }
 
+    /** The highest free stretch from top to bottom in a tile's column, a gap kept to each stream's name in it. */
+    private static int roomInColumn(List<View> names, Rect tile, int top, int bottom, int gap) {
+        List<Rect> taken = new ArrayList<>();
+        for (View name : names) {
+            Rect n = Reach.place(name);
+            if (n.right > tile.left && n.left < tile.right) taken.add(n);
+        }
+        taken.sort((x, y) -> Integer.compare(x.top, y.top));
+        int most = 0, from = top;
+        for (Rect n : taken) {
+            most = Math.max(most, Math.min(n.top - gap, bottom) - from);
+            from = Math.max(from, n.bottom + gap);
+        }
+        return Math.max(most, bottom - from);
+    }
+
     /** The point of a tile that its corner holds: {x, y} of its outer corner there. */
     private static int[] held(Rect tile, String corner) {
         return new int[]{corner.endsWith("left") ? tile.left : tile.right, corner.startsWith("top") ? tile.top : tile.bottom};
@@ -293,12 +318,18 @@ public class DeviceStatusDeviceTest {
      * are on different sides (on one side there may be no room for it while the bar is up: then it waits unseen).
      */
     @Test
-    public void withTheChannelsBarUpNothingIsCovered() {
+    public void withTheChannelsBarUpNothingIsCovered() throws java.io.IOException {
         choose("on", "top-right", "off", "bottom-left");
         Reach.prefs("worldtv").edit().putString("set_infoSecs", "10").commit();
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            Reach.playFullScreen(scenario, 1);
+            Channel channel = PanePlayers.channel(server, "device-status-live", "Plays on", "live.m3u8");
+            channel.country = "CH"; // a line of info under its name, as a channel of the lists has
+            channel.countryName = "Switzerland";
+            channel.tags = "Animation / Kids";
+            Reach.playFullScreen(scenario, java.util.Collections.singletonList(channel));
             assertTrue("the channel never played", Reach.waitFor(scenario, PanePlayers::playing));
             int seen = 0;
             for (String healthAt : StreamHealth.CORNERS) {
@@ -307,6 +338,7 @@ public class DeviceStatusDeviceTest {
                 settle(scenario, true, false);
                 int alone = Reach.read(scenario, a -> {
                     assertTrue("the channel's bar isn't up", ((View) Reach.field(a, "infoBar")).isShown());
+                    assertTrue("the bar is lower than a channel's: its line of info is missing", ((View) Reach.field(a, "infoMeta")).isShown());
                     return held(Reach.place(health(a)), healthAt)[0];
                 });
                 for (String deviceAt : StreamHealth.CORNERS) {
@@ -319,7 +351,7 @@ public class DeviceStatusDeviceTest {
                         View bar = (View) Reach.field(a, "infoBar");
                         assertTrue(pair + "the channel's bar isn't up", bar.isShown());
                         Rect h = Reach.place(health(a)), d = Reach.place(device(a)), screen = Reach.place((View) Reach.field(a, "root"));
-                        // The bar grows when its program's description comes: Stream health is told from the bar as it is now.
+                        // How high the bar is depends on what there is to tell: Stream health is told from the bar as it is now.
                         int margin = (int) Reach.call(a, "dp", 14f);
                         assertEquals(pair + "Stream health moved sideways", alone, held(h, healthAt)[0]);
                         if (healthAt.startsWith("top")) assertEquals(pair + "Stream health isn't at the top", screen.top + margin, h.top);
@@ -345,6 +377,8 @@ public class DeviceStatusDeviceTest {
             }
             assertTrue("Device status showed in only " + seen + " of the 16 pairs", seen >= 8);
             Reach.exitFullScreen(scenario);
+        } finally {
+            workers.shutdownNow();
         }
     }
 

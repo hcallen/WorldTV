@@ -458,6 +458,11 @@ final class RadioRepository {
         return new IOException("Cancelled");
     }
 
+    /** The list isn't wanted any more: its thread goes on to other work, so it isn't marked as told to stop. */
+    private static IOException left() {
+        return new IOException("Cancelled");
+    }
+
     /** {@link #COUNTRIES_AT_ONCE} threads that ask the directory, there only while something is asked. */
     private static java.util.concurrent.ExecutorService pool(String name) {
         java.util.concurrent.ThreadPoolExecutor pool = new java.util.concurrent.ThreadPoolExecutor(COUNTRIES_AT_ONCE, COUNTRIES_AT_ONCE,
@@ -525,14 +530,18 @@ final class RadioRepository {
      * @param codes countries the directory has no stations for are left out
      */
     void inCountries(java.util.Collection<String> codes, PageListener listener) throws IOException {
+        int run = letGone.get(); // before the countries are asked for, which can take a while
         List<Group> wanted = new ArrayList<>();
         for (Group g : countries()) if (codes.contains(g.id)) wanted.add(g);
         Collections.sort(wanted, (x, y) -> Integer.compare(x.count, y.count));
         Set<String> ids = new HashSet<>();
         for (Group g : wanted) ids.add(g.id);
-        severalWanted = ids;
-        for (String had : new ArrayList<>(several.keySet())) if (!ids.contains(had)) letGoOf(had);
-        int run = letGone.get();
+        synchronized (several) {
+            // A list that was left meanwhile changes nothing of what is kept: that is another list's by now, or let go of.
+            if (run != letGone.get() || !listener.wanted()) throw left();
+            severalWanted = ids;
+            for (String had : new ArrayList<>(several.keySet())) if (!ids.contains(had)) letGoOf(had);
+        }
         Parts parts = new Parts(listener, () -> run == letGone.get());
         // The countries that are there come as one part, as any list that is kept does: only what is downloaded
         // comes a thousand at a time (found in the audit of 2026-12-28: with all of them kept, a list made again for
@@ -541,6 +550,7 @@ final class RadioRepository {
         List<Group> missing = new ArrayList<>();
         for (Group g : wanted) {
             List<Channel> l = had(g.id);
+            if (parts.stopped()) throw left();
             if (l == null) {
                 missing.add(g);
                 continue;
@@ -568,7 +578,7 @@ final class RadioRepository {
                 throw cancelled();
             }
         }
-        if (!parts.tell()) throw new IOException("Cancelled");
+        if (!parts.tell()) throw left();
         if (failed != null) throw failed;
     }
 
@@ -620,9 +630,11 @@ final class RadioRepository {
 
     /** Lets go of what {@link #inCountries} keeps: no list shows them any more. What is still downloading isn't kept either. */
     void letGoOfSeveral() {
-        letGone.incrementAndGet();
-        severalWanted = Collections.emptySet();
-        for (String had : new ArrayList<>(several.keySet())) letGoOf(had);
+        synchronized (several) {
+            letGone.incrementAndGet();
+            severalWanted = Collections.emptySet();
+            for (String had : new ArrayList<>(several.keySet())) letGoOf(had);
+        }
     }
 
     /** How many stations {@link #inCountries} keeps; the tests look at it. */
@@ -700,7 +712,7 @@ final class RadioRepository {
 
     private static final String MARKS = "marks";
     private List<String> marks;
-    private final Object marking = new Object(); // one asks, the others wait for its answer
+    private final java.util.concurrent.locks.ReentrantLock marking = new java.util.concurrent.locks.ReentrantLock(); // one asks, the others wait for its answer
 
     /**
      * The name at every {@link #PAGE}th place of all the stations by name: they tell in which part the names under a
@@ -709,7 +721,30 @@ final class RadioRepository {
      * had: a part too early or too late is read on from ({@link AllStations#reach}).
      */
     List<String> marks() throws IOException {
-        synchronized (marking) {
+        return marks(() -> true);
+    }
+
+    /**
+     * Asks for them unless somebody is asking already: a list opened again and again while the directory is slow took
+     * every background thread to wait for the same answer, and nothing else loaded (found by Codex, 2026-12-28).
+     */
+    void marksAhead() throws IOException {
+        if (!marking.tryLock()) return;
+        try {
+            marks();
+        } finally {
+            marking.unlock();
+        }
+    }
+
+    /** @param wanted asked while another one's answer is waited for: a letter gone past waits no longer */
+    private List<String> marks(java.util.function.BooleanSupplier wanted) throws IOException {
+        try {
+            while (!marking.tryLock(200, java.util.concurrent.TimeUnit.MILLISECONDS)) if (!wanted.getAsBoolean()) throw left();
+        } catch (InterruptedException e) {
+            throw cancelled();
+        }
+        try {
             List<String> had;
             synchronized (this) {
                 had = marks;
@@ -730,6 +765,8 @@ final class RadioRepository {
             synchronized (this) {
                 return marks = found;
             }
+        } finally {
+            marking.unlock();
         }
     }
 
@@ -785,8 +822,12 @@ final class RadioRepository {
      * (measured 2026-12-28 on a Google TV Streamer: three seconds for a part and one to read it, half a second for 300).
      */
     int startFor(char letter) throws IOException {
+        return startFor(letter, () -> true);
+    }
+
+    int startFor(char letter, java.util.function.BooleanSupplier wanted) throws IOException {
         if (!LetterJump.latin(letter)) return 0;
-        List<String> marks = marks();
+        List<String> marks = marks(wanted);
         synchronized (starts) {
             if (startsBy != marks) starts.clear();
             startsBy = marks;
@@ -1688,7 +1729,7 @@ final class RadioRepository {
 
     /** Hands stations to the listener; it may stop them there (the viewer moved on). */
     private static void tell(PageListener listener, List<Channel> stations) throws IOException {
-        if (!listener.onPage(stations)) throw new IOException("Cancelled");
+        if (!listener.onPage(stations)) throw left();
     }
 
     /** Fetches a station query page by page until the directory runs out, reporting each page. */

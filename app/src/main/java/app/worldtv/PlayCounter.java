@@ -27,8 +27,10 @@ final class PlayCounter {
     private String visit; // the channel's key
     private long visitMs;
     private boolean viewed;
-    /** How long each stream has played in this visit; -1 once that is counted. */
+    /** How long each stream has played in this visit; one of a channel with only one is under null. */
     private final Map<String, Long> streamMs = new HashMap<>();
+    /** Of that, what each played since it was last started by somebody, or after a stop: see {@link #settle}. */
+    private final Map<String, Long> startedMs = new HashMap<>();
 
     /**
      * Adds the time since the last call to what was playing, then counts what plays now.
@@ -56,17 +58,46 @@ final class PlayCounter {
 
     /** What just played counts towards the visit: a start that never plays adds nothing. */
     private void watched(Stats stats, long ms) {
-        if (!viewed && (visitMs += ms) >= COUNTS_AFTER_MS) {
+        visitMs += ms;
+        if (!viewed && visitMs >= COUNTS_AFTER_MS) {
             viewed = true;
-            stats.countView(channel, null);
+            stats.countView(channel, null, 1);
         }
-        if (stream == null) return;
-        Long before = streamMs.get(stream);
-        if (before != null && before < 0) return; // this stream is counted for this visit
-        long played = (before == null ? 0 : before) + ms;
-        boolean counted = played >= COUNTS_AFTER_MS;
-        if (counted) stats.countView(channel, stream);
-        streamMs.put(stream, counted ? -1 : played);
+        startedMs.merge(stream, ms, Long::sum);
+        long played = streamMs.merge(stream, ms, Long::sum);
+        if (stream != null && played >= COUNTS_AFTER_MS && played - ms < COUNTS_AFTER_MS) stats.countView(channel, stream, 1);
+    }
+
+    /**
+     * The stream was given up as not working. Unless it had played for a while, it wasn't watched: a short clip in
+     * place of a channel that is off the air, or a picture that stood still through every try, "plays" for more than
+     * ten seconds too (owner, 2026-12-28: failed streams mustn't add to the times watched, nor to the time a group is
+     * sorted by). What it added since it was started is taken back; what the channel's other streams played stays.
+     *
+     * @param failed the channel, whose time up to now is recorded
+     * @param stream the address of the stream, or null when the channel has only one
+     * @return whether anything was taken back
+     */
+    boolean failed(Stats stats, Channel failed, String stream) {
+        Long ms = failed.key().equals(visit) ? startedMs.remove(stream) : null;
+        if (ms == null || ms >= StallWatch.PLAYED_A_WHILE_MS) return false;
+        stats.takeBack(failed, stream, ms);
+        long before = streamMs.merge(stream, -ms, Long::sum) + ms;
+        if (stream != null && before >= COUNTS_AFTER_MS && before - ms < COUNTS_AFTER_MS) stats.countView(failed, stream, -1);
+        visitMs -= ms;
+        if (viewed && visitMs < COUNTS_AFTER_MS) {
+            viewed = false;
+            stats.countView(failed, null, -1);
+        }
+        return true;
+    }
+
+    /**
+     * It is started again after it stopped for a reason of its own (a pause, WorldTV left, no network): what was
+     * watched until then stays watched, also when the stream turns out to be gone now.
+     */
+    void settle() {
+        startedMs.clear();
     }
 
     /**
@@ -77,6 +108,7 @@ final class PlayCounter {
         visitMs = 0;
         viewed = false;
         streamMs.clear();
+        settle();
     }
 
     /** Nothing more to count until the next {@link #record}. */

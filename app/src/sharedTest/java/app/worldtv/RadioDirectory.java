@@ -36,6 +36,9 @@ final class RadioDirectory {
      */
     volatile Slow slow = params -> { };
 
+    /** Run when the list of countries is asked for, before it is answered. */
+    volatile Runnable beforeCountries = () -> { };
+
     interface Slow {
         void before(Map<String, String> params) throws IOException;
     }
@@ -95,6 +98,7 @@ final class RadioDirectory {
         List<String> out = new ArrayList<>();
         String byCountry = "/json/stations/bycountrycodeexact/";
         if (r.path.startsWith("/json/countries")) {
+            beforeCountries.run();
             Map<String, Integer> counts = new LinkedHashMap<>();
             for (Station s : new ArrayList<>(stations)) counts.merge(s.country, 1, Integer::sum);
             for (Map.Entry<String, Integer> c : counts.entrySet()) {

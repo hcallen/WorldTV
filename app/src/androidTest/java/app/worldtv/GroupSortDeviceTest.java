@@ -616,8 +616,10 @@ public class GroupSortDeviceTest {
      */
     @Test
     @SuppressWarnings("unchecked")
-    public void onlyWhatPlayedForTenSecondsCountsAsWatched() {
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+    public void onlyWhatPlayedForTenSecondsCountsAsWatched() throws java.io.IOException {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Channel dead = new Channel(false, "sort-test-dead", "Sort test dead");
             dead.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
@@ -633,7 +635,7 @@ public class GroupSortDeviceTest {
                     assertEquals("three starts", 3, e.tries);
                     assertEquals("and none of them a time watched", 0, stats.timesWatched(dead));
                 });
-                List<Channel> one = Reach.playFullScreen(scenario, 1);
+                List<Channel> one = Reach.playFullScreen(scenario, Collections.singletonList(PanePlayers.channel(server, "sort-test-live", "Plays on", "live.m3u8")));
                 int before = Reach.read(scenario, a -> ((Stats) Reach.field(a, "stats")).timesWatched(one.get(0)));
                 assertTrue(one.get(0).name + " never played", Reach.waitFor(scenario, a -> {
                     Object player = Reach.field(Reach.call(a, "active"), "player");
@@ -656,6 +658,79 @@ public class GroupSortDeviceTest {
             } finally {
                 Reach.exitFullScreen(scenario);
             }
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    /** A 12-second clip that ends, in place of a channel that is off the air, is given up as not working: no time watched (owner, 2026-12-28). */
+    @Test
+    public void aClipInPlaceOfAChannelIsNoTimeWatched() throws Exception {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serve("hls/scan", workers);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Channel clip = PanePlayers.channel(server, "sort-test-clip", "Off the air", "progressive.m3u8");
+            long before = Reach.read(scenario, a -> ((Stats) Reach.field(a, "stats")).total(false)); // the time tuned in
+            scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(clip), 0, true));
+            assertTrue("never given up", Reach.waitFor(scenario, a -> (Boolean) Reach.field(Reach.call(a, "active"), "failed"), 40_000));
+            scenario.onActivity(a -> {
+                Stats stats = (Stats) Reach.field(a, "stats");
+                assertTrue("it has to have played for ten seconds: " + (stats.total(false) - before), stats.total(false) - before >= Stats.WATCHED);
+                assertEquals("a failed stream counted as watched", 0, stats.timesWatched(clip));
+                assertEquals("nor for how long", 0, stats.timeWatched(clip));
+            });
+            // Watched for 40 seconds, then paused; the stream is gone when it is to play on.
+            Channel gone = new Channel(false, "sort-test-gone", "Gone after a pause");
+            gone.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
+            scenario.onActivity(a -> {
+                Reach.call(a, "play", Collections.singletonList(gone), 0, true);
+                Stats stats = (Stats) Reach.field(a, "stats");
+                Object pane = Reach.call(a, "active");
+                PlayCounter counter = (PlayCounter) Reach.field(pane, "playTime");
+                counter.record(stats, 1_000, gone, null, null, true);
+                counter.record(stats, 41_000, null, null, null, true);
+                assertEquals(1, stats.timesWatched(gone));
+                Reach.call(pane, "unpause");
+            });
+            assertTrue("never given up", Reach.waitFor(scenario, a -> (Boolean) Reach.field(Reach.call(a, "active"), "failed"), 40_000));
+            assertEquals("the watch before the pause was taken back", 1,
+                    (int) Reach.read(scenario, a -> ((Stats) Reach.field(a, "stats")).timesWatched(gone)));
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    /** However it stopped and is started again, 40 seconds watched before stay watched when the stream fails after it. */
+    @Test
+    public void whatWasWatchedBeforeAStopStaysWatchedHoweverItStartsAgain() throws Exception {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serve("hls/muxed", workers);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            for (String again : new String[]{"unpause", "resume", "playAgain", "failover"}) {
+                Channel c = PanePlayers.channel(server, "sort-test-" + again, "Started again: " + again, "index.m3u8");
+                scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(c), 0, true));
+                assertTrue(again + ": never played", Reach.waitFor(scenario, PanePlayers::playing, 40_000));
+                scenario.onActivity(a -> {
+                    Stats stats = (Stats) Reach.field(a, "stats");
+                    Object pane = Reach.call(a, "active");
+                    PlayCounter counter = (PlayCounter) Reach.field(pane, "playTime");
+                    counter.record(stats, 1_000, c, null, null, true);
+                    counter.record(stats, 41_000, null, null, null, true);
+                    long before = stats.timeWatched(c);
+                    assertTrue(before >= 40_000);
+                    if (again.equals("playAgain")) ((androidx.media3.common.Player) Reach.field(pane, "player")).setPlayWhenReady(false);
+                    if (again.equals("failover")) Reach.set(pane, "blameless", true); // the TV had no decoder free
+                    Reach.call(pane, again);
+                    counter.failed(stats, c, null);
+                    assertEquals(again, 1, stats.timesWatched(c));
+                    assertTrue(again + ": " + stats.timeWatched(c) + " ms of " + before, stats.timeWatched(c) >= before);
+                });
+            }
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            workers.shutdownNow();
         }
     }
 }

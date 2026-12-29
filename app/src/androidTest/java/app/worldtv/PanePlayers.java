@@ -117,6 +117,15 @@ final class PanePlayers {
         return b.toString();
     }
 
+    /**
+     * Serves the tests' stream as a live one, at "live.m3u8" ({@link #live}): for a test that needs something to play
+     * on, whatever it is. A public channel's server can be slow for an evening (2026-12-28), which says nothing of WorldTV.
+     */
+    static java.net.ServerSocket serveLive(java.util.concurrent.ExecutorService workers) throws IOException {
+        long began = android.os.SystemClock.elapsedRealtime();
+        return serve("hls/muxed", workers, path -> true, name -> name.equals("live.m3u8") ? live(android.os.SystemClock.elapsedRealtime() - began, 0, true) : null);
+    }
+
     /** A channel whose one stream is this file of that server's. */
     static Channel channel(java.net.ServerSocket server, String id, String name, String file) throws IOException {
         Channel c = new Channel(false, id, name);

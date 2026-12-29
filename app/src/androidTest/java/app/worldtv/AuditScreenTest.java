@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.TimeZone;
 import java.util.function.BooleanSupplier;
 
-/** What the code audit of 2026-12-19 found on the screens, on a device with real channels and stations. */
+/** What the code audit of 2026-12-19 found on the screens, on a device with real channels and stations, or a stored stream where any will do. */
 @RunWith(AndroidJUnit4.class)
 public class AuditScreenTest {
     private Runnable putBack;
@@ -350,10 +350,12 @@ public class AuditScreenTest {
 
     /** Pause did nothing while a stream was reconnecting: it came back and played on. */
     @Test
-    public void pauseCountsWhileAStreamReconnects() {
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+    public void pauseCountsWhileAStreamReconnects() throws java.io.IOException {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            Reach.playFullScreen(scenario, 1);
+            Reach.playFullScreen(scenario, Collections.singletonList(PanePlayers.channel(server, "audit-screen-live", "Reconnects", "live.m3u8")));
             assertTrue("the channel never played", Reach.waitFor(scenario, a -> {
                 Object player = Reach.field(active(a), "player");
                 return player != null && ((androidx.media3.common.Player) player).isPlaying();
@@ -373,6 +375,8 @@ public class AuditScreenTest {
                 Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PLAY);
                 assertFalse((boolean) Reach.field(a, "paused"));
             });
+        } finally {
+            workers.shutdownNow();
         }
     }
 

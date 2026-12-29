@@ -118,7 +118,7 @@ public class SubtitlesHoldUpDeviceTest {
     }
 
     private static String about(String name) {
-        return java.util.Arrays.stream(Reach.logged().split("\n")).filter(l -> l.contains("[" + name)).reduce("", (x, y) -> x + "\n" + y);
+        return java.util.Arrays.stream(Reach.logged().split("\n")).filter(l -> l.contains("[Channel: " + name)).reduce("", (x, y) -> x + "\n" + y);
     }
 
     @Test
@@ -130,7 +130,7 @@ public class SubtitlesHoldUpDeviceTest {
             // WorldTV does with any stream, it gets there too, but after two waits of 12 seconds.
             playsPast(scenario, BEYOND_MS, name, 22_000);
             assertTrue("the subtitles are still chosen", Reach.read(scenario, SubtitlesHoldUpDeviceTest::textOff));
-            assertTrue("the log doesn't say why:\n" + about(name), Reach.waitUntil(() -> about(name).contains(LEFT_OUT + "  [" + name + "]"), 5_000));
+            assertTrue("the log doesn't say why:\n" + about(name), Reach.waitUntil(() -> about(name).contains(LEFT_OUT + "  [Channel: " + name + "]"), 5_000));
             assertFalse("it was given up or loaded again meanwhile:\n" + about(name), about(name).matches(TROUBLE));
             scenario.onActivity(PanePlayers::stop);
         }
@@ -146,7 +146,7 @@ public class SubtitlesHoldUpDeviceTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             play(scenario, "live-apart", name, "live-apart.m3u8");
             // Well before the 12 seconds after which a stream that stalls is loaded again.
-            assertTrue("its subtitles weren't left out:\n" + about(name), Reach.waitUntil(() -> about(name).contains(LEFT_OUT + "  [" + name + "]"), 20_000));
+            assertTrue("its subtitles weren't left out:\n" + about(name), Reach.waitUntil(() -> about(name).contains(LEFT_OUT + "  [Channel: " + name + "]"), 20_000));
             assertTrue(Reach.read(scenario, SubtitlesHoldUpDeviceTest::textOff));
             // It plays on from there: three looks, 2 seconds apart, more than the player had loaded when it stood still.
             for (int look = 0; look < 3; look++) {
@@ -292,7 +292,7 @@ public class SubtitlesHoldUpDeviceTest {
             scenario.onActivity(a -> Reach.set(Reach.call(a, "active"), "subtitlesLeftOutTimes", 1));
             assertTrue("not back after a minute with captions on", Reach.waitFor(scenario, a -> !textOff(a), 3_000));
             assertEquals(false, Reach.read(scenario, a -> Reach.field(Reach.call(a, "active"), "subtitlesLeftOut")));
-            assertTrue(about(name), Reach.waitUntil(() -> about(name).contains(BACK + "  [" + name + "]"), 5_000));
+            assertTrue(about(name), Reach.waitUntil(() -> about(name).contains(BACK + "  [Channel: " + name + "]"), 5_000));
             // Left out just now, and captions turned on by hand: back at once, not in a minute.
             scenario.onActivity(a -> {
                 Object pane = Reach.call(a, "active");

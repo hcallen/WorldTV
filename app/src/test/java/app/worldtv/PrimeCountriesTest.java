@@ -369,4 +369,156 @@ public class PrimeCountriesTest {
         assertEquals(4, load(null, null).size());
         assertEquals(Collections.singletonList("FR"), asked);
     }
+
+    /** What a cancelled list ends with; it is wanted while {@code wanted} says so. */
+    private void cancelled(java.util.function.BooleanSupplier wanted) {
+        try {
+            new RadioBrowse.Query(null, null, "", "any", true, false).load(radio, RadioRepository.whileWanted(wanted, page -> true));
+            fail("it ended as if it were still wanted");
+        } catch (IOException expected) {
+            assertEquals("Cancelled", expected.getMessage());
+            assertFalse("the thread's next work would be stopped", Thread.currentThread().isInterrupted());
+        }
+    }
+
+    /**
+     * A list left before its turn came, or while the countries were asked for, changes nothing of what is kept
+     * (found by Codex, 2026-12-28: it brought stations back that were let go of, and could drop a newer list's).
+     */
+    @Test
+    public void aListLeftBeforeItStartsKeepsNothing() throws Exception {
+        put("DE", 10);
+        put("FR", 4);
+        put("GB", 7);
+        assertEquals(10, radio.byCountry("DE", page -> true).size()); // there to be taken from
+        cancelled(() -> false);
+        assertEquals(0, radio.severalKept());
+
+        assertEquals(14, load(null, null).size());
+        PrimeClock.at("2026-12-28T21:30:00Z"); // 21:30 in London, too late in Berlin and Paris
+        cancelled(() -> false);
+        assertEquals("the newer list's are still there", 14, radio.severalKept());
+    }
+
+    @Test
+    public void aListLeftWhileTheCountriesAreAskedForKeepsNothing() throws Exception {
+        put("DE", 10);
+        assertEquals(10, radio.byCountry("DE", page -> true).size());
+        int[] times = {0};
+        directory.beforeCountries = () -> {
+            times[0]++;
+            radio.letGoOfSeveral(); // Prime time turned off
+        };
+        cancelled(() -> true);
+        assertEquals("the countries weren't asked for meanwhile", 1, times[0]);
+        assertEquals(0, radio.severalKept());
+    }
+
+    /** What the screen lists of Prime time's stations in this language, while {@code playing} plays: the ids. */
+    private List<String> listed(String genre, String language, Channel playing) throws IOException {
+        RadioBrowse.Query query = new RadioBrowse.Query(null, genre, "", language, true, false);
+        RadioBrowse.Query.Once once = query.once();
+        List<String> ids = Collections.synchronizedList(new ArrayList<>());
+        query.load(radio, page -> {
+            List<Channel> left = new ArrayList<>();
+            for (Channel c : page) if (language.equals("any") || c.hasLanguage(language)) left.add(c);
+            synchronized (ids) {
+                for (Channel c : once.of(left, playing)) ids.add(c.id);
+            }
+            return true;
+        });
+        return ids;
+    }
+
+    private void sameStream(String... ids) {
+        for (RadioDirectory.Station s : directory.stations) if (Arrays.asList(ids).contains(s.id)) s.url = "http://s.example/same";
+    }
+
+    /** A stream the directory has in two countries is listed once (found by Codex, 2026-12-28), kept ones and downloaded ones alike. */
+    @Test
+    public void aStreamInTwoCountriesIsListedOnce() throws Exception {
+        put("DE", RadioRepository.TOLD_AT_LEAST + 10);
+        put("FR", RadioRepository.TOLD_AT_LEAST + 5); // parts of their own
+        sameStream("de0", "fr0");
+        int once = 2 * RadioRepository.TOLD_AT_LEAST + 14;
+        assertEquals("downloaded", once, listed(null, "any", null).size());
+        asked.clear();
+        assertEquals("kept", once, listed(null, "any", null).size());
+        assertEquals(Collections.emptyList(), asked);
+        assertEquals("both countries' lists stay whole", once + 1, radio.severalKept());
+        assertNull("one country has no copies", new RadioBrowse.Query("DE", null, "", "any", true, false).once());
+    }
+
+    /** A copy that the category or the language leaves out doesn't stand in for the one they don't. */
+    @Test
+    public void aCopyTheFiltersLeaveOutHidesNoOther() throws Exception {
+        directory.station("a", "Same", "jazz", "german", "de").country = "DE";
+        directory.station("b", "Same", "news", "french", "fr").country = "FR";
+        sameStream("a", "b");
+        assertEquals(Collections.singletonList("a"), listed("jazz", "any", null));
+        assertEquals(Collections.singletonList("b"), listed("news", "any", null));
+        assertEquals(Collections.singletonList("a"), listed(null, "de", null));
+        assertEquals(Collections.singletonList("b"), listed(null, "fr", null));
+    }
+
+    /** The copy that plays is the one listed, whichever comes first: its row shows that it plays. One of a country that isn't listed counts for nothing. */
+    @Test
+    public void theCopyThatPlaysIsTheOneListed() throws Exception {
+        directory.station("a", "Same", "jazz", "", "").country = "DE";
+        directory.station("b", "Same", "jazz", "", "").country = "FR";
+        directory.station("c", "Same", "jazz", "", "").country = "JP"; // not in prime time
+        sameStream("a", "b", "c");
+        for (String[] of : new String[][]{{"DE", "a"}, {"FR", "b"}}) {
+            assertEquals(Collections.singletonList(of[1]), listed(null, "any", radio.byCountry(of[0], page -> true).get(0)));
+        }
+        assertEquals("the stream is still listed", 1, listed(null, "any", radio.byCountry("JP", page -> true).get(0)).size());
+    }
+
+    private static Channel twin(String id, String country, String... languages) {
+        Channel c = new Channel(true, id, "Same");
+        c.country = country;
+        c.languages = languages;
+        c.sources.add(new Channel.Source("http://s.example/same", null, null, null, null, false));
+        return c;
+    }
+
+    /**
+     * The copy that plays takes the other's place when it comes in a later part, and the other stays when it never
+     * comes: a filter leaves it out, or the directory has it no more (found by the review of 2026-12-28: the stream
+     * wasn't listed at all then, though it was counted).
+     */
+    @Test
+    public void theCopyThatPlaysTakesTheOthersPlaceOnlyOnceItIsThere() {
+        PrimeClock.at("2026-12-28T19:30:00Z");
+        Channel de = twin("a", "DE", "de"), fr = twin("b", "FR", "fr"), playing = twin("b", "FR", "fr"); // as from Recent: not the list's own
+        RadioBrowse.Query.Once once = new RadioBrowse.Query(null, null, "", "any", true, false).once();
+        assertEquals("not waited for", Collections.singletonList(de), once.of(Collections.singletonList(de), playing));
+        List<Channel> shown = Collections.singletonList(de);
+        assertSame(shown, once.left(shown));
+        assertSame(de, once.now(de));
+        assertEquals(Collections.singletonList(fr), once.of(Collections.singletonList(fr), playing));
+        assertEquals("the other's row goes", Collections.emptyList(), once.left(shown));
+        assertSame("the highlight goes with it", fr, once.now(de));
+        assertEquals("neither comes again", Collections.emptyList(), once.of(Arrays.asList(de, fr), playing));
+        assertSame("that part replaced nothing", shown, once.left(shown));
+
+        RadioBrowse.Query.Once together = new RadioBrowse.Query(null, null, "", "any", true, false).once();
+        assertEquals("both in one part", Collections.singletonList(fr), together.of(Arrays.asList(de, fr), playing));
+        assertSame(shown, together.left(shown));
+    }
+
+    /** The highlight finds its stream again when the list comes back with another country's entry for it. */
+    @Test
+    public void theHighlightStaysOnItsStreamUnderAnotherCountry() throws Exception {
+        put("DE", 3);
+        put("FR", 3);
+        sameStream("de2", "fr1");
+        List<Channel> de = radio.byCountry("DE", page -> true), fr = radio.byCountry("FR", page -> true);
+        int row = -1;
+        for (int i = 0; i < de.size(); i++) if (de.get(i).id.equals("de2")) row = i;
+        int found = new ListCursor(Collections.emptyList(), de, row).find(Collections.emptyList(), fr);
+        assertTrue("not found", found >= 0);
+        assertEquals("fr1", fr.get(found).id);
+        assertEquals("another stream isn't taken for it", -1, new ListCursor(Collections.emptyList(), de, row == 0 ? 1 : 0).find(Collections.emptyList(), fr));
+    }
 }

@@ -58,7 +58,8 @@ export function fakePage({fetch = () => new Promise(() => {}), hash = ''} = {}) 
             classList: {
                 contains: cls => e.className.split(' ').includes(cls),
                 toggle(cls, on) { e.className = [...e.className.split(' ').filter(c => c && c !== cls), ...(on ? [cls] : [])].join(' '); },
-                add(cls) { this.toggle(cls, true); }
+                add(cls) { this.toggle(cls, true); },
+                remove(cls) { this.toggle(cls, false); }
             },
             contains(other) {
                 for (let at = other; at; at = at.parent) if (at === this) return true;

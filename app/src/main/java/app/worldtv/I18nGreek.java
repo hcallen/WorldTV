@@ -181,6 +181,15 @@ final class I18nGreek {
         g("Random", "Τυχαία");
         g("BACK  back, streams kept", "ΠΙΣΩ  πίσω, οι ροές μένουν");
         g("Companion website", "Συνοδευτικός ιστότοπος");
+        g("Use the companion website", "Χρήση του συνοδευτικού ιστότοπου");
+        g("While on, **people on your network** may be able to **change your settings** unless you require a code. Leave it off on **shared or public Wi-Fi**", "Όσο είναι ενεργός, **άτομα στο δίκτυό σου** μπορεί να **αλλάξουν τις ρυθμίσεις σου**, εκτός αν απαιτείς κωδικό. Άφησέ τον ανενεργό σε **κοινόχρηστο ή δημόσιο Wi-Fi**");
+        g("**Anyone on your network** can open the website and **change your settings**", "**Οποιοσδήποτε στο δίκτυό σου** μπορεί να ανοίξει τον ιστότοπο και να **αλλάξει τις ρυθμίσεις σου**");
+        g("Turned off in Settings", "Ανενεργός στις ρυθμίσεις");
+        g("Require a code for the website", "Να ζητείται κωδικός για τον ιστότοπο");
+        g("A new browser has to enter the code shown on this TV. The website **isn't encrypted**, so someone on your network **could still get the code**", "Ένα νέο πρόγραμμα περιήγησης πρέπει να εισαγάγει τον κωδικό που εμφανίζεται σε αυτή την τηλεόραση. Ο ιστότοπος **δεν είναι κρυπτογραφημένος**, οπότε κάποιος στο δίκτυό σου **μπορεί και πάλι να βρει τον κωδικό**");
+        g("The code changes every time WorldTV starts", "Ο κωδικός αλλάζει κάθε φορά που ξεκινά το WorldTV");
+        g("Open on a phone or computer", "Άνοιγμα σε τηλέφωνο ή υπολογιστή");
+        g("Code: %s", "Κωδικός: %s");
         g("Change settings, add channels, back up and more with a phone or computer", "Άλλαξε ρυθμίσεις, πρόσθεσε κανάλια, κράτησε αντίγραφα ασφαλείας και άλλα από κινητό ή υπολογιστή");
         g("From a phone or computer on your home network", "Από κινητό ή υπολογιστή στο οικιακό σου δίκτυο");
         g("Not connected to a network", "Χωρίς σύνδεση σε δίκτυο");
@@ -370,6 +379,8 @@ final class I18nGreek {
         g("TV groups", "Ομάδες TV");
         g("Radio groups", "Ομάδες ραδιοφώνου");
         g("Where you left off", "Εκεί που σταμάτησες");
+        g("Play the preview at start", "Αναπαραγωγή προεπισκόπησης κατά την έναρξη");
+        g("Plays your last channel or station in the preview when WorldTV opens. Full screen isn't affected", "Παίζει το τελευταίο κανάλι ή σταθμό στην προεπισκόπηση όταν ανοίγει το WorldTV. Δεν επηρεάζει την πλήρη οθόνη");
         g("Start in", "Άνοιγμα σε");
         g("Which mode WorldTV opens in", "Σε ποια λειτουργία ανοίγει το WorldTV");
         g("Browsing", "Περιήγηση");
@@ -543,7 +554,7 @@ final class I18nGreek {
         g("Over the internet", "Μέσω διαδικτύου");
         g("Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Οι λίστες καναλιών προέρχονται από το iptv-org, το Free-TV και το Famelack (στο GitHub) και το radio-browser.info, που λαμβάνει και τις αναζητήσεις σου για ραδιόφωνο. Οι ροές, τα λογότυπα και τα εξώφυλλα των τραγουδιών έρχονται από τους δικούς τους διακομιστές, οι οδηγοί προγράμματος από το GitHub και το epg.kanya.io και οι ενημερώσεις από το GitHub. Όπως κάθε ιστότοπος, μπορούν να δουν τη διεύθυνσή σου στο διαδίκτυο.");
         g("On your home network", "Στο οικιακό σου δίκτυο");
-        g("While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats, change settings, add channels and download backups.", "Όσο το WorldTV είναι ανοιχτό, κάθε συσκευή στο σπίτι μπορεί να χρησιμοποιεί τον συνοδευτικό ιστότοπο: να βλέπει το όνομα, το μοντέλο, την έκδοση Android και τη διεύθυνση αυτής της τηλεόρασης στο οικιακό δίκτυο, καθώς και τα στατιστικά, να αλλάζει ρυθμίσεις, να προσθέτει κανάλια και να κατεβάζει αντίγραφα ασφαλείας.");
+        g("While WorldTV is open and the companion website is turned on, any device on this TV's network can use it: see this TV's name, model, Android version and home network address, see stats, change settings, add channels and download backups. If you require a code, only browsers where it was entered can.", "Όσο το WorldTV είναι ανοιχτό και ο συνοδευτικός ιστότοπος ενεργός, κάθε συσκευή στο δίκτυο αυτής της τηλεόρασης μπορεί να τον χρησιμοποιεί: να βλέπει το όνομα, το μοντέλο, την έκδοση Android και τη διεύθυνση αυτής της τηλεόρασης στο οικιακό δίκτυο, καθώς και τα στατιστικά, να αλλάζει ρυθμίσεις, να προσθέτει κανάλια και να κατεβάζει αντίγραφα ασφαλείας. Αν απαιτείς κωδικό, μπορούν μόνο τα προγράμματα περιήγησης όπου έχει εισαχθεί.");
         g("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you select Allow on this TV.", "Άλλες τηλεοράσεις στο σπίτι με το WorldTV μπορούν να δουν το όνομα, το μοντέλο και τον αριθμό ομάδων αυτής της τηλεόρασης. Λαμβάνουν ή αντικαθιστούν τη διαμόρφωσή της μόνο αφού επιλέξεις «Να επιτραπεί» σε αυτή την τηλεόραση.");
         g("WorldTV hosts no video or audio", "Το WorldTV δεν φιλοξενεί βίντεο ή ήχο");
         g("It only plays publicly listed streams.", "Παίζει μόνο ροές που είναι δημόσια καταχωρισμένες.");

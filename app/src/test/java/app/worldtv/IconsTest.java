@@ -136,7 +136,9 @@ public class IconsTest {
             assertEquals(emoji, Icons.TABLE[Icons.find(emoji, 0)][1], icons.getString(emoji));
         }
         StringBuilder shown = new StringBuilder(Channel.lockedText()).append("📁"); // another TV's number of groups, in the list of TVs to sync with
-        for (String[] section : MainActivity.SETTINGS_ICONS) shown.append(section[1]);
+        for (String[] section : MainActivity.SETTINGS_ICONS) {
+            if (!section[0].equals("Companion website")) shown.append(section[1]); // the one section the website doesn't have
+        }
         shown.append(CompanionPage.html());
         for (int at = 0; at < shown.length(); at += Character.charCount(Character.codePointAt(shown, at))) {
             int icon = Icons.find(shown, at);

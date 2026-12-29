@@ -150,6 +150,7 @@ final class SettingsModel {
         for (Section s : sections) {
             JSONArray rows = new JSONArray();
             for (Row r : s.rows) if (!r.appOnly) rows.put(r.json());
+            if (rows.length() == 0 && !s.setup) continue; // all of it is only for the TV
             out.put(new JSONObject().put("icon", s.icon).put("title", s.title).put("setup", s.setup).put("rows", rows));
         }
         return out;

@@ -249,7 +249,8 @@ final class TvSync {
     }
 
     /**
-     * Whether another TV may sync with this one: only from the network this TV itself is on, never over a VPN (owner,
+     * Whether another TV may sync with this one, and a browser use the companion website: only from the network this TV
+     * itself is on, never over a VPN (owner,
      * 2026-12-29: "No vpns"), be it on this TV or on the router. A router that gives its VPN's devices addresses of
      * the home network itself can't be told from having them at home.
      *
@@ -346,14 +347,6 @@ final class TvSync {
         if (x.length != y.length || prefix <= 0 || prefix > x.length * 8) return false;
         for (int bit = 0; bit < prefix; bit++) if (((x[bit / 8] ^ y[bit / 8]) >> (7 - bit % 8) & 1) != 0) return false;
         return true;
-    }
-
-    /** Whether a device is on the home network: a private address, or next to this TV's own address. */
-    static boolean isHomeNetwork(InetAddress a, String self) {
-        if (a == null) return false;
-        if (a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress()) return true;
-        String ip = a.getHostAddress();
-        return isIpv4(ip) && isIpv4(self) && ip.startsWith(self.substring(0, self.lastIndexOf('.') + 1));
     }
 
     private static String read(InputStream in, int max) throws IOException {

@@ -45,8 +45,8 @@ public class CompanionLanguageTest {
     @Test
     public void whereToFindTheAddressIsNamedAsInSettings() {
         I18n.set("es");
-        String where = I18n.t("Settings") + " → " + I18n.t("About & updates") + " → " + I18n.t("Companion website");
-        assertTrue(CompanionPage.html().contains("consulta " + where.replace("&", "&amp;") + "</li>"));
+        String where = I18n.t("Settings") + " → " + I18n.t("Companion website") + " → " + I18n.t("Open on a phone or computer");
+        assertTrue(CompanionPage.html().contains("consulta <b>" + where.replace("&", "&amp;") + "</b></li>"));
     }
 
     /** Nothing is left that would stay English: on the page only the app's name, and in the script no sentence. */
@@ -65,5 +65,30 @@ public class CompanionLanguageTest {
         assertEquals("English in the script", "", left.toString());
         Matcher joined = Pattern.compile("['\"] [a-z]+ ?['\"]").matcher(page.substring(script)); // n+' of '+m
         assertFalse(joined.find() ? "English joined on: " + joined.group() : "", joined.reset().find());
+    }
+
+    /** Owner (2026-12-29): "instructions with steps". Like Sidestream's: they name the TV's menus as the TV does, in its language and in order. */
+    @Test
+    public void theStepsNameTheTvsMenusInEveryLanguage() {
+        try {
+            for (String lang : new String[]{"en", "es", "fr", "de", "pt", "it", "zh", "ja", "ko", "hi", "vi", "th", "id", "el"}) {
+                I18n.set(lang);
+                String page = CompanionPage.html(), off = CompanionPage.offHtml();
+                String code = page.substring(page.indexOf("<div id='lock'>"), page.indexOf("<script>"));
+                assertEquals(lang, java.util.Arrays.asList(I18n.t("Settings"), I18n.t("Companion website")), bold(code));
+                assertEquals(lang, java.util.Arrays.asList(I18n.t("Settings"), I18n.t("Companion website"), I18n.t("Use the companion website")),
+                        bold(off.substring(off.indexOf("<ol>"))));
+                assertEquals(lang, 5, off.substring(off.indexOf("<ol>")).split("<li>", -1).length - 1);
+            }
+        } finally {
+            I18n.set("en");
+        }
+    }
+
+    private static java.util.List<String> bold(String html) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<b>(.*?)</b>").matcher(html);
+        while (m.find()) out.add(m.group(1));
+        return out;
     }
 }

@@ -80,7 +80,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **Sleep timer:** Stops playback after the time you set.
 - **Stream health:** Resolution, bitrate and buffer, in the corner you choose.
 - **Device status:** The TV's CPU, memory, network, storage and heat, in a corner of its own.
-- **Opens where you left off,** or always in TV, Radio or the groups of either.
+- **Opens where you left off,** or always in TV, Radio or the groups of either, with or without the preview playing.
 
 ### Finding things
 - **Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
@@ -105,7 +105,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 ### Stats, languages and more
 - **Stats:** Time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
 - **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
-- **Companion website:** Change settings, add channels, see stats, and save or restore backups from a phone or computer on your home network. Scan the QR code in **Settings → About & updates** to open it.
+- **Companion website:** Change settings, add channels, see stats, and save or restore backups from a phone or computer on your home network. Turn it on in **Settings → Companion website**, scan the QR code to open it, and enter the code shown on the TV.
 - **Sync with another TV:** Copy your settings, groups and channels between TVs on your home network.
 - **Updates** from inside the app, keeping your settings and lists.
 - **Private:** No accounts, ads or tracking.
@@ -169,7 +169,7 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 - **Kept on the TV:** Settings, groups, your channels, Recent, stats and diagnostics stay there unless you back up, sync or download them.
 - **Over the internet:** Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives radio searches. Streams, logos and song artwork come from their own servers, and updates come from GitHub. Like any website, these services can see your internet address.
 - **Program guide:** Listings for the Guide and the full-screen channel info come from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io.
-- **On your home network:** While WorldTV is open, any device at home can use the companion website to see this TV's name, model, Android version and address, view stats, change settings, add channels and download backups.
+- **On your home network:** While WorldTV is open and the companion website is turned on, any device on the TV's network where the code shown on the TV was entered can use it to see this TV's name, model, Android version and address, view stats, change settings, add channels and download backups. If you turn the code off, any device on that network can.
 - **Other TVs:** Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you select Allow on this TV.
 
 ## Notes

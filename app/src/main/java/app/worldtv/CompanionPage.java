@@ -50,8 +50,8 @@ pre{background:var(--ink);padding:10px;margin:0;border-radius:8px;font-size:12px
 details{margin-top:10px;background:var(--inset);border-radius:10px;padding:12px 14px}summary{cursor:pointer;font-weight:700;color:var(--acc);overflow-wrap:anywhere}details pre{margin-top:8px}
 details>b{display:block;margin-top:8px}.bad{color:var(--bad)}#sessions pre{margin:8px 0 0}
 [role=status]{font-size:14px;color:var(--acc);min-height:21px;margin-top:8px}[role=status]:empty{min-height:0;margin:0}
-#off{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;align-items:center;justify-content:center;padding:24px;overflow:auto}body.off{overflow:hidden}body.off #off{display:flex}body.off .dot{background:var(--bad)}
-.offc{max-width:440px;text-align:center}.offc h2{font-size:22px;margin:18px 0 6px}.offc ol{text-align:left;color:var(--soft);padding-left:22px;margin:18px 0}.offc li{margin:8px 0}
+#off,#lock{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;padding:24px;overflow:auto}body.off,body.locked{overflow:hidden}body.locked #lock{display:flex}#lock{z-index:29}#lock input{text-align:center;font-size:26px;letter-spacing:.2em}body.off #off{display:flex}body.off .dot{background:var(--bad)}
+.offc{max-width:440px;margin:auto;text-align:center}#lock button{margin:0}.offc h2{font-size:22px;margin:18px 0 6px}.offc ol{text-align:left;color:var(--soft);padding-left:22px;margin:18px 0}.offc li{margin:8px 0}.offc b{color:var(--text)}
 .offc img{display:block;margin:0 auto 18px;border-radius:15px}.spin{width:44px;height:44px;margin:0 auto;border-radius:50%;border:4px solid var(--card2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:0 12px}
 .plot{display:flex;gap:8px;margin:14px 0 4px}
@@ -93,7 +93,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <button id='findTvs'>{{Find TVs}}</button><button class='plain' id='cancelSync' hidden>{{Cancel}}</button>
 <div id='syncMsg' role='status'></div><div id='peers'></div></div>
 <div class='grp'>{{Save}}</div>
-<div class='card'><h2>{{Download a backup}}</h2><p>{{Settings, groups, your own channels and stations, Recent and stats. Keep the file somewhere safe. It includes your own channels' links and what was watched.}}</p>
+<div class='card'><h2>{{Download a backup}}</h2><p>{{Settings, groups, your own channels and stations, Recent and stats. Keep the file somewhere safe. It includes your own channels' links and what was watched. Links from paid services can contain your password.}}</p>
 <button id='save'>{{Download a backup}}</button></div>
 <div class='grp'>{{Restore from a file}}</div>
 <div class='card'><h2>{{Restore a backup}}</h2><p>{{From a backup of this TV or another one. Replaces what's on this TV.}}</p>
@@ -115,8 +115,11 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 </main></div>
 
 <div id='off'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'><div class='spin'></div><h2>{{Reconnecting to the TV…}}</h2><p role='status'>{{The TV isn't answering. This page reconnects by itself.}}</p>
-<ol><li>{{Turn on the TV and open WorldTV.}}</li><li>{{Keep WorldTV open. This page works only while it is open.}}</li><li>{{Make sure this phone or computer is on the same home network as the TV.}}</li><li>{{If it still doesn't connect, the TV's address may have changed. On the TV, see %s}}</li></ol>
+<ol><li>{{Turn on the TV and open WorldTV.}}</li><li>{{Keep WorldTV open. This page works only while it is open.}}</li><li>{{Make sure the companion website is turned on in the TV's settings.}}</li><li>{{Make sure this phone or computer is on the same home network as the TV.}}</li><li>{{If it still doesn't connect, the TV's address may have changed. On the TV, see %s}}</li></ol>
 <p id='offt' translate='no'></p><button id='now'>{{Try now}}</button></div></div>
+<div id='lock'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'><h2>{{Enter the code from the TV}}</h2>
+<ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Enter the code you see there}}</li></ol>
+<p><input id='code' type='text' inputmode='numeric' autocomplete='off' autocorrect='off' spellcheck='false' data-1p-ignore data-lpignore='true' data-bwignore data-form-type='other' maxlength='CODE_DIGITS' aria-label='{{Code}}'></p><button id='unlock'>{{Continue}}</button><div id='lockMsg' role='status'></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
 // The TV writes its icons as emojis: each is drawn as the TV's own picture for it, in the text's colour.
@@ -143,7 +146,7 @@ async function whileSending(work){sending++;try{return await work()}finally{send
 async function get(path,msg,options){
  const sends=options&&options.method==='POST';if(sends)sending++;if(!options||!options.signal)delete trouble[msg];
  try{const r=await fetch('/worldtv'+path,Object.assign({cache:'no-store'},options,{headers:Object.assign({'X-WorldTV-Page':'1'},options&&options.headers)}));
- if(r.status===403){$(msg).textContent=REFUSED;trouble[msg]=1}return r}catch(e){$(msg).textContent=LOST;trouble[msg]=1;poll();return null}finally{if(sends)sending--}}
+ if(r.status===403){$(msg).textContent=REFUSED;trouble[msg]=1}if(r.status===401){$(msg).textContent='';lock(true);return null}return r}catch(e){$(msg).textContent=LOST;trouble[msg]=1;poll();return null}finally{if(sends)sending--}}
 // Until its answer is read, not only until it begins: the page isn't loaded again in between.
 const ask=(path,msg,body,signal)=>body?whileSending(()=>answer(path,msg,body)):answer(path,msg,body,signal);
 async function answer(path,msg,body,signal){
@@ -413,9 +416,18 @@ $('load').onclick=load;
 $('clear').onclick=async()=>{if(!confirm('{{Delete the crash reports and the log from the TV?}}'))return;
  const r=await get('/diagnostics/clear','diagMsg',{method:'POST'});if(r&&r.ok){await load();$('diagMsg').textContent='{{Deleted.}}'}};
 
-let offline=false,next=0,polling=false;
+let offline=false,next=0,polling=false,locked=false;
+// The TV asks for its code before it tells this browser anything.
+function lock(on){if(on===locked)return;locked=on;document.body.classList.toggle('locked',on);
+ if(on)$('code').focus();else{$('code').value='';$('lockMsg').textContent='';tab='';show()}} // Stats and Diagnostics ask again
+$('unlock').onclick=async()=>{const code=$('code').value.replace(/\\s/g,'');if(!code)return;$('unlock').disabled=true;
+ try{const r=await fetch('/worldtv/unlock',{method:'POST',cache:'no-store',headers:{'X-WorldTV-Page':'1','Content-Type':'application/json'},body:JSON.stringify({code})});
+  if(r.ok){lock(false);poll()}else{$('lockMsg').textContent=r.status===429?'{{Too many wrong codes. Wait a minute, then try again.}}':"{{That code isn't right. Try again.}}";$('code').value='';$('code').focus()}}
+ catch(e){$('lockMsg').textContent=LOST}finally{$('unlock').disabled=false}};
+$('code').onkeydown=e=>{if(e.key==='Enter')$('unlock').click()};
 async function poll(){if(polling)return;polling=true;const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);
- try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(!r.ok)throw 0;const [s,c]=(await r.text()).split(' ');if(stale||offline){if(reload())return;offline=false;document.body.classList.remove('off')}
+ try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(r.status===404&&reload())return; // turned off on the TV, which says so then
+  if(r.status===401){if(offline)stale=true;offline=false;document.body.classList.remove('off');lock(true);return}if(!r.ok)throw 0;lock(false);const [s,c]=(await r.text()).split(' ');if(stale||offline){if(reload())return;offline=false;document.body.classList.remove('off')}
   // Something changed on the TV: only that part is fetched. An open list here isn't redrawn under the finger.
   // Only successful loads advance revisions. Keep this poll active until both reads finish or time out.
   await Promise.all([s!==revision.settings&&!(picking&&picking===document.activeElement)&&loadSettings(stop.signal),
@@ -427,26 +439,52 @@ setInterval(()=>{if(document.hidden)return;const left=Math.max(0,Math.ceil((next
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});$('now').onclick=poll;
 show();poll();
 </script></body></html>
-""").replace("MAX_BYTES", String.valueOf(BackupServer.MAX_BODY_BYTES))
+""").replace("MAX_BYTES", String.valueOf(BackupServer.MAX_BODY_BYTES)).replace("CODE_DIGITS", String.valueOf(WebAccess.DIGITS))
             // Its own menu's, the TV's name's, Settings' sections' and, in what it says about TVs and channels, 📁 and 🔒.
             .replace("ICON_TABLE", Icons.script("➕📁💾🩺📊📺🌐🚀🔎🎬ℹ🔒"));
+
+    /**
+     * What the address opens while the website is turned off (owner, 2026-12-29): the way to the setting step by step,
+     * like Sidestream's page. It looks again by itself, for when it is turned on.
+     */
+    static final String OFF_TEMPLATE = TEMPLATE.substring(0, TEMPLATE.indexOf("</head>"))
+            + "</head><body class='off'><div id='off'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'>"
+            + "<h2>{{The companion website is turned off}}</h2><p>{{To use it, turn it on on the TV:}}</p>"
+            + "<ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Turn on %s}}</li>"
+            + "<li>{{Enter the code the TV shows when this page asks for it}}</li></ol><p>{{Once it's on, the companion website will load automatically}}</p>"
+            + "</div></div><script>setInterval(async()=>{if(document.hidden)return;"
+            + "try{if((await fetch('/worldtv/status',{cache:'no-store'})).status!==404)location.reload()}catch(e){}},5000)</script></body></html>";
 
     /** A text of the page to be written in the menu language. */
     static final java.util.regex.Pattern TEXT = java.util.regex.Pattern.compile("\\{\\{(.+?)\\}\\}");
 
-    /** The page in the menu language, as the TV sends it. The one text of the page's HTML with a %s tells where the TV shows its address. */
+    /** The page in the menu language, as the TV sends it. */
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class) // MainActivity's, for the path
     static String html() {
-        int script = TEMPLATE.indexOf("<script>"), at = 0;
-        String where = MainActivity.settingsPath("About & updates", "Companion website").replace("⚙ ", "");
-        java.util.regex.Matcher m = TEXT.matcher(TEMPLATE);
-        StringBuilder b = new StringBuilder(TEMPLATE.length() + 4096);
+        return html(TEMPLATE, MainActivity.settingsPath("Companion website", "Open on a phone or computer").replace("⚙ ", ""),
+                I18n.t("Settings"), I18n.t("Companion website"));
+    }
+
+    static String offHtml() {
+        return html(OFF_TEMPLATE, I18n.t("Settings"), I18n.t("Companion website"), I18n.t("Use the companion website"));
+    }
+
+    /** @param names what each %s of the page's HTML stands for, in turn: entries of the TV's menus, or the way to one, in the menu language */
+    private static String html(String template, String... names) {
+        int script = template.indexOf("<script>"), at = 0, name = 0;
+        java.util.regex.Matcher m = TEXT.matcher(template);
+        StringBuilder b = new StringBuilder(template.length() + 4096);
         while (m.find()) {
             String text = I18nWebsite.t(m.group(1));
-            b.append(TEMPLATE, at, m.start()).append(m.start() < script ? inHtml(text.replace("%s", where)) : inScript(text));
+            boolean html = m.start() < script;
+            b.append(template, at, m.start()).append(html ? inHtml(text) : inScript(text));
+            if (html && text.contains("%s")) {
+                int s = b.lastIndexOf("%s");
+                b.replace(s, s + 2, "<b>" + inHtml(names[name++]) + "</b>");
+            }
             at = m.end();
         }
-        return b.append(TEMPLATE, at, TEMPLATE.length()).toString().replace("PAGE_LANG", I18n.locale().toLanguageTag());
+        return b.append(template, at, template.length()).toString().replace("PAGE_LANG", I18n.locale().toLanguageTag());
     }
 
     private static String inHtml(String text) {

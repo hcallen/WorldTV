@@ -434,8 +434,10 @@ final class Reach {
         throw new AssertionError("not in My channels: " + name);
     }
 
-    /** Waits until the companion website is up. @return its port */
+    /** Turns the companion website on, without a code, and waits until it is up. @return its port */
     static int websitePort(ActivityScenario<MainActivity> scenario) {
+        WebAccess.turnSite(prefs("worldtv"), true);
+        WebAccess.turnCode(prefs("worldtv"), false); // left on by whoever used this device before
         assertTrue("the website never started", waitFor(scenario, a -> {
             Object server = field(a, "backupServer");
             return server != null && call(server, "address") != null;

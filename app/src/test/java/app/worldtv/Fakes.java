@@ -19,6 +19,13 @@ final class Fakes {
     private Fakes() {
     }
 
+    /** These, with the companion website turned on and no code asked for (at first it is off, and a code required). */
+    static MemoryPrefs website(MemoryPrefs prefs) {
+        WebAccess.turnSite(prefs, true);
+        WebAccess.turnCode(prefs, false);
+        return prefs;
+    }
+
     /** SharedPreferences kept in memory, for pure JVM unit tests. */
     static class MemoryPrefs implements SharedPreferences {
         boolean failCommit;

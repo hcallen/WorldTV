@@ -224,7 +224,7 @@ public class MainActivity extends Activity {
     private final Map<Integer, ListCursor> pickerPositions = new HashMap<>();
     // Companion website overlay
     private FrameLayout backupOverlay;
-    private TextView backupUrlText, backupCloseButton;
+    private TextView backupUrlText, backupCodeText, backupCloseButton;
     /** The page's title, what it is for, where from and how: Companion website's or GitHub's (showAddress). */
     private TextView[] backupTexts;
     /** The address as a QR code, beside it, while there is one to show. */
@@ -387,6 +387,9 @@ public class MainActivity extends Activity {
         // A pause nobody asked for ends with the time away: a TV switched off takes what the sound went to with it
         // just before the box sleeps, and WorldTV plays when it wakes, as it always did.
         if (back && pausedByPlayer) playOn();
+        // Coming back is a start too, on a TV that keeps WorldTV in memory: the preview says what it says at one
+        // (owner, 2026-12-29), and OK or Play carries on.
+        if (back && !paused && !fullscreen && current() != null && !on("startPreview", true)) pause(notPlaying());
         if (back && !paused) {
             for (Pane p : panes) p.resume();
         }
@@ -832,7 +835,7 @@ public class MainActivity extends Activity {
         root.getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatch);
 
         for (int i = 0; i < panes.length; i++) panes[i] = new Pane();
-        panes[0].status(I18n.t("Select a channel"));
+        panes[0].status(notPlaying());
         buildStats();
         root.addView(menuLayer, new FrameLayout.LayoutParams(MATCH, MATCH)); // over the lists and over Stats
         buildHealthTile();
@@ -1662,6 +1665,8 @@ public class MainActivity extends Activity {
         header("Start-up");
         choice("startMode", "Start in", "Which mode WorldTV opens in", START_IN,
                 new String[]{"Where you left off", "TV", "Radio", "TV groups", "Radio groups"}, "left", null);
+        choice("startPreview", "Play the preview at start", "Plays your last channel or station in the preview when WorldTV opens. Full screen isn't affected",
+                ON_OFF, new String[]{"On", "Off"}, "on", null);
 
         header("Browsing");
         subheader("Lists");
@@ -1788,6 +1793,31 @@ public class MainActivity extends Activity {
                     if (recentSearchRow != null && searchBox != null) refreshRecentSearches(false);
                 });
 
+        // Only here, never on the website; a section of its own (owner, 2026-12-29).
+        header("Companion website");
+        action("Use the companion website", () -> I18n.t("While on, **people on your network** may be able to **change your settings** unless you require a code. Leave it off on **shared or public Wi-Fi**"),
+                () -> choiceLabel(WebAccess.siteOn(prefs) ? "On" : "Off"), () -> {
+                    WebAccess.turnSite(prefs, !WebAccess.siteOn(prefs));
+                    websiteAccessChanged();
+                    showWebsiteRows();
+                }, () -> { }).appOnly();
+        action("Require a code for the website", () -> I18n.t(WebAccess.codeOn(prefs) ? "A new browser has to enter the code shown on this TV. The website **isn't encrypted**, so someone on your network **could still get the code**"
+                        : "**Anyone on your network** can open the website and **change your settings**"),
+                () -> choiceLabel(WebAccess.codeOn(prefs) ? "On" : "Off"), () -> {
+                    WebAccess.turnCode(prefs, !WebAccess.codeOn(prefs));
+                    websiteAccessChanged();
+                    showWebsiteRows();
+                }, () -> { }).appOnly();
+        websiteRows[0] = actionRow;
+        LinearLayout codeRow = cardRow(); // only to read: the highlight passes it by
+        websiteCode = rowTexts(codeRow, MUTED);
+        settingsSection.addView(codeRow, cardGap());
+        action("Open on a phone or computer", () -> I18n.t("Change settings, add channels, back up and more with a phone or computer"),
+                () -> "›", this::showBackup, () -> { }).appOnly();
+        websiteRows[1] = actionRow;
+        showWebsiteRows();
+        settingsRefreshers.add(this::showWebsiteRows);
+
         header("About & updates");
         action("Check for updates", () -> I18n.f("Installed version: %s", installedVersion())
                         + (updateState == UPDATE_AVAILABLE ? Channel.KINDS + I18n.f("Version %s is available", updateRelease.version) : ""),
@@ -1796,8 +1826,6 @@ public class MainActivity extends Activity {
         // Off, WorldTV asks GitHub only when Check for updates is chosen (owner, 2026-12-18).
         choice("autoUpdates", "Check for updates automatically", "Looks for a new version when WorldTV starts",
                 ON_OFF, new String[]{"On", "Off"}, "on", null);
-        action("Companion website", () -> I18n.t("Change settings, add channels, back up and more with a phone or computer"),
-                () -> "›", this::showBackup, () -> { }).appOnly();
         // Owner, 2026-12-28. A TV has no web browser: the address and its QR code there, a link on the website.
         action("WorldTV on GitHub", () -> I18n.t("Report a problem or suggest a feature"),
                 () -> "›", this::showGitHub, () -> { }).link(REPO);
@@ -1812,7 +1840,7 @@ public class MainActivity extends Activity {
                 "Kept on this TV", "Your settings, groups, own channels, Recent, stats and diagnostics stay here unless you back up, sync or download them.",
                 "Over the internet", "Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.",
                 "Program guide", "WorldTV downloads listings from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io for the Guide and full-screen channel info.",
-                "On your home network", "While WorldTV is open, any device at home can use the companion website: see this TV's name, model, Android version and home network address, see stats, change settings, add channels and download backups.",
+                "On your home network", "While WorldTV is open and the companion website is turned on, any device on this TV's network can use it: see this TV's name, model, Android version and home network address, see stats, change settings, add channels and download backups. If you require a code, only browsers where it was entered can.",
                 "Other TVs", "Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you select Allow on this TV.");
         // Ends with this TV, as Rewind's website does (owner, 2026-12-16): here and on the website alike.
         subheader("This TV");
@@ -2569,7 +2597,7 @@ public class MainActivity extends Activity {
 
     static final String[][] SETTINGS_ICONS = {
             {"Language", "🌐"}, {"Start-up", "🚀"}, {"Browsing", "🔎"}, {"Playback", "🎬"},
-            {"Sync & data", "💾"}, {"About & updates", "ℹ️"}};
+            {"Sync & data", "💾"}, {"Companion website", "💻"}, {"About & updates", "ℹ️"}};
 
     /**
      * The options pop-up's rows, and the pop-ups they open, and their icons. Each is an emoji that Icons has a
@@ -2829,12 +2857,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** The rows of the section that is showing. */
+    /** The rows of the section that is showing, without hidden ones. */
     private List<View> sectionRows() {
         List<View> out = new ArrayList<>();
         if (settingsSections.isEmpty()) return out;
         LinearLayout section = settingsSections.get(settingsSectionIndex);
-        for (View row : settingsFocusRows) if (row.getParent() == section) out.add(row);
+        for (View row : settingsFocusRows) if (row.getParent() == section && row.getVisibility() == View.VISIBLE) out.add(row);
         return out;
     }
 
@@ -3000,6 +3028,18 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** A text with what is between ** and ** in bold; one without comes back as it is. */
+    static CharSequence bold(String text) {
+        String[] parts = text.split("\\*\\*", -1);
+        if (parts.length == 1) return text;
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            if (i % 2 == 0) b.append(parts[i]);
+            else b.append(parts[i], new android.text.style.StyleSpan(Typeface.BOLD), 0);
+        }
+        return b;
+    }
+
     /** A button-like row: OK runs the action. */
     private SettingsModel.Row action(String title, java.util.function.Supplier<String> desc, java.util.function.Supplier<String> value,
                         Runnable run, Runnable onLeave) {
@@ -3007,7 +3047,7 @@ public class MainActivity extends Activity {
         LinearLayout row = settingRow(t);
         t[0].setText(I18n.t(title));
         Runnable refresh = () -> {
-            UiWrites.setIfChanged(t[1], desc.get());
+            UiWrites.setIfChanged(t[1], bold(desc.get()));
             UiWrites.setIfChanged(t[2], value.get());
         };
         refresh.run();
@@ -3571,6 +3611,9 @@ public class MainActivity extends Activity {
         backupTexts = new TextView[]{heading[0], heading[1], h1, d1};
         backupUrlText = text(20, ACCENT, true);
         words.addView(backupUrlText);
+        backupCodeText = text(20, TEXT, true);
+        backupCodeText.setPadding(0, dp(10), 0, 0);
+        words.addView(backupCodeText);
         backupQrBox = vbox();
         backupQrBox.setGravity(Gravity.CENTER_HORIZONTAL);
         backupQr = new ImageView(this);
@@ -3616,6 +3659,7 @@ public class MainActivity extends Activity {
             }));
             backupServer.site = site;
             backupServer.icon = () -> getResources().openRawResource(R.mipmap.ic_launcher);
+            showWebsiteRows(); // the code is known now
         }
         if (backupServer.running()) return;
         try {
@@ -3632,23 +3676,46 @@ public class MainActivity extends Activity {
     private void showBackup() {
         // Stats aren't saved here: a backup and a sync each save them before they read what is stored.
         startBackupServer();
-        String ip = BackupServer.localIp();
-        String address = backupServer.address(ip);
+        String ip = BackupServer.localIp(), address = backupServer.address(ip);
         showAddress("Companion website", "Change settings, add channels, back up and more with a phone or computer",
                 "From a phone or computer on your home network",
-                "Open this address in a web browser. It works whenever WorldTV is open on this TV:", addressText(ip, address), address);
+                I18n.t("Open this address in a web browser. It works whenever WorldTV is open on this TV:"), addressText(ip, address), address,
+                address != null && WebAccess.codeOn(prefs) ? I18n.f("Code: %s", backupServer.webAccess.code) : null);
+    }
+
+    /** The settings that are only there while the website is on (owner, 2026-12-29): its code and its address. */
+    private final View[] websiteRows = new View[2];
+    /** Under the code's setting while it is on, the code and a note (owner, the same day). */
+    private TextView[] websiteCode;
+
+    private void showWebsiteRows() {
+        boolean on = WebAccess.siteOn(prefs), code = on && WebAccess.codeOn(prefs) && backupServer != null;
+        for (View row : websiteRows) setVisible(row, on);
+        if (code) {
+            UiWrites.setIfChanged(websiteCode[0], I18n.f("Code: %s", backupServer.webAccess.code));
+            UiWrites.setIfChanged(websiteCode[1], I18n.t("The code changes every time WorldTV starts"));
+        }
+        setVisible((View) websiteCode[0].getParent().getParent(), code);
+    }
+
+    /** The website or its code was turned on or off. */
+    private void websiteAccessChanged() {
+        if (backupServer != null) backupServer.cancelCopy(); // one the website started couldn't be cancelled there any more
+        runBg(this::lookUpThisTvAgain); // This TV's notes tell the address
     }
 
     private void showGitHub() {
         showAddress("WorldTV on GitHub", "Report a problem or suggest a feature",
-                "From a phone or computer", "Open this address in a web browser:", REPO.substring("https://".length()), REPO);
+                "From a phone or computer", I18n.t("Open this address in a web browser:"), REPO.substring("https://".length()), REPO, null);
     }
 
-    /** The page of an address to open on another device. @param address what the QR code opens; null for none, shown says why */
-    private void showAddress(String title, String about, String where, String how, String shown, String address) {
-        String[] texts = {"🌐  " + I18n.t(title), I18n.t(about), I18n.t(where), I18n.t(how)};
+    /** The page of an address to open on another device. @param address what the QR code opens; null for none, shown says why. @param how in the menu language. @param code what the website asks a new browser for, or null */
+    private void showAddress(String title, String about, String where, String how, String shown, String address, String code) {
+        String[] texts = {(title.equals("Companion website") ? "💻  " : "🌐  ") + I18n.t(title), I18n.t(about), I18n.t(where), how};
         for (int i = 0; i < texts.length; i++) UiWrites.setIfChanged(backupTexts[i], texts[i]);
         UiWrites.setIfChanged(backupUrlText, shown);
+        UiWrites.setIfChanged(backupCodeText, code == null ? "" : code);
+        backupCodeText.setVisibility(code == null ? View.GONE : View.VISIBLE);
         backupQr.setImageBitmap(address == null ? null : Qr.bitmap(address, dp(QR_DP)));
         backupQrBox.setVisibility(address == null ? View.GONE : View.VISIBLE);
         backupOverlay.setVisibility(View.VISIBLE);
@@ -3669,8 +3736,8 @@ public class MainActivity extends Activity {
     private TvSync.Call syncCall;
 
     /** The companion website's address, or why there is none. @param ip this TV's (BackupServer.localIp()) */
-    private static String addressText(String ip, String address) {
-        return address != null ? address : I18n.t(ip == null ? "Not connected to a network" : "Couldn't start local backup server");
+    private String addressText(String ip, String address) {
+        return !WebAccess.siteOn(prefs) ? I18n.t("Turned off in Settings") : address != null ? address : I18n.t(ip == null ? "Not connected to a network" : "Couldn't start local backup server");
     }
 
     /**
@@ -9173,6 +9240,8 @@ public class MainActivity extends Activity {
         if (json == null) json = prefs.getString("last", null);
         if (json == null || (leftOff != null && !leftOff.optBoolean("playing"))) return;
         boolean full = leftOff != null && leftOff.optBoolean("full") && !reopeningSettings;
+        // A start in full screen shows no preview. A screen built anew carries on, unless it was still starting.
+        if (!full && !(rebuilt && leftOff != null) && !on("startPreview", true)) return;
         try {
             Channel c = Channel.fromJsonWithStream(new JSONObject(json));
             if (c.sources.isEmpty()) return;
@@ -11128,8 +11197,17 @@ public class MainActivity extends Activity {
     }
 
     private void pause() {
+        pause(I18n.t(multiView() ? "Paused  ·  Press Play to resume" : "Paused  ·  Press OK or Play to resume"));
+    }
+
+    private void pause(String message) {
         pauseAsked();
-        for (int i = 0; i < splitCount; i++) panes[i].halt(I18n.t(multiView() ? "Paused  ·  Press Play to resume" : "Paused  ·  Press OK or Play to resume"));
+        for (int i = 0; i < splitCount; i++) panes[i].halt(message);
+    }
+
+    /** In the preview while nothing was chosen to play. */
+    private static String notPlaying() {
+        return I18n.t("Select a channel");
     }
 
     /**

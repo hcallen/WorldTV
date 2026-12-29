@@ -75,6 +75,16 @@ public class MenuTextsTest {
         I18n.set("en");
     }
 
+    /** The marks around words shown in bold (owner, 2026-12-29): a missing one would show the others as they are. */
+    @Test
+    public void theSameNumberOfWordsIsBoldInEveryLanguage() {
+        Pattern bold = Pattern.compile("\\*\\*");
+        long marked = tables().keySet().stream().filter(en -> bold.matcher(en).find()).count();
+        assertTrue("no text has bold words", marked > 0);
+        assertNone((lang, en, text) -> kept(bold, "bold marks", en, text));
+        for (String en : tables().keySet()) assertEquals("a mark without its other half: " + en, 0, all(bold, en).size() % 2);
+    }
+
     @Test
     public void everyTextIsInEveryLanguage() {
         List<String> missing = new ArrayList<>();
@@ -160,7 +170,7 @@ public class MenuTextsTest {
             assertNotNull("add to elsewhere() which texts this can be: " + e, texts);
             for (String text : texts) out.computeIfAbsent(text, t -> new TreeSet<>()).addAll(e.getValue());
         }
-        Matcher website = CompanionPage.TEXT.matcher(CompanionPage.TEMPLATE);
+        Matcher website = CompanionPage.TEXT.matcher(CompanionPage.TEMPLATE + CompanionPage.OFF_TEMPLATE);
         while (website.find()) out.computeIfAbsent(website.group(1), t -> new TreeSet<>()).add("CompanionPage");
         return out;
     }

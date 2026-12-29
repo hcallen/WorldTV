@@ -25,6 +25,78 @@ import org.junit.runner.RunWith;
  */
 @RunWith(AndroidJUnit4.class)
 public class AboutSourcesTest {
+    /** The website off again, as at first: never left open to the network. */
+    @org.junit.After
+    public void websiteOff() {
+        Reach.prefs("worldtv").edit().remove("webSite").remove("webCode").remove("webBrowsers").commit();
+    }
+
+    /** Owner (2026-12-29): the website is off at first and its code on, and the warning's important words are bold. */
+    @Test
+    public void theWebsiteIsOffAtFirstAndItsCodeAndAddressComeWithIt() {
+        Reach.prefs("worldtv").edit().remove("webSite").remove("webCode").commit();
+        Reach.startOnTheMenu();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                Reach.call(a, "showSettings");
+                int website = ((java.util.List<?>) Reach.field(a, "settingsSections")).size() - 2;
+                ((View) ((java.util.List<?>) Reach.field(a, "settingsNavItems")).get(website)).requestFocus();
+                java.util.List<?> rows = (java.util.List<?>) Reach.call(a, "sectionRows");
+                assertEquals("its code and address show while it is off", 1, rows.size());
+                java.util.List<TextView> site = texts((View) rows.get(0));
+                assertEquals("Use the companion website", site.get(0).getText().toString());
+                assertEquals("Off", site.get(2).getText().toString());
+                android.text.Spanned warning = (android.text.Spanned) site.get(1).getText();
+                java.util.List<String> bold = new java.util.ArrayList<>();
+                for (android.text.style.StyleSpan b : warning.getSpans(0, warning.length(), android.text.style.StyleSpan.class)) {
+                    bold.add(warning.subSequence(warning.getSpanStart(b), warning.getSpanEnd(b)).toString());
+                }
+                assertEquals(java.util.Arrays.asList("people on your network", "change your settings", "shared or public Wi-Fi"), bold);
+                assertTrue("the marks show: " + warning, !warning.toString().contains("*"));
+                Reach.call(a, "focusSettingsRow", 0);
+            });
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            scenario.onActivity(a -> {
+                java.util.List<?> rows = (java.util.List<?>) Reach.call(a, "sectionRows");
+                assertEquals("turned on, its code and address are there", 3, rows.size());
+                for (Object row : rows) assertTrue(((View) row).isShown());
+                assertEquals("Require a code for the website", texts((View) rows.get(1)).get(0).getText().toString());
+                assertEquals("On", texts((View) rows.get(1)).get(2).getText().toString());
+                assertEquals("Open on a phone or computer", texts((View) rows.get(2)).get(0).getText().toString());
+                TextView[] code = (TextView[]) Reach.field(a, "websiteCode");
+                assertEquals("Code: " + ((BackupServer) Reach.field(a, "backupServer")).webAccess.code, code[0].getText().toString());
+                assertEquals("The code changes every time WorldTV starts", code[1].getText().toString());
+                assertTrue("the code isn't under its setting", code[0].isShown() && top(code[0]) > top((View) rows.get(1))
+                        && top(code[0]) < top((View) rows.get(2)));
+                Reach.call(a, "focusSettingsRow", 1);
+            });
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            scenario.onActivity(a -> {
+                assertTrue("the code of a setting that is off", !((TextView[]) Reach.field(a, "websiteCode"))[0].isShown());
+                String open = texts((View) ((java.util.List<?>) Reach.call(a, "sectionRows")).get(1)).get(1).getText().toString();
+                assertEquals("Anyone on your network can open the website and change your settings", open);
+                Reach.call(a, "focusSettingsRow", 0);
+            });
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            scenario.onActivity(a -> assertEquals("turned off again", 1, ((java.util.List<?>) Reach.call(a, "sectionRows")).size()));
+        }
+    }
+
+    private static int top(View v) {
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        return at[1];
+    }
+
+    private static java.util.List<TextView> texts(View v) {
+        java.util.List<TextView> out = new java.util.ArrayList<>();
+        if (v instanceof TextView) out.add((TextView) v);
+        else if (v instanceof android.view.ViewGroup) {
+            for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) out.addAll(texts(((android.view.ViewGroup) v).getChildAt(i)));
+        }
+        return out;
+    }
+
     /**
      * Owner (2026-12-28): "Add a link to the github repo on the about page in the settings". OK on its row shows the
      * address and a QR code of it, in the page Companion website has, which still tells its own; BACK goes back to
@@ -60,7 +132,16 @@ public class AboutSourcesTest {
             assertTrue("BACK didn't go back to the row", Reach.waitFor(scenario,
                     a -> !((View) Reach.field(a, "backupOverlay")).isShown() && a.getCurrentFocus() == row));
             scenario.onActivity(a -> {
+                android.content.SharedPreferences prefs = Reach.prefs("worldtv");
+                TextView code = (TextView) Reach.field(a, "backupCodeText");
+                WebAccess.turnCode(prefs, true);
+                WebAccess.turnSite(prefs, true);
                 Reach.call(a, "showBackup");
+                assertTrue(code.getText().toString(), code.isShown() && code.getText().toString().matches("Code: [0-9]{6}"));
+                Reach.call(a, "hideBackup");
+                WebAccess.turnCode(prefs, false);
+                Reach.call(a, "showBackup");
+                assertTrue("a code none is asked for", !code.isShown());
                 assertTrue(title(a), title(a).endsWith("Companion website"));
                 assertTrue("Companion website shows GitHub's address",
                         !((TextView) Reach.field(a, "backupUrlText")).getText().toString().contains("github"));
@@ -106,11 +187,13 @@ public class AboutSourcesTest {
                     throw new AssertionError(e);
                 }
                 java.util.List<?> names = (java.util.List<?>) Reach.field(a, "settingsNavItems");
-                assertTrue(((TextView) names.get(names.size() - 2)).getContentDescription().toString().endsWith("Sync & data"));
+                assertTrue(((TextView) names.get(names.size() - 3)).getContentDescription().toString().endsWith("Sync & data"));
                 java.util.ArrayList<View> row = new java.util.ArrayList<>();
-                ((View) ((java.util.List<?>) Reach.field(a, "settingsSections")).get(names.size() - 2))
+                ((View) ((java.util.List<?>) Reach.field(a, "settingsSections")).get(names.size() - 3))
                         .findViewsWithText(row, "Sync with another TV", View.FIND_VIEWS_WITH_TEXT);
                 assertEquals("the app's own row", 1, row.size());
+                assertTrue("the website's section isn't between them",
+                        ((TextView) names.get(names.size() - 2)).getContentDescription().toString().endsWith("Companion website"));
             });
         }
     }

@@ -463,7 +463,7 @@ final class Diagnostics {
         b.append("Channel list: ").append(listed > 0 ? "updated " + time(listed) : "not downloaded").append('\n');
         SharedPreferences prefs = c.getSharedPreferences("worldtv", Context.MODE_PRIVATE);
         b.append("Settings:");
-        for (String key : new String[]{"lang", "stallSecs", "skipBrokenZap", "captions", "refreshHours", "startMode"}) {
+        for (String key : new String[]{"lang", "stallSecs", "skipBrokenZap", "captions", "refreshHours", "startMode", "startPreview"}) {
             b.append(' ').append(key).append('=').append(prefs.getString("set_" + key, "default"));
         }
         return b.append('\n').toString();

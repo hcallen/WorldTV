@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 import org.json.JSONArray;
 import org.junit.Test;
@@ -32,5 +33,18 @@ public class SettingsNotesTest {
         JSONArray after = notes(m);
         assertEquals("Companion website", after.getJSONArray(1).getString(0));
         assertEquals("http://192.168.1.20:8765/worldtv", after.getJSONArray(1).getString(1));
+    }
+
+    /** The companion website's own section is only on the TV (owner, 2026-12-29): the website doesn't show an empty one. */
+    @Test
+    public void aSectionOnlyForTheTvIsntOnTheWebsite() throws Exception {
+        SettingsModel m = new SettingsModel();
+        m.section("", "Companion website");
+        m.action("Use", "Use", () -> "", () -> "On", () -> { }).appOnly();
+        m.section("", "Shared");
+        m.action("Row", "Row", () -> "", () -> "", () -> { });
+        assertEquals(1, m.json().length());
+        assertEquals("Shared", m.json().getJSONObject(0).getString("title"));
+        assertFalse("the website turned itself on", m.run("Use"));
     }
 }

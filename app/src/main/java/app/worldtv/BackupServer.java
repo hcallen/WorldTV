@@ -44,7 +44,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * Another TV can find this one and ask to send or receive a setup (see TvSync): nothing is sent or replaced
  * until someone chooses Allow on this TV. The companion website (settings, own channels, backup and
- * diagnostics) answers only devices on the home network.
+ * diagnostics) answers only devices on the network the TV itself is on, once it
+ * is turned on on the TV, and, where the TV asks for a code, only
+ * browsers it was entered in (see WebAccess).
  */
 final class BackupServer {
     static final int DEFAULT_PORT = 8765;
@@ -84,6 +86,11 @@ final class BackupServer {
     static final int RESTORE_TURN_MS = 15_000;
     int restoreTurnMs = RESTORE_TURN_MS;
 
+    /** Whether a device is near enough to be answered; a test puts another in its place. */
+    java.util.function.BiPredicate<java.net.InetAddress, java.net.InetAddress> near = (from, own) -> TvSync.allowed.test(from, own);
+    /** The website's code. */
+    final WebAccess webAccess;
+
     private final BackupRestore restore;
     private final SyncHost host;
     private final AtomicBoolean asking = new AtomicBoolean();
@@ -91,6 +98,12 @@ final class BackupServer {
     private final Semaphore largeBody = new Semaphore(1);
     private final AtomicReference<TvSync.Call> copying = new AtomicReference<>();
     private volatile List<TvSync.Peer> peers = Collections.emptyList();
+
+    /** Calls off a copy the website started, if one is under way. */
+    void cancelCopy() {
+        TvSync.Call call = copying.getAndSet(null);
+        if (call != null) new Thread(call::cancel, "wtv-cancel").start();
+    }
 
     boolean copying() {
         return copying.get() != null;
@@ -125,6 +138,7 @@ final class BackupServer {
         this.restore = restore;
         this.stores = stores;
         this.prefs = stores.main;
+        this.webAccess = new WebAccess(prefs, System::nanoTime);
         this.onRestored = onRestored;
     }
 
@@ -331,8 +345,7 @@ final class BackupServer {
     void stop() {
         running = false;
         peers = Collections.emptyList();
-        TvSync.Call activeCopy = copying.getAndSet(null);
-        if (activeCopy != null) new Thread(activeCopy::cancel, "wtv-cancel").start();
+        cancelCopy();
         ServerSocket ss = server;
         server = null;
         if (ss != null) {
@@ -438,7 +451,7 @@ final class BackupServer {
             boolean fromPage = false;
             String origin = null;
             String hostHeader = null;
-            String contentType = null;
+            String contentType = null, cookies = null;
             boolean fromTv = false;
             String line;
             int headerCount = 0;
@@ -468,19 +481,20 @@ final class BackupServer {
                         hostHeader = val;
                     } else if (name.equalsIgnoreCase("Content-Type")) {
                         contentType = val;
+                    } else if (name.equalsIgnoreCase("Cookie")) {
+                        cookies = val;
                     }
                 }
             }
             in.limit(0);
             in.body(contentLength);
-            // This TV's own address on the network the request came in on: no need to list the network's interfaces.
-            String self = s.getLocalAddress().getHostAddress();
+            // Another TV and the website alike (owner, 2026-12-29): only from the network this TV itself is on.
+            boolean near = this.near.test(s.getInetAddress(), s.getLocalAddress());
             if (TvSync.HELLO.equals(path) || TvSync.OFFER.equals(path) || TvSync.REQUEST.equals(path)) {
                 // Browsers send Origin with every POST, and can't add the header to a request of their own. Another
                 // TV calls this one by its number, as the website does: a page whose name was pointed at this TV
                 // can add the header, but not that.
-                if (host == null || !fromTv || origin != null || !TvSync.allowed.test(s.getInetAddress(), s.getLocalAddress())
-                        || !isTvAddress(hostHeader)) {
+                if (host == null || !fromTv || origin != null || !near || !isTvAddress(hostHeader)) {
                     writeJson(out, "403 Forbidden", "{\"ok\":false}");
                 } else {
                     handleSync(s, in, out, method, path, contentType, contentLength);
@@ -488,11 +502,11 @@ final class BackupServer {
                 return;
             }
             boolean get = "GET".equals(method), post = "POST".equals(method);
-            if (!TvSync.isHomeNetwork(s.getInetAddress(), self) || !isTvAddress(hostHeader)
-                    || !isSameOrigin(origin, hostHeader)) {
+            if (!near || !isTvAddress(hostHeader) || !isSameOrigin(origin, hostHeader)) {
                 writeJson(out, "403 Forbidden", "{\"ok\":false}");
                 return;
             }
+            boolean siteOn = WebAccess.siteOn(prefs);
             if (get && "/".equals(path)) {
                 writeResponse(out, "302 Found", "text/plain", "Location: " + PAGE + "\r\n", new byte[0]);
                 return;
@@ -500,13 +514,26 @@ final class BackupServer {
             if (get && (PAGE.equals(path) || (PAGE + "/").equals(path))) {
                 // Like Rewind's, it works whenever the app is on screen, for devices on the home network.
                 writeResponse(out, "200 OK", "text/html; charset=utf-8", "X-Frame-Options: DENY\r\n",
-                        CompanionPage.html().getBytes(StandardCharsets.UTF_8));
+                        (siteOn ? CompanionPage.html() : CompanionPage.offHtml()).getBytes(StandardCharsets.UTF_8));
                 return;
             }
             if (get && ((PAGE + "/icon.png").equals(path) || "/favicon.ico".equals(path))) {
                 byte[] png = iconBytes();
                 if (png != null) writeResponse(out, "200 OK", "image/png", "", png);
                 else writeResponse(out, "404 Not Found", "text/plain", "", new byte[0]);
+                return;
+            }
+            if (!siteOn) { // only the page that says so; syncing with another TV, above, goes on without it
+                writeResponse(out, "404 Not Found", "text/plain", "", "Not found".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (post && (PAGE + "/unlock").equals(path) && fromPage) {
+                String body = readJson(in, out, contentType, contentLength, 100);
+                if (body != null) unlock(out, body);
+                return;
+            }
+            if (!webAccess.lets(cookies)) { // the page itself holds nothing of this TV, and asks for the code
+                writeJson(out, "401 Unauthorized", "{\"ok\":false}");
                 return;
             }
             if (get && (PAGE + "/status").equals(path)) { // the page asks every few seconds whether the TV is still there
@@ -717,6 +744,24 @@ final class BackupServer {
             return null;
         }
         return new String(buf, StandardCharsets.UTF_8);
+    }
+
+    /** The code entered in a browser: the right one makes it a known one. */
+    private void unlock(OutputStream out, String body) throws IOException {
+        if (!WebAccess.codeOn(prefs)) { // turned off since the page asked for it
+            writeJson(out, "200 OK", "{\"ok\":true}");
+            return;
+        }
+        String cookie;
+        try {
+            cookie = webAccess.enter(new JSONObject(body).optString("code"));
+        } catch (JSONException e) {
+            writeJson(out, "400 Bad Request", "{\"ok\":false}");
+            return;
+        }
+        String status = cookie != null ? "200 OK" : webAccess.waiting() ? "429 Too Many Requests" : "401 Unauthorized";
+        writeResponse(out, status, "application/json", cookie != null ? cookie : "",
+                ("{\"ok\":" + (cookie != null) + "}").getBytes(StandardCharsets.UTF_8));
     }
 
     /** Settings and own channels. */

@@ -127,7 +127,7 @@ public class SiteRefreshTest {
     @Test
     public void theWebsitesAddressIsMadeFromTheAddressAlreadyLookedUp() throws Exception {
         Fakes.MemoryPrefs prefs = new Fakes.MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         assertNull("not started: nothing to open", srv.address("192.168.1.20"));
         int port = srv.start(0);
         try {

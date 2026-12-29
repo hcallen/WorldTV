@@ -122,7 +122,7 @@ public class WorldTVAuditTest {
         MemoryPrefs prefs = new MemoryPrefs();
         prefs.edit().putString("set_lang", "es").putString("favorites", "[]").commit();
         AtomicBoolean restored = new AtomicBoolean(false);
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, () -> restored.set(true));
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, () -> restored.set(true));
         int port = srv.start(0);
         String host = "Host: 127.0.0.1:" + port + "\r\n", page = host + "X-WorldTV-Page: 1\r\n";
         try {
@@ -213,7 +213,7 @@ public class WorldTVAuditTest {
         Fakes.waitUntil(() -> sessionFiles(dir).length > 0, 15_000);
 
         MemoryPrefs prefs = new MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         int port = srv.start(0);
         try {
             String page = " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n";
@@ -565,7 +565,7 @@ public class WorldTVAuditTest {
     @Test
     public void websiteAddsChannelsOnlyForThePage() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         List<Channel> added = new java.util.ArrayList<>();
         BackupServer.Revisions revisions = new BackupServer.Revisions(7);
         revisions.stored("custom", -1, -1);
@@ -633,7 +633,7 @@ public class WorldTVAuditTest {
                 return super.getAll();
             }
         };
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         srv.site = new StubSite(new BackupServer.Revisions(1)) {
             @Override public void saveStats() { steps.add("stats saved"); }
         };
@@ -652,7 +652,7 @@ public class WorldTVAuditTest {
     @Test
     public void noBackupIsDownloadedWhenStatsCantBeSaved() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         srv.site = new StubSite(new BackupServer.Revisions(1)) {
             @Override public void saveStats() throws IOException { throw new IOException("the screen didn't answer in time"); }
         };
@@ -670,7 +670,7 @@ public class WorldTVAuditTest {
     @Test
     public void aRequestThereIsNoRoomForIsRefusedInsteadOfClosingWorldTV() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         srv.site = new StubSite(new BackupServer.Revisions(1)) {
             @Override public String stats() { throw new OutOfMemoryError("made up for the test"); }
         };
@@ -718,7 +718,7 @@ public class WorldTVAuditTest {
     public void largeUploadsAreTakenOneAtATime() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
         prefs.edit().putString("set_lang", "es").commit();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         int port = srv.start(0);
         String backup = largeBackup("fr");
         try {
@@ -769,7 +769,7 @@ public class WorldTVAuditTest {
         // Each read gets a byte well within the socket's own 10 seconds, so only a limit on the whole request ends them.
         // The limits are made shorter than the TV's own, so the test doesn't take half a minute.
         MemoryPrefs prefs = new MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         srv.headMs = 2_000;
         srv.bodyMs = 3_000;
         int port = srv.start(0);
@@ -809,7 +809,7 @@ public class WorldTVAuditTest {
         // The time is made shorter than the TV's own, so the test doesn't take half a minute.
         MemoryPrefs prefs = new MemoryPrefs();
         prefs.edit().putString("set_pad", "x".repeat(4_000_000)).commit();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         srv.bodyMs = 1_500;
         int port = srv.start(0);
         String worker = BackupServer.workerName(port);
@@ -854,7 +854,7 @@ public class WorldTVAuditTest {
         // Four devices hold the workers, reading their heads (given far longer than the test waits), and a fifth waits
         // for a worker. Stopping the website ends all five connections at once.
         MemoryPrefs prefs = new MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         srv.headMs = 60_000;
         int port = srv.start(0);
         List<Socket> idle = new ArrayList<>();
@@ -918,7 +918,7 @@ public class WorldTVAuditTest {
     public void uploadsRefusedBeforeTheyAreReadStillGetTheirReply() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
         prefs.edit().putString("set_lang", "es").commit();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         int port = srv.start(0);
         try {
             // Not from the page: refused from its head alone.
@@ -943,7 +943,7 @@ public class WorldTVAuditTest {
     @Test
     public void connectionsBeyondThoseWaitingAreClosedAtOnce() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
         int port = srv.start(0);
         List<Socket> idle = new ArrayList<>();
         try {
@@ -1669,6 +1669,45 @@ public class WorldTVAuditTest {
         return new JSONObject(reply.substring(reply.indexOf("\n\n") + 2));
     }
 
+    /** Turned off, the website can't cancel a copy it started any more: the TV does (review of 2026-12-29). */
+    @Test
+    public void turningTheWebsiteOffCallsOffItsCopy() throws Exception {
+        MemoryPrefs a = new MemoryPrefs(), b = new MemoryPrefs();
+        CountDownLatch asked = new CountDownLatch(1), gone = new CountDownLatch(1);
+        AtomicBoolean dismissed = new AtomicBoolean();
+        BackupServer other = new BackupServer(b, new BackupRestore(b, new Stats(b)), tv("Other", null, dismissed, null, asked::countDown), null);
+        TvSync.Peer peer = peer(other.start(0));
+        peer.id = "other";
+        BackupServer local = new BackupServer(Fakes.website(a), new BackupRestore(a, new Stats(a)),
+                tv("Local", null, null, Collections.singletonList(peer)), null);
+        try {
+            int port = local.start(0);
+            browserSync(port, "find", new JSONObject());
+            String[] result = new String[1];
+            Thread page = new Thread(() -> {
+                try {
+                    result[0] = browserSync(port, "copy", new JSONObject().put("direction", "copy").put("id", "other")).getString("result");
+                } catch (Exception | AssertionError e) {
+                    result[0] = e.toString();
+                }
+                gone.countDown();
+            });
+            page.start();
+            assertTrue("the other TV never asked", asked.await(5, TimeUnit.SECONDS));
+            local.cancelCopy();
+            assertTrue("it still waits for the other TV", gone.await(5, TimeUnit.SECONDS));
+            assertEquals("cancelled", result[0]);
+            for (int i = 0; i < 50 && !dismissed.get(); i++) Thread.sleep(100);
+            assertTrue("the other TV still asks", dismissed.get());
+        } finally {
+            local.stop();
+            other.stop();
+        }
+        String source = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("src/main/java/app/worldtv/MainActivity.java")), StandardCharsets.UTF_8);
+        assertEquals("both settings call it off", 3, source.split("websiteAccessChanged\\(\\);", -1).length);
+        assertTrue(source.contains("backupServer.cancelCopy();"));
+    }
+
     @Test
     public void theWebsiteCanLookAndCopyAgainTheMomentItHasAReply() throws Exception {
         // The page may ask again as soon as a reply arrives: by then the TV is no longer busy with the last request.
@@ -1677,7 +1716,7 @@ public class WorldTVAuditTest {
         BackupServer other = new BackupServer(b, new BackupRestore(b, new Stats(b)), tv("Other", true, null), null);
         TvSync.Peer peer = peer(other.start(0));
         peer.id = "other";
-        BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)),
+        BackupServer local = new BackupServer(Fakes.website(a), new BackupRestore(a, new Stats(a)),
                 tv("Local", null, null, Collections.singletonList(peer)), null);
         try {
             int port = local.start(0);
@@ -1720,7 +1759,7 @@ public class WorldTVAuditTest {
             BackupServer other = new BackupServer(b, new BackupRestore(b, new Stats(b)), tv("Other", allow, null), null);
             TvSync.Peer peer = peer(other.start(0));
             peer.id = "other";
-            BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)),
+            BackupServer local = new BackupServer(Fakes.website(a), new BackupRestore(a, new Stats(a)),
                     tv("Local", null, null, Collections.singletonList(peer)), () -> reloaded.set(true));
             try {
                 int port = local.start(0);
@@ -1746,7 +1785,7 @@ public class WorldTVAuditTest {
         // sent there is taken all the same, so the page is told it was done; one that came from there isn't taken.
         MemoryPrefs a = new MemoryPrefs();
         a.edit().putString("set_lang", "en").apply();
-        BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)), tv("Local", null, null), null);
+        BackupServer local = new BackupServer(Fakes.website(a), new BackupRestore(a, new Stats(a)), tv("Local", null, null), null);
         java.util.concurrent.atomic.AtomicReference<TvSync.Call> copying = copyingOf(local);
         String theirs = "{\"app\":\"WorldTV\",\"version\":1,\"settings\":{\"set_lang\":\"fr\"}}";
         try {
@@ -1929,7 +1968,7 @@ public class WorldTVAuditTest {
     @Test
     public void syncRejectsWebPages() throws Exception {
         MemoryPrefs prefs = new MemoryPrefs();
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), null);
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), null);
         int port = srv.start(0);
         try {
             String host = "Host: 127.0.0.1:" + port + "\r\n";
@@ -1940,7 +1979,10 @@ public class WorldTVAuditTest {
             TvSync.allowed = (from, own) -> false; // a TV on another network
             try {
                 assertTrue(sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\n\r\n").startsWith("HTTP/1.1 403"));
-                assertTrue("the website isn't limited so", sendRawHttp(port, "GET /worldtv/status HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 200"));
+                for (String site : new String[]{"", "/status", "/stats.json", "/backup.json"}) {
+                    String answer = sendRawHttp(port, "GET /worldtv" + site + " HTTP/1.1\r\n" + host + "X-WorldTV-Page: 1\r\n\r\n");
+                    assertTrue("the website" + site + " as well: " + answer, answer.startsWith("HTTP/1.1 403"));
+                }
             } finally {
                 TvSync.allowed = was;
             }
@@ -1991,7 +2033,7 @@ public class WorldTVAuditTest {
         MemoryPrefs prefs = new MemoryPrefs();
         prefs.edit().putString("set_lang", "es").commit();
         CountDownLatch asked = new CountDownLatch(1);
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)),
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)),
                 tv("Den", null, null, Collections.emptyList(), asked::countDown), null);
         TvSync.Peer p = peer(srv.start(0));
         TvSync.Call first = new TvSync.Call();
@@ -2027,7 +2069,7 @@ public class WorldTVAuditTest {
             prefs.edit().putString("set_lang", "es").commit();
             java.util.concurrent.atomic.AtomicReference<TvSync.Question> question = new java.util.concurrent.atomic.AtomicReference<>();
             CountDownLatch asked = new CountDownLatch(1);
-            BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)),
+            BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)),
                     tv("Den", null, null, Collections.emptyList(), (TvSync.Question q) -> {
                         question.set(q);
                         asked.countDown();
@@ -2144,7 +2186,7 @@ public class WorldTVAuditTest {
         String nested = "[".repeat(200_000);
         MemoryPrefs prefs = new MemoryPrefs();
         AtomicBoolean restored = new AtomicBoolean(false);
-        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), () -> restored.set(true));
+        BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), tv("Den", true, null), () -> restored.set(true));
         int port = srv.start(0);
         try {
             String host = "Host: 127.0.0.1:" + port + "\r\n", length = "Content-Type: application/json\r\nContent-Length: " + nested.length() + "\r\n\r\n";
@@ -2165,17 +2207,11 @@ public class WorldTVAuditTest {
     }
 
     @Test
-    public void syncCleansNamesAndKnowsHomeNetworkAddresses() throws Exception {
+    public void syncCleansNamesAndKnowsAddresses() throws Exception {
         assertEquals("Den 2", TvSync.cleanName(" Den\n\t2 ", "x"));
         assertEquals("x", TvSync.cleanName("\u0000", "x"));
         assertTrue(TvSync.isIpv4("192.168.1.20"));
         assertFalse(TvSync.isIpv4("192.168.1.256"));
-        assertFalse(TvSync.isHomeNetwork(java.net.InetAddress.getByName("8.8.8.8"), "192.168.1.2"));
-        assertTrue(TvSync.isHomeNetwork(java.net.InetAddress.getByName("192.168.1.20"), "192.168.1.2"));
-        // A network with public addresses: only those next to this TV's own count.
-        assertTrue(TvSync.isHomeNetwork(java.net.InetAddress.getByName("203.0.113.20"), "203.0.113.2"));
-        assertFalse(TvSync.isHomeNetwork(java.net.InetAddress.getByName("203.0.114.20"), "203.0.113.2"));
-        assertFalse(TvSync.isHomeNetwork(null, "203.0.113.2"));
     }
 
     /** The rule is asked on both sides: by a TV that is called, by one that looks for others, and before it copies. */
@@ -2216,7 +2252,8 @@ public class WorldTVAuditTest {
         java.util.function.Predicate<java.net.InetAddress> was = TvSync.ofVpn;
         java.util.function.BiPredicate<java.net.InetAddress, java.net.InetAddress> rule = TvSync.allowed;
         MemoryPrefs a = new MemoryPrefs();
-        BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)), tv("Local", null, null), null);
+        BackupServer local = new BackupServer(Fakes.website(a), new BackupRestore(a, new Stats(a)), tv("Local", null, null), null);
+        local.near = (from, own) -> true; // the browser is at home; only the way to the other TV isn't
         try {
             int port = local.start(0);
             TvSync.ofVpn = own -> false;

@@ -416,6 +416,7 @@ final class I18nGreek {
         g("Refresh", "Ανανέωση");
         g("Updating the channel list…", "Ανανέωση της λίστας καναλιών…");
         g("Updating the stations…", "Ανανέωση των σταθμών…");
+        g("Updating channels and stations lists…", "Ανανέωση των λιστών καναλιών και σταθμών…");
         g("Checking for updates…", "Έλεγχος για ενημερώσεις…");
         g("Downloading the update…", "Λήψη της ενημέρωσης…");
         g("Couldn't update the channel list", "Η λίστα καναλιών δεν ανανεώθηκε");

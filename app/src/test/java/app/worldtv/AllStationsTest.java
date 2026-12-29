@@ -276,6 +276,77 @@ public class AllStationsTest {
         assertEquals("no part of the list either", before, asked.size());
         from.reach('C'); // wanted again
         assertTrue(asked.size() > before);
+
+        // Left while the names with a sign in front, which come first, are waited for (found by the review of 2026-12-29).
+        for (int way = 0; way < 2; way++) {
+            RadioRepository fresh = new RadioRepository(null, base);
+            RadioRepository.AllStations part = fresh.allStations(PAGE);
+            boolean reach = way == 0;
+            int had = asked.size();
+            java.util.function.BooleanSupplier until = () -> asked.size() == had;
+            assertThrows(IOException.class, () -> {
+                if (reach) part.reach('C', until);
+                else part.load(0, 1, RadioRepository.whileWanted(until, page -> true));
+            });
+            assertEquals("the part itself was asked for", had + 1, asked.size());
+            List<Channel> got = new ArrayList<>();
+            part.load(0, 1, got::addAll); // wanted again: nothing is missing
+            List<Channel> all = new ArrayList<>();
+            new RadioRepository(null, base).allStations(PAGE).load(0, 1, all::addAll); // one never left
+            assertFalse(all.isEmpty());
+            assertEquals(Fakes.names(all), Fakes.names(got));
+        }
+    }
+
+    /** A new station whose stream an older one, just edited, has as well was in no list of what was added (found by the review of 2026-12-29). */
+    @Test
+    public void aNewStationIsListedThoughAnOlderOneHasItsStream() throws Exception {
+        station("old", "Old", "pop", "english", "en").url = "http://s.example/same";
+        station("new", "New", "pop", "english", "en").url = "http://s.example/same";
+        added.add("new");
+        assertEquals(Collections.singleton("new"), load(null, "any", true));
+    }
+
+    /** Left while the names with a sign are waited for, in a directory of less than a part: it was taken for read to its end, with nothing in it (review of 2026-12-29). */
+    @Test
+    public void aSmallDirectoryLeftHalfwayIsStillThere() throws Exception {
+        int from = RadioRepository.OVERLAP + 20; // nearer to the start it is the list from the start
+        assertTrue(from + 50 < PAGE);
+        for (int i = 0; i < from + 50; i++) station("s" + i, String.format("Station %04d", i), "pop", "english", "en");
+        RadioRepository.AllStations part = radio.allStations(from);
+        assertThrows(IOException.class, () -> part.load(0, 1, RadioRepository.whileWanted(asked::isEmpty, page -> true)));
+        assertEquals(1, asked.size());
+        List<Channel> got = new ArrayList<>(), all = new ArrayList<>();
+        part.load(0, 1, got::addAll);
+        new RadioRepository(null, base).allStations(from).load(0, 1, all::addAll); // one never left
+        assertTrue(all.size() >= 30);
+        assertEquals(Fakes.names(all), Fakes.names(got));
+    }
+
+    /** One of those names, unreadable then, that its stream tells before the list is wanted again, is listed (review of 2026-12-29). */
+    @Test
+    public void aNameToldWhileTheListWasLeftIsListed() throws Exception {
+        long[] now = {1_000_000_000L};
+        String[] tells = {null};
+        java.net.ServerSocket stream = TestServer.start(r -> TestServer.reply(200, tells[0] == null ? "" : "icy-name: " + tells[0] + "\r\n", "sound"));
+        RadioNames.keepIn(null);
+        RadioNames.clock = () -> now[0];
+        try {
+            threeParts();
+            station("lost", "* Station ???", "jazz", "english", "en").url = "http://127.0.0.1:" + stream.getLocalPort() + "/lost";
+            RadioRepository.AllStations part = radio.allStations(PAGE);
+            assertThrows(IOException.class, () -> part.load(0, 1, RadioRepository.whileWanted(asked::isEmpty, page -> true)));
+            tells[0] = "Station 02150 told";
+            now[0] += RadioNames.AGAIN_MS + 1000;
+            radio.byGenre("jazz", page -> true); // another list asks its stream
+            List<Channel> got = new ArrayList<>();
+            part.load(0, 1, got::addAll);
+            assertTrue("it is missing", Fakes.names(got).contains("Station 02150 told"));
+        } finally {
+            stream.close();
+            RadioNames.clock = System::currentTimeMillis;
+            RadioNames.keepIn(null);
+        }
     }
 
     /** Only the parts the list was scrolled to are asked for, and each goes after what is there. */

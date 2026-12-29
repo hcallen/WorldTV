@@ -526,6 +526,34 @@ test('another file or link given while one is being sent stays', async () => {
     assert.equal($('name').value, 'B');
 });
 
+// Found by the review of 2026-12-29: reading a large file takes a while, and what was typed or chosen meanwhile was lost or used for it.
+test('what is typed, chosen or pressed while a playlist file is read changes nothing about it', async () => {
+    const good = tv(), sent = [];
+    let read, reads = 0;
+    const {$, document} = fakePage({fetch: (path, options) => path === '/worldtv/channels/add'
+        ? (sent.push(JSON.parse(options.body)), Promise.resolve({ok: true, status: 200, json: async () => ({ok: true, added: 2})})) : good(path, options)});
+    await settled();
+    let kind = 'tv';
+    document.querySelector = () => ({value: kind});
+    choose($('list'), {name: 'a.m3u', size: 2, arrayBuffer: () => (reads++, new Promise(done => read = () => done(new ArrayBuffer(2))))});
+    const adding = $('addFile').onclick();
+    kind = 'radio';
+    $('name').value = 'Animals';
+    $('link').value = 'https://example.org/a.m3u8';
+    $('addFile').onclick();
+    assert.match($('addMsg').textContent, /^Adding/, 'nothing says so while it is read');
+    read();
+    await adding;
+    await settled();
+    assert.equal(reads, 1);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].radio, false);
+    assert.equal(sent[0].name, '');
+    assert.equal($('name').value, 'Animals');
+    assert.equal($('link').value, 'https://example.org/a.m3u8');
+    assert.ok(!$('addFile').disabled, 'the next file can be added');
+});
+
 test('a file that cannot be used is let go of, and holds the page back no longer', async () => {
     for (const [id, button, size, reply] of [['file', 'restore', 2e6], ['list', 'addFile', 2e6], ['file', 'restore', 2, {ok: false, status: 400}],
         ['list', 'addFile', 2, {ok: true, status: 200, json: async () => ({ok: false, error: 'file'})}]]) {
@@ -544,7 +572,7 @@ test('a file that cannot be used is let go of, and holds the page back no longer
     const gone = async () => { throw new Error('NotFoundError'); };
     for (const [id, button, msg, file, says] of [['file', 'restore', 'backupMsg', {text: gone}, "Couldn't read that file"],
         ['list', 'addFile', 'addMsg', {arrayBuffer: gone}, "Couldn't read that file"],
-        ['list', 'addFile', 'addMsg', {arrayBuffer: async () => new Uint8Array(499900).fill(0xe9).buffer}, 'That file is too large.']]) {
+        ['list', 'addFile', 'addMsg', {arrayBuffer: async () => new Uint8Array(499990).fill(0xe9).buffer}, 'That file is too large.']]) {
         const sent = [], names = {}, good = tv(names);
         const {globals: browser, log, $} = fakePage({fetch: (path, options) => (sent.push(path), good(path, options))});
         await settled();

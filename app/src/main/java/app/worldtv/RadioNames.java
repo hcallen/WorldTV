@@ -124,7 +124,7 @@ final class RadioNames {
                 if (!still.isEmpty()) askAll(still);
             }
         }
-        return told(stations, true); // also one made before its stream told, for another list that was loading meanwhile
+        return told(stations, true, false); // also one made before its stream told, for another list that was loading meanwhile
     }
 
     /**
@@ -132,8 +132,9 @@ final class RadioNames {
      * read, is left out once its own is told: the directory lists some streams more than once.
      *
      * @param unreadable whether those whose name still can't be read stay
+     * @param copies     whether every entry of a stream stays
      */
-    private static List<Channel> told(List<Channel> stations, boolean unreadable) {
+    private static List<Channel> told(List<Channel> stations, boolean unreadable, boolean copies) {
         List<Channel> out = null;
         java.util.Set<String> links = null;
         for (int i = 0; i < stations.size(); i++) {
@@ -142,10 +143,10 @@ final class RadioNames {
             if (!listed(c)) {
                 now = c.named();
                 stays = listed(now) || unreadable;
-                if (now != c && !c.sources.isEmpty()) {
-                    if (links == null) links = links(stations);
-                    stays = links.add(c.sources.get(0).url);
-                }
+            }
+            if (stays && now != c && !copies && now.url() != null) {
+                if (links == null) links = links(stations);
+                stays = links.add(now.url());
             }
             if (out == null && (now != c || !stays)) out = new ArrayList<>(stations.subList(0, i));
             if (out != null && stays) out.add(now);
@@ -156,7 +157,7 @@ final class RadioNames {
     /** The streams of those whose name can be read. */
     private static java.util.Set<String> links(List<Channel> stations) {
         java.util.Set<String> links = new java.util.HashSet<>();
-        for (Channel c : stations) if (listed(c) && !c.sources.isEmpty()) links.add(c.sources.get(0).url);
+        for (Channel c : stations) if (listed(c) && c.url() != null) links.add(c.url());
         return links;
     }
 
@@ -170,7 +171,16 @@ final class RadioNames {
      * all, and one whose stream told its name since the list was kept is shown under that. Nothing is asked here.
      */
     static List<Channel> listed(List<Channel> stations) {
-        return told(stations, false);
+        return listed(stations, false);
+    }
+
+    /**
+     * @param copies whether every entry of a stream stays: whoever asks filters them, then lists it once
+     *               ({@link RadioBrowse.Query.Once}). Left out before that, a country's or genre's own entry went for
+     *               another's, which the filter then took out (found by the review of 2026-12-29).
+     */
+    static List<Channel> listed(List<Channel> stations, boolean copies) {
+        return told(stations, false, copies);
     }
 
     private static synchronized boolean due(Channel c) {

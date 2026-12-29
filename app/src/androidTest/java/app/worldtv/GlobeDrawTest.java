@@ -610,7 +610,7 @@ public class GlobeDrawTest {
             GlobeView g = Reach.onMain(() -> globe(s));
             // The looks: software and GPU, at exactly the scene.
             Bitmap soft = Reach.onMain(() -> drawn(g));
-            Bitmap gpu = gpuFrames(g, 1, null);
+            Bitmap gpu = Gpu.frames(g, 1, null);
             int[] a = new int[W * H], b = new int[W * H];
             soft.getPixels(a, 0, W, 0, 0, W, H);
             gpu.getPixels(b, 0, W, 0, 0, W, H);
@@ -628,7 +628,7 @@ public class GlobeDrawTest {
             // The speed: turning a little every frame, as in a hop, so nothing drawn can be cached.
             double lon0 = (double) Reach.field(g, "viewLon");
             long[] record = new long[40], frame = new long[40], software = new long[40];
-            gpuFrames(g, 10, null); // warm up
+            Gpu.frames(g, 10, null); // warm up
             Canvas c = new Canvas(soft);
             for (int i = 0; i < software.length; i++) {
                 Reach.set(g, "viewLon", lon0 + 0.02 * i);
@@ -639,7 +639,7 @@ public class GlobeDrawTest {
                 });
             }
             Reach.set(g, "viewLon", lon0);
-            gpuFrames(g, frame.length, new long[][]{record, frame});
+            Gpu.frames(g, frame.length, new long[][]{record, frame});
             report.append(String.format(java.util.Locale.ROOT, "%-24s record %6.2f  gpu frame %6.2f  software %6.2f%n",
                     s.name, median(record), median(frame), median(software)));
         }
@@ -662,57 +662,60 @@ public class GlobeDrawTest {
         }
     }
 
-    /**
-     * Draws n frames with the GPU renderer, as the screen does, into an off-screen surface, turning a little each
-     * frame. Times each frame's recording (the view's onDraw) and the whole frame into times[0] and times[1] when
-     * given; returns the last frame.
-     */
-    private static Bitmap gpuFrames(GlobeView g, int n, long[][] times) throws Exception {
-        double lon0 = (double) Reach.field(g, "viewLon");
-        ImageReader reader = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 3,
-                HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
-        HardwareRenderer renderer = new HardwareRenderer();
-        RenderNode node = new RenderNode("globe");
-        node.setPosition(0, 0, W, H);
-        renderer.setSurface(reader.getSurface());
-        renderer.setContentRoot(node);
-        renderer.setOpaque(true);
-        renderer.start();
-        Bitmap last = null;
-        try {
-            for (int i = 0; i < n; i++) {
-                if (times != null) Reach.set(g, "viewLon", lon0 + 0.02 * i);
-                long t0 = SystemClock.elapsedRealtimeNanos();
-                long rec = Reach.onMain(() -> {
-                    long r0 = SystemClock.elapsedRealtimeNanos();
-                    RecordingCanvas rc = node.beginRecording(W, H);
-                    g.draw(rc);
-                    node.endRecording();
-                    return SystemClock.elapsedRealtimeNanos() - r0;
-                });
-                renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw();
-                Image img = null;
-                for (int tries = 0; img == null && tries < 200; tries++) {
-                    img = reader.acquireLatestImage();
-                    if (img == null) SystemClock.sleep(1);
+    /** Apart, as Android before 10 lacks what it uses: JUnit looks through the test class's own methods, and none of its tests ran there. */
+    private static final class Gpu {
+        /**
+         * Draws n frames with the GPU renderer, as the screen does, into an off-screen surface, turning a little each
+         * frame. Times each frame's recording (the view's onDraw) and the whole frame into times[0] and times[1] when
+         * given; returns the last frame.
+         */
+        static Bitmap frames(GlobeView g, int n, long[][] times) throws Exception {
+            double lon0 = (double) Reach.field(g, "viewLon");
+            ImageReader reader = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 3,
+                    HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
+            HardwareRenderer renderer = new HardwareRenderer();
+            RenderNode node = new RenderNode("globe");
+            node.setPosition(0, 0, W, H);
+            renderer.setSurface(reader.getSurface());
+            renderer.setContentRoot(node);
+            renderer.setOpaque(true);
+            renderer.start();
+            Bitmap last = null;
+            try {
+                for (int i = 0; i < n; i++) {
+                    if (times != null) Reach.set(g, "viewLon", lon0 + 0.02 * i);
+                    long t0 = SystemClock.elapsedRealtimeNanos();
+                    long rec = Reach.onMain(() -> {
+                        long r0 = SystemClock.elapsedRealtimeNanos();
+                        RecordingCanvas rc = node.beginRecording(W, H);
+                        g.draw(rc);
+                        node.endRecording();
+                        return SystemClock.elapsedRealtimeNanos() - r0;
+                    });
+                    renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+                    Image img = null;
+                    for (int tries = 0; img == null && tries < 200; tries++) {
+                        img = reader.acquireLatestImage();
+                        if (img == null) SystemClock.sleep(1);
+                    }
+                    if (times != null) {
+                        times[0][i] = rec;
+                        times[1][i] = SystemClock.elapsedRealtimeNanos() - t0;
+                    }
+                    if (img == null) throw new AssertionError("no frame");
+                    if (i == n - 1 && times == null) {
+                        Bitmap hw = Bitmap.wrapHardwareBuffer(img.getHardwareBuffer(), ColorSpace.get(ColorSpace.Named.SRGB));
+                        last = hw.copy(Bitmap.Config.ARGB_8888, false);
+                        hw.recycle();
+                    }
+                    img.close();
                 }
-                if (times != null) {
-                    times[0][i] = rec;
-                    times[1][i] = SystemClock.elapsedRealtimeNanos() - t0;
-                }
-                if (img == null) throw new AssertionError("no frame");
-                if (i == n - 1 && times == null) {
-                    Bitmap hw = Bitmap.wrapHardwareBuffer(img.getHardwareBuffer(), ColorSpace.get(ColorSpace.Named.SRGB));
-                    last = hw.copy(Bitmap.Config.ARGB_8888, false);
-                    hw.recycle();
-                }
-                img.close();
+            } finally {
+                if (times != null) Reach.set(g, "viewLon", lon0);
+                renderer.destroy();
+                reader.close();
             }
-        } finally {
-            if (times != null) Reach.set(g, "viewLon", lon0);
-            renderer.destroy();
-            reader.close();
+            return last;
         }
-        return last;
     }
 }

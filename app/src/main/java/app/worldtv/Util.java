@@ -220,16 +220,20 @@ final class Util {
         });
     }
 
+    /** Bytes as lowercase hex digits. */
+    static String hex(byte[] bytes) {
+        StringBuilder hex = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            hex.append(Character.forDigit((b & 255) >>> 4, 16));
+            hex.append(Character.forDigit(b & 15, 16));
+        }
+        return hex.toString();
+    }
+
     /** SHA-256 of a text, as 64 lowercase hex digits. */
     static String sha256Hex(String text) {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(64);
-            for (byte b : hash) {
-                hex.append(Character.forDigit((b & 255) >>> 4, 16));
-                hex.append(Character.forDigit(b & 15, 16));
-            }
-            return hex.toString();
+            return hex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException impossible) {
             throw new AssertionError(impossible); // every Android has it
         }

@@ -414,6 +414,7 @@ final class I18nAsia {
         a("Refresh", "刷新", "更新", "새로고침", "रीफ़्रेश", "Làm mới", "รีเฟรช", "Segarkan");
         a("Updating the channel list…", "正在更新频道列表…", "チャンネル一覧を更新中…", "채널 목록 업데이트 중…", "चैनल सूची अपडेट हो रही है…", "Đang cập nhật danh sách kênh…", "กำลังอัปเดตรายการช่อง…", "Memperbarui daftar saluran…");
         a("Updating the stations…", "正在更新电台…", "ラジオ局を更新中…", "방송국 업데이트 중…", "स्टेशन अपडेट हो रहे हैं…", "Đang cập nhật các đài…", "กำลังอัปเดตสถานี…", "Memperbarui stasiun…");
+        a("Updating channels and stations lists…", "正在更新频道和电台列表…", "チャンネルとラジオ局の一覧を更新中…", "채널 및 방송국 목록 업데이트 중…", "चैनल और स्टेशन सूचियाँ अपडेट हो रही हैं…", "Đang cập nhật danh sách kênh và đài…", "กำลังอัปเดตรายการช่องและสถานี…", "Memperbarui daftar saluran dan stasiun…");
         a("Checking for updates…", "正在检查更新…", "アップデートを確認中…", "업데이트 확인 중…", "अपडेट जांचे जा रहे हैं…", "Đang kiểm tra bản cập nhật…", "กำลังตรวจหาการอัปเดต…", "Memeriksa pembaruan…");
         a("Downloading the update…", "正在下载更新…", "アップデートをダウンロード中…", "업데이트 다운로드 중…", "अपडेट डाउनलोड हो रहा है…", "Đang tải bản cập nhật…", "กำลังดาวน์โหลดการอัปเดต…", "Mengunduh pembaruan…");
         a("Couldn't update the channel list", "无法更新频道列表", "チャンネル一覧を更新できませんでした", "채널 목록을 업데이트할 수 없습니다", "चैनल सूची अपडेट नहीं हो सकी", "Không thể cập nhật danh sách kênh", "อัปเดตรายการช่องไม่ได้", "Tidak dapat memperbarui daftar saluran");

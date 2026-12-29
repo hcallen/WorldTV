@@ -2,6 +2,7 @@ package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.content.pm.PackageInstaller;
@@ -104,6 +105,66 @@ public class ReviewFixesDeviceTest {
 
     private static String message(MainActivity a) {
         return ((TextView) Reach.field(a, "emptyText")).getText().toString();
+    }
+
+    /** Left before the directory's end was read (a language whose own letters come first), a jump to the start wanted again lists all of it (review of 2026-12-29). */
+    @Test
+    public void aJumpLeftBeforeTheDirectorysEndListsItWhenWantedAgain() throws Exception {
+        I18n.set("el");
+        try {
+            assertTrue(I18n.ownLettersFirst());
+            threeParts();
+            station("greek", "Ωμέγα", "pop");
+            RadioRepository.AllStations part = radio().allStations(PAGE);
+            part.load(0, 1, page -> true);
+            assertThrows(java.io.IOException.class, () -> part.reach('S', () -> part.low() > 0)); // no longer once the start was read
+            part.reach('S', () -> true);
+            List<Channel> got = new ArrayList<>();
+            part.load(0, 1, got::addAll);
+            assertTrue("the start of the directory is missing", Waits.names(got).contains("Station 00000"));
+            assertTrue("its end is missing", Waits.names(got).contains("Ωμέγα"));
+        } finally {
+            I18n.set("en");
+        }
+    }
+
+    /**
+     * Radio's countries are still on their way when Refresh is chosen: the refresh brings its list, they count as being
+     * asked for until the last answer is there, and the late one changes nothing (found by the review of 2026-12-29).
+     */
+    @Test
+    public void aRefreshWhileRadioFirstLoadsBringsItsList() throws Exception {
+        for (int i = 0; i < 40; i++) station("s" + i, name(i), "pop");
+        AllStationsDeviceTest.inRadio(radio(), scenario -> {
+            CountDownLatch first = new CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicInteger asks = new java.util.concurrent.atomic.AtomicInteger();
+            directory.beforeCountries = () -> {
+                if (asks.incrementAndGet() > 1) return;
+                try {
+                    first.await(8, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            };
+            scenario.onActivity(a -> {
+                ((RadioRepository) Reach.field(a, "radio")).makeDue();
+                Reach.set(a, "radioCountries", new ArrayList<Group>());
+                Reach.set(a, "currentGroup", null); // as its loading screen has it
+                Reach.call(a, "buildRadioGroups");
+            });
+            assertTrue("the first request never came", Reach.waitUntil(() -> asks.get() == 1, 10_000));
+            scenario.onActivity(a -> Reach.call(a, "refreshRadio"));
+            assertTrue("its list never came", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "radioRefreshing")
+                    && Reach.field(a, "currentGroup") != null, 6_000));
+            assertTrue("the first request is over by now", Reach.read(scenario, a -> (boolean) Reach.field(a, "askingRadioCountries")));
+            Object group = Reach.read(scenario, a -> Reach.field(a, "currentGroup"));
+            first.countDown();
+            assertTrue("never over", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "askingRadioCountries"), 20_000));
+            scenario.onActivity(a -> {
+                assertEquals("the late answer opened another list", group, Reach.field(a, "currentGroup"));
+                assertEquals(1, ((List<?>) Reach.field(a, "radioCountries")).size());
+            });
+        });
     }
 
     /**

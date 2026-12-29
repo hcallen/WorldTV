@@ -438,6 +438,11 @@ public class Channel {
         return fromJson(o).withStream(Util.optNull(o, "stream"));
     }
 
+    /** The address of its first stream, or null: a favorite of an older version can have none. */
+    String url() {
+        return sources.isEmpty() ? null : sources.get(0).url;
+    }
+
     /** A saved list of channels; entries that can't be read are left out. */
     static List<Channel> listFromJson(String json) {
         JSONArray a = Util.array(json);

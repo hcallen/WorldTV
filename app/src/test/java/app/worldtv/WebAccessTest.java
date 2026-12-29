@@ -145,4 +145,13 @@ public class WebAccessTest {
             server.stop();
         }
     }
+
+    /** What is kept of a browser is its key's hash as every version wrote it: it stays let in over an update. */
+    @Test
+    public void aBrowserLetInBeforeIsStillKnown() {
+        prefs.edit().putString("webBrowsers", "[\"" + "0".repeat(64) + "\",\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"]").commit(); // SHA-256's own example, "abc"
+        assertTrue(code.lets("worldtv=abc"));
+        assertFalse(code.lets("worldtv=abd"));
+        assertFalse(code.lets("worldtv="));
+    }
 }

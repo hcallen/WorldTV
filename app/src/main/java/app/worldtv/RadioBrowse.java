@@ -105,13 +105,6 @@ final class RadioBrowse {
             return (country != null || added) && !normalized.isEmpty();
         }
 
-        List<Channel> filter(List<Channel> stations) {
-            if (!byName() && genre == null && !(added && country != null)) return stations;
-            List<Channel> out = new ArrayList<>();
-            for (Channel station : stations) if (matches(station)) out.add(station);
-            return out;
-        }
-
         /** The same search, country and language with another genre (null: all). */
         Query withGenre(String other) {
             return new Query(country, other, search, language, primeIn, added, ranking);
@@ -137,23 +130,18 @@ final class RadioBrowse {
             return source().startsWith("l:");
         }
 
-        /** Prime time's list: several countries' stations, and the directory has some streams in more than one. */
-        boolean severalCountries() {
-            return source().startsWith("p:");
-        }
-
         /** Every station there is, with no filter at all: loaded in parts ({@link RadioRepository.AllStations}). */
         boolean everything() {
             return source().equals(EVERYTHING);
         }
 
-        /** Leaves out the copies as its parts come; null for a list that has none. */
+        /** Leaves out the copies as its parts come; null for a list that leaves them out by itself, or (what was added) counts them. */
         Once once() {
-            return severalCountries() ? new Once() : null;
+            return everything() || added ? null : new Once();
         }
 
         /**
-         * A stream the directory has in several countries is listed once (found by Codex, 2026-12-28): given what all
+         * A stream the directory has several times is listed once (found by Codex, 2026-12-28): given what all
          * the filters let through, so that a copy they leave out doesn't stand in for one they don't.
          */
         final class Once {
@@ -197,17 +185,26 @@ final class RadioBrowse {
             }
         }
 
-        void load(RadioRepository radio, RadioRepository.PageListener listener) throws IOException {
-            load(radio, listener, added -> { });
+        /**
+         * What this query takes of a page, its copies too ({@link Once} leaves those out, after the screen's own filters).
+         * The same stations {@code raw} gets: what plays is known by it in the counts (found by the review of 2026-12-29).
+         */
+        List<Channel> taken(List<Channel> all, java.util.function.Consumer<List<Channel>> raw) {
+            List<Channel> named = RadioNames.listed(all, true), out = new ArrayList<>(named.size());
+            if (raw != null) raw.accept(named);
+            for (Channel c : named) if (matches(c)) out.add(c);
+            return out;
         }
 
-        /** {@code raw} also gets each page before the genre and name are applied, for the genre counts. */
+        void load(RadioRepository radio, RadioRepository.PageListener listener) throws IOException {
+            load(radio, listener, null);
+        }
+
+        /** @param raw also gets each page before the genre and name are applied, for the genre counts; or null */
         void load(RadioRepository radio, RadioRepository.PageListener listener,
                   java.util.function.Consumer<List<Channel>> raw) throws IOException {
             RadioRepository.PageListener page = RadioRepository.whileWanted(listener::wanted, all -> {
-                List<Channel> added = RadioNames.listed(all);
-                raw.accept(added);
-                List<Channel> left = filter(added);
+                List<Channel> left = taken(all, raw);
                 // What their names are sorted by is made here, on the thread that reads the directory: the screen's
                 // own thread puts each page into its list A to Z, and making 2,000 of them there held it up while
                 // something played.

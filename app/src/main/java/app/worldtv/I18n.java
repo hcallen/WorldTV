@@ -808,6 +808,7 @@ final class I18n {
         m("Refresh", "Actualizar", "Actualiser", "Aktualisieren", "Atualizar", "Aggiorna");
         m("Updating the channel list…", "Actualizando la lista de canales…", "Mise à jour de la liste des chaînes…", "Senderliste wird aktualisiert…", "Atualizando a lista de canais…", "Aggiornamento dell'elenco dei canali…");
         m("Updating the stations…", "Actualizando las emisoras…", "Mise à jour des stations…", "Sender werden aktualisiert…", "Atualizando as estações…", "Aggiornamento delle stazioni…");
+        m("Updating channels and stations lists…", "Actualizando las listas de canales y emisoras…", "Mise à jour des listes de chaînes et de stations…", "Sender- und Radiolisten werden aktualisiert…", "Atualizando as listas de canais e estações…", "Aggiornamento degli elenchi di canali e stazioni…");
         m("Checking for updates…", "Buscando actualizaciones…", "Recherche de mises à jour…", "Suche nach Updates…", "Procurando atualizações…", "Ricerca di aggiornamenti…");
         m("Downloading the update…", "Descargando la actualización…", "Téléchargement de la mise à jour…", "Update wird heruntergeladen…", "Baixando a atualização…", "Download dell'aggiornamento…");
         m("Couldn't update the channel list", "No se pudo actualizar la lista de canales", "Impossible de mettre à jour la liste des chaînes", "Senderliste konnte nicht aktualisiert werden", "Não foi possível atualizar a lista de canais", "Impossibile aggiornare l'elenco dei canali");

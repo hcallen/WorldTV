@@ -943,7 +943,7 @@ final class RadioRepository {
                     if (ended || told >= want) return;
                     if (!listener.wanted()) throw left();
                     if (needsEnd()) readEnd();
-                    else readPart();
+                    else readPart(listener::wanted);
                     if (ended || !needsEnd()) list();
                 }
             } finally {
@@ -957,8 +957,11 @@ final class RadioRepository {
         }
 
         /** What was read is listed, with the first part's end read first where it is needed for it. */
-        private void listWithEnd() throws IOException {
-            while (needsEnd()) readEnd();
+        private void listWithEnd(java.util.function.BooleanSupplier wanted) throws IOException {
+            while (needsEnd()) {
+                if (!wanted.getAsBoolean()) throw left();
+                readEnd();
+            }
             list();
         }
 
@@ -976,9 +979,9 @@ final class RadioRepository {
         synchronized void loadBefore(int told, PageListener listener) throws IOException {
             if (!listener.wanted()) throw left();
             try {
-                if (!started) readPart();
+                if (!started) readPart(listener::wanted);
                 else if (low > 0) readBefore();
-                listWithEnd();
+                listWithEnd(listener::wanted);
                 tellFrom(told, listener);
             } finally {
                 noteBefore();
@@ -1004,28 +1007,31 @@ final class RadioRepository {
                         if (LetterJump.before(LetterJump.letter(c.name), letter)) earlier = true;
                         else there = true;
                     }
-                    if (!there && !ended) readPart();
-                    else if (!earlier && low > 0) readBefore();
-                    else return;
-                    listWithEnd();
+                    if (!there && !ended) readPart(wanted);
+                    else if (earlier || low == 0 && !needsEnd()) return;
+                    else if (low > 0) readBefore(); // else only the directory's end is missing: left before it was read
+                    listWithEnd(wanted);
                 }
             } finally {
                 noteBefore();
             }
         }
 
-        private void readPart() throws IOException {
+        /** @param wanted asked again before its second download, when the names with a sign in front had to come first */
+        private void readPart(java.util.function.BooleanSupplier wanted) throws IOException {
             List<Channel> part;
             boolean first = !started;
             if (offset == 0) {
-                part = unseen(firstPart());
+                part = unseen(firstPart(true));
                 offset = PAGE;
             } else {
                 // The directory has a name with a sign in front first of all: here it belongs by its first letter.
-                if (first) hold(unseen(signLed()));
+                List<Channel> signs = first ? signLed() : null;
+                if (first && !wanted.getAsBoolean()) throw left(); // nothing noted yet: asked again, it starts over
                 // After a jump to a letter only where the letter starts: the list shows sooner, and goes on from there.
                 int from = first ? low : offset - OVERLAP, many = first ? FIRST : PAGE;
                 JSONArray a = fetchArray(ALL_PATH + "&offset=" + from + "&limit=" + many);
+                if (first) hold(unseen(signs));
                 part = stations(a, seen, new HashMap<>());
                 offset = from + many;
                 ended = a.length() < many || endStart != null && has(a, endStart);
@@ -1040,7 +1046,7 @@ final class RadioRepository {
 
         private void readBefore() throws IOException {
             int from = Math.max(0, low - PAGE + OVERLAP);
-            List<Channel> part = from == 0 ? unseen(firstPart())
+            List<Channel> part = from == 0 ? unseen(firstPart(true))
                     : stations(fetchArray(ALL_PATH + "&offset=" + from + "&limit=" + PAGE), seen, new HashMap<>());
             low = from;
             hold(part);
@@ -1074,21 +1080,25 @@ final class RadioRepository {
             List<Channel> kept = fresh(SIGN_LED) ? signLed.get() : null;
             if (kept != null) return kept;
             kept = new ArrayList<>();
-            for (Channel c : firstPart()) if (LetterJump.letter(c.name) != LetterJump.DIGITS) kept.add(c);
+            for (Channel c : firstPart(false)) if (LetterJump.letter(c.name) != LetterJump.DIGITS) kept.add(c);
             signLed = new java.lang.ref.SoftReference<>(kept);
             fetched.put(SIGN_LED, clock.getAsLong());
             return kept;
         }
 
-        /** The directory's first part. From disk while that is fresh, and also when the directory can't be reached. */
-        private List<Channel> firstPart() throws IOException {
+        /**
+         * The directory's first part. From disk while that is fresh, and also when the directory can't be reached.
+         *
+         * @param read whether the list has it now: one that is all there is ends it then
+         */
+        private List<Channel> firstPart(boolean read) throws IOException {
             List<Channel> part = saved(ALL, RadioRepository::readStations, false);
             if (part == null) {
                 try {
                     JSONArray a = fetchArray(ALL_PATH + "&offset=0&limit=" + PAGE);
                     part = stations(a, new HashSet<>(), new HashMap<>());
-                    if (a.length() < PAGE) ended = true;
-                    else saveStations(ALL, part); // a part read back wouldn't say that it is all there is
+                    if (a.length() >= PAGE) saveStations(ALL, part);
+                    else if (read) ended = true; // not saved: a part read back wouldn't say that it is all there is
                 } catch (IOException e) {
                     part = older(e, null, ALL, RadioRepository::readStations);
                 }
@@ -1546,7 +1556,7 @@ final class RadioRepository {
         // that doesn't work is on no page, however many are read.
         for (int offset = 0; !ids.isEmpty() && offset < changed.size(); offset += PAGE) {
             JSONArray a = fetchArray("/json/stations/search?hidebroken=true&order=changetimestamp&reverse=true&offset=" + offset + "&limit=" + PAGE);
-            for (Channel c : stations(a, seen, same)) {
+            for (Channel c : stations(a, seen, same, s -> ids.contains(s.id) || named.contains(s.id))) { // no other stands for their stream
                 if (ids.remove(c.id)) out.add(c);
                 if (named.remove(c.id)) current.put(c.id, c);
             }

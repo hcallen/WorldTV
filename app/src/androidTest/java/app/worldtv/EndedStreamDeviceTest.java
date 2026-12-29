@@ -77,11 +77,8 @@ public class EndedStreamDeviceTest {
         List<Channel> list = recording();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             playNearlyAll(scenario, list);
-            // As if it had played for two minutes by now: a station's stream, or a long recording.
-            scenario.onActivity(a -> {
-                Object pane = Reach.call(a, "active");
-                Reach.set(pane, "playingSince", (Long) Reach.field(pane, "playingSince") - 120_000);
-            });
+            // As if it had played for over a minute by now: a station's stream, or a long recording.
+            scenario.onActivity(a -> PlaybackReviewDeviceTest.playedAMinute(Reach.call(a, "active")));
             assertTrue("it never played to its last seconds", Reach.waitFor(scenario, a -> position(a) > 10_000, 60_000));
             // Its end (12 s), a pause, and from the start again; or given up on.
             boolean[] failed = {false};

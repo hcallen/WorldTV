@@ -24,7 +24,7 @@ public class BackupStreamTest {
     }
 
     private static int next(Channel c, int from, BitSet failedNow, Set<String> elsewhere, Set<Integer> failedBefore) {
-        return MainActivity.backupStream(c, from, failedNow, elsewhere, failedBefore::contains);
+        return MainActivity.backupStream(c, from, failedNow, () -> elsewhere, failedBefore::contains);
     }
 
     private static BitSet failed(int... streams) {
@@ -67,5 +67,22 @@ public class BackupStreamTest {
         assertEquals("2 failed last time: 3", 3, next(c, 1, failed(1), Collections.emptySet(), new HashSet<>(Collections.singletonList(2))));
         assertEquals("all others failed last time: the next of them", 2,
                 next(c, 1, failed(1), Collections.emptySet(), new HashSet<>(java.util.Arrays.asList(0, 2, 3))));
+    }
+
+    /** Looked for each second while a stream is silent (found by the review of 2026-12-29): the panes are gone through only when they decide. */
+    @Test
+    public void whatTheOtherPanesPlayIsAskedForOnlyWhenItDecides() {
+        int[] asked = {0};
+        java.util.function.Supplier<Set<String>> panes = () -> {
+            asked[0]++;
+            return Collections.emptySet();
+        };
+        Channel one = new Channel(false, "One.us", "One");
+        one.sources.add(new Channel.Source("http://o/0", null, null, null, null, false));
+        assertEquals(-1, MainActivity.backupStream(one, 0, failed(), panes, i -> false));
+        assertEquals(-1, MainActivity.backupStream(eastWest(), 0, failed(1, 2, 3), panes, i -> false));
+        assertEquals("nothing to choose from", 0, asked[0]);
+        assertEquals(2, MainActivity.backupStream(eastWest(), 0, failed(0), panes, i -> false));
+        assertEquals("once for all of them", 1, asked[0]);
     }
 }

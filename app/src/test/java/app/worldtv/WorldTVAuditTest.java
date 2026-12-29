@@ -1831,14 +1831,14 @@ public class WorldTVAuditTest {
         music.genreMask = RadioGenres.classify("jazz");
         Channel news = new Channel(true, "n", "Cafe News");
         news.genreMask = RadioGenres.classify("news");
-        assertEquals(Collections.singletonList(music), restored.query("cafe", "any", false, false).filter(java.util.Arrays.asList(music, news)));
-        assertTrue(restored.query("news", "any", false, false).filter(Collections.singletonList(music)).isEmpty());
+        assertEquals(Collections.singletonList(music), restored.query("cafe", "any", false, false).taken(java.util.Arrays.asList(music, news), null));
+        assertTrue(restored.query("news", "any", false, false).taken(Collections.singletonList(music), null).isEmpty());
         // Genre counts: the same stations, country and search, with each genre in turn.
         RadioBrowse.Query inCanada = restored.query("cafe", "any", false, false);
         assertEquals("c:CA", inCanada.source()); // the genre and the search are applied on the device
         assertEquals(inCanada.source(), inCanada.withGenre("news").source());
-        assertEquals(Collections.singletonList(news), inCanada.withGenre("news").filter(java.util.Arrays.asList(music, news)));
-        assertEquals(2, inCanada.withGenre(null).filter(java.util.Arrays.asList(music, news)).size());
+        assertEquals(Collections.singletonList(news), inCanada.withGenre("news").taken(java.util.Arrays.asList(music, news), null));
+        assertEquals(2, inCanada.withGenre(null).taken(java.util.Arrays.asList(music, news), null).size());
         restored.clear();
         assertEquals("s:cafe", restored.query("cafe", "any", false, false).source());
         assertEquals("l:fr", restored.query("", "fr", false, false).source());
@@ -4674,7 +4674,7 @@ public class WorldTVAuditTest {
         excluded.genreMask = RadioGenres.classify("rock");
         List<Channel> stations = java.util.Arrays.asList(mix, other, excluded);
         RadioBrowse.Query q = new RadioBrowse.Query("CA", "jazz", "cafe", "any", false, false);
-        List<Channel> all = q.withGenre(null).filter(stations);
+        List<Channel> all = q.withGenre(null).taken(stations, null);
         assertEquals(2, all.size());
         int[] counts = RadioGenres.count(all);
         int counted = 0;
@@ -4683,7 +4683,7 @@ public class WorldTVAuditTest {
             // Only "Café mix" has genres, one station in each of its three; "Rock" isn't in the search.
             int expected = genre.equals("jazz") || genre.equals("rock") || genre.equals("news") ? 1 : 0;
             assertEquals(genre, expected, counts[i]);
-            assertEquals(genre, expected, q.withGenre(genre).filter(stations).size());
+            assertEquals(genre, expected, q.withGenre(genre).taken(stations, null).size());
             counted += counts[i];
         }
         assertEquals(3, counted);

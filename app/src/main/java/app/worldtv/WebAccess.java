@@ -4,9 +4,6 @@ import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,7 +64,7 @@ final class WebAccess {
         if (cookies == null) return false;
         for (String cookie : cookies.split(";")) {
             String c = cookie.trim();
-            if (c.startsWith(COOKIE + "=") && browsers().contains(hash(c.substring(COOKIE.length() + 1)))) return true;
+            if (c.startsWith(COOKIE + "=") && knows(Util.sha256Hex(c.substring(COOKIE.length() + 1)))) return true;
         }
         return false;
     }
@@ -91,15 +88,20 @@ final class WebAccess {
         wrong = 0;
         byte[] key = new byte[16];
         random.nextBytes(key);
-        String browser = hex(key);
+        String browser = Util.hex(key);
         synchronized (WebAccess.class) {
             if (!codeOn(prefs)) return null;
             List<String> known = browsers();
-            known.add(hash(browser));
+            known.add(Util.sha256Hex(browser));
             while (known.size() > MOST_BROWSERS) known.remove(0);
             prefs.edit().putString(BROWSERS, new JSONArray(known).toString()).apply();
         }
         return "Set-Cookie: " + COOKIE + "=" + browser + "; Path=" + BackupServer.PAGE + "; Max-Age=31536000; HttpOnly; SameSite=Strict\r\n";
+    }
+
+    /** Asked with every request, every few seconds from an open page: looked for in the text as it is kept, not read anew. */
+    private boolean knows(String hash) {
+        return prefs.getString(BROWSERS, "").contains('"' + hash + '"');
     }
 
     /** Only the hash of each browser's key is kept. */
@@ -108,19 +110,5 @@ final class WebAccess {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < a.length(); i++) out.add(a.optString(i));
         return out;
-    }
-
-    private static String hash(String key) {
-        try {
-            return hex(MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e); // every Android has it
-        }
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder b = new StringBuilder();
-        for (byte x : bytes) b.append(String.format(Locale.ROOT, "%02x", x));
-        return b.toString();
     }
 }

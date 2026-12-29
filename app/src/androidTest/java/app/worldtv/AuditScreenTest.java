@@ -38,11 +38,13 @@ public class AuditScreenTest {
 
     @Before
     public void startOnTheMenu() {
-        Runnable played = Reach.keepPlays(), set = Reach.keep(Reach.prefs("worldtv"), "set_hideFailed", "set_startMode", "set_autoUpdates");
+        Runnable played = Reach.keepPlays(), set = Reach.keep(Reach.prefs("worldtv"), "set_hideFailed", "set_startMode", "set_autoUpdates", "set_broadcastLang"),
+                browse = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory");
         boolean radio = Reach.prefs("worldtv").getBoolean("radioMode", false);
         putBack = () -> {
             played.run();
             set.run();
+            browse.run();
             Reach.prefs("worldtv").edit().putBoolean("radioMode", radio).commit();
         };
         // Not now: its answer would change rows and pop-ups these tests look at.
@@ -490,9 +492,9 @@ public class AuditScreenTest {
             assertTrue("Radio's menu never came", Reach.waitFor(scenario, a -> Reach.leftMenu(a).getCount() > 0
                     && !((List<?>) Reach.field(a, "radioCountries")).isEmpty(), 60_000));
             scenario.onActivity(a -> {
-                Reach.set(a, "tvRefreshPending", true);
-                Reach.call(a, "switchMode", false);
+                Reach.call(a, "refreshAllNow");
                 assertTrue("it isn't downloaded again", (boolean) Reach.field(a, "tvLoading"));
+                Reach.call(a, "switchMode", false);
                 tvIsThere(a);
             });
             assertTrue("the download never ended", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "tvLoading"), 240_000));

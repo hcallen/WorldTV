@@ -55,4 +55,38 @@ public class RadioNamesDeviceTest {
         assertEquals("a letter with an accent", "Rádio Barcelos na NET", list.get(1).name);
         assertEquals("a stream whose own name can't be read either: as the directory has it", "Radio ??", list.get(2).name);
     }
+
+    /**
+     * A country's stations can hold two entries of a stream, one of which was told its name later: it is listed once,
+     * so the categories count it once (found by the review of 2026-12-29).
+     */
+    @Test
+    public void aStreamWithTwoEntriesIsCountedOnceInACountry() {
+        Channel one = twin("one"), two = twin("two");
+        MainActivity.RadioBase base = new MainActivity.RadioBase();
+        base.start("c:DE");
+        base.add("c:DE", java.util.Arrays.asList(one, two));
+        base.done("c:DE");
+        android.content.SharedPreferences state = Reach.prefs("worldtv_state");
+        java.util.Map<String, ?> all = state.getAll();
+        state.edit().remove("addedOnly").remove("primeOnly").commit(); // neither filter: they count another way
+        try (androidx.test.core.app.ActivityScenario<MainActivity> scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                int[] count = {0};
+                ((MainActivity.Channels) Reach.call(a, "radioStations", "DE", null, "", "any", base)).forEach(c -> count[0]++);
+                assertEquals(1, count[0]);
+            });
+        } finally {
+            for (String key : new String[]{"addedOnly", "primeOnly"}) {
+                if (all.containsKey(key)) state.edit().putString(key, (String) all.get(key)).commit();
+            }
+        }
+    }
+
+    private static Channel twin(String id) {
+        Channel c = new Channel(true, id, "Radio " + id);
+        c.country = "DE";
+        c.sources.add(new Channel.Source("http://s.example/same", null, null, null, null, false));
+        return c;
+    }
 }

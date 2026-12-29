@@ -446,7 +446,9 @@ public class PrimeCountriesTest {
         assertEquals("kept", once, listed(null, "any", null).size());
         assertEquals(Collections.emptyList(), asked);
         assertEquals("both countries' lists stay whole", once + 1, radio.severalKept());
-        assertNull("one country has no copies", new RadioBrowse.Query("DE", null, "", "any", true, false).once());
+        assertNull("every station: its parts leave the copies out", new RadioBrowse.Query(null, null, "", "any", false, false).once());
+        assertNull("what was added is counted with them", new RadioBrowse.Query(null, null, "", "any", false, true).once());
+        assertNotNull("one country can have a stream twice too", new RadioBrowse.Query("DE", null, "", "any", false, false).once());
     }
 
     /** A copy that the category or the language leaves out doesn't stand in for the one they don't. */

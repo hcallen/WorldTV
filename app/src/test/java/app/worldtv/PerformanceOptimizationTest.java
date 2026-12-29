@@ -212,7 +212,7 @@ public class PerformanceOptimizationTest {
 
         RadioBrowse.Query q = new RadioBrowse.Query("FR", null, "jazz", "any", false, false);
         int length = RadioGenres.RADIO_GENRES.length;
-        int[] counted = RadioGenres.count(q.filter(stations));
+        int[] counted = RadioGenres.count(q.taken(stations, null));
         int[] actual = new int[length];
         int matched = 0;
         for (Channel s : stations) {

@@ -20,7 +20,7 @@ final class ListCursor {
         } else {
             type = -1;
             key = index >= 0 && index < channels.size() ? ChannelGroups.entryKey(channels.get(index)) : null;
-            url = key != null && channels.get(index).radio ? channels.get(index).sources.get(0).url : null;
+            url = key != null && channels.get(index).radio ? channels.get(index).url() : null;
         }
     }
 
@@ -40,7 +40,7 @@ final class ListCursor {
                     if (key.equals(ChannelGroups.entryKey(channels.get(i)))) return i + folders.size();
                 }
                 for (int i = 0; url != null && i < channels.size(); i++) {
-                    if (channels.get(i).radio && url.equals(channels.get(i).sources.get(0).url)) return i + folders.size();
+                    if (channels.get(i).radio && url.equals(channels.get(i).url())) return i + folders.size();
                 }
             } else {
                 for (int i = 0; i < folders.size(); i++) {

@@ -135,4 +135,22 @@ public class StartPreviewDeviceTest {
             assertNotNull("it stopped", Reach.read(scenario, a -> Reach.call(a, "current")));
         }
     }
+
+    /** Found by the review of 2026-12-29: another menu language then started the preview that coming back had left paused. */
+    @Test
+    public void offAPausedPreviewStaysSoWhenTheScreenIsBuiltAnew() {
+        Reach.prefs("worldtv").edit().putString("set_startPreview", "off").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.opened(scenario);
+            assertTrue("no channels", Reach.waitFor(scenario, a -> !Reach.channels(a, c -> true, 1).isEmpty()));
+            scenario.onActivity(a -> Reach.call(a, "play", Reach.channels(a, x -> true, 1), 0, false));
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+            assertTrue("coming back didn't pause it", Reach.read(scenario, a -> (boolean) Reach.field(a, "paused")));
+            scenario.onActivity(a -> Reach.set(a, "pausedByPlayer", true)); // whoever paused it (review, 2026-12-29)
+            scenario.recreate();
+            Reach.opened(scenario);
+            assertNull("it plays", Reach.read(scenario, a -> Reach.call(a, "current")));
+        }
+    }
 }

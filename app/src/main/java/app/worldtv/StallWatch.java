@@ -175,7 +175,7 @@ final class StallWatch {
      * budget; when that is used up it is left, without blame: it did play. One that ends before that doesn't work:
      * it never played, or it is a short clip shown in place of a channel that is off the air.
      *
-     * @param playedMs how long ago it first played; 0 when it never did
+     * @param playedMs how long it has played in all ({@link PlayClock}); 0 when it never did
      */
     End ended(long now, long playedMs) {
         if (playedMs < PLAYED_A_WHILE_MS) return new End(-1, true);

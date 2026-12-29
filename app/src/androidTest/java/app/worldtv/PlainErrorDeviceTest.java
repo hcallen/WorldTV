@@ -138,7 +138,7 @@ public class PlainErrorDeviceTest {
             assertTrue("its second stream never played", Reach.waitFor(scenario, PanePlayers::playing, 40_000));
             scenario.onActivity(a -> {
                 assertTrue("the first wasn't slow", (Boolean) Reach.field(Reach.call(a, "active"), "failedSlow"));
-                Reach.set(Reach.call(a, "active"), "playingSince", android.os.SystemClock.elapsedRealtime() - StallWatch.PLAYED_A_WHILE_MS - 1_000);
+                PlaybackReviewDeviceTest.playedAMinute(Reach.call(a, "active"));
             });
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
             good.close(); // both are gone now

@@ -289,4 +289,38 @@ public class RadioNamesTest {
         assertEquals("a shorter one is left whole", "WDR 4 Muensterland aktuell, Westdeutscher Rundfunk Koeln",
                 RadioNames.name("WDR 4 Muensterland aktuell, Westdeutscher Rundfunk Koeln"));
     }
+
+    /**
+     * A stream's entry that the filters take out never stands in for one they let through (found by the review of
+     * 2026-12-29: once a stream told its name, a country's own entry was left out for another country's).
+     */
+    @Test
+    public void anEntryTheFiltersTakeOutDoesntStandForItsStream() throws Exception {
+        JSONObject lost = row("de", "??? ???", "/silent").put("tags", "metal"), good = row("fr", "Radio Good", "/silent").put("tags", "pop");
+        List<Channel> kept = new ArrayList<>();
+        for (JSONObject o : new JSONObject[]{good, lost}) kept.addAll(RadioRepository.stations(new JSONArray().put(o), new HashSet<>(), new HashMap<>()));
+        tells.put("/silent", "Told Later");
+        now += RadioNames.AGAIN_MS + 1000;
+        RadioNames.named(kept); // now its stream has told
+        RadioBrowse.Query metal = new RadioBrowse.Query("DE", "metal", "", "any", false, false), any = metal.withGenre(null);
+        assertEquals("the genre's own", java.util.Arrays.asList("Told Later"), Fakes.names(metal.once().of(metal.taken(kept, null), null)));
+        List<Channel> counted = new ArrayList<>(), listed = any.taken(kept, counted::addAll);
+        assertEquals("both fit: once", java.util.Arrays.asList("Radio Good"), Fakes.names(any.once().of(listed, null)));
+        assertEquals("the counts leave the copy out themselves", 2, counted.size());
+        for (int k = 0; k < 2; k++) assertSame("another object than the one counted: what plays isn't known in the counts", counted.get(k), listed.get(k));
+
+        // A language is chosen on the screen, after this: its own entry of the stream is listed, as its number says.
+        listed.get(1).languages = new String[]{"de"};
+        listed.get(0).languages = new String[]{"en"};
+        MainActivity.RadioBase base = new MainActivity.RadioBase();
+        base.start("c:DE");
+        base.add("c:DE", counted);
+        java.util.function.Predicate<Channel> german = c -> c.hasLanguage("de");
+        int[] number = {0};
+        new MainActivity.EachStreamOnce(base.stations.values(), base.copies(), german, null).forEach(c -> number[0]++);
+        List<Channel> shown = new ArrayList<>();
+        for (Channel c : listed) if (german.test(c)) shown.add(c);
+        assertEquals(1, number[0]);
+        assertEquals("the number and the list differ", number[0], any.once().of(shown, null).size());
+    }
 }

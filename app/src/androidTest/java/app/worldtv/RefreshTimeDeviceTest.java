@@ -3,6 +3,7 @@ package app.worldtv;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -15,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -31,9 +33,29 @@ import java.util.List;
 public class RefreshTimeDeviceTest {
     private final List<Runnable> putBack = new ArrayList<>();
 
+    @Before
+    public void startOnTheMenu() {
+        boolean radio = Reach.prefs("worldtv").getBoolean("radioMode", false);
+        putBack.add(Reach.keepPlays());
+        putBack.add(Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory"));
+        putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang"));
+        putBack.add(() -> Reach.prefs("worldtv").edit().putBoolean("radioMode", radio).commit());
+        Reach.prefs("worldtv").edit().putBoolean("radioMode", false).commit();
+        Reach.startOnTheMenu();
+    }
+
     @After
     public void restore() {
         for (Runnable r : putBack) r.run();
+    }
+
+    /** Nothing is refreshing any more, and no note of one is left. */
+    private static boolean quiet(MainActivity a) {
+        return !(boolean) Reach.field(a, "tvLoading") && !(boolean) Reach.field(a, "radioRefreshing") && Reach.field(Reach.field(a, "busy"), "told") == null;
+    }
+
+    private static String told(MainActivity a) {
+        return (String) Reach.field(Reach.field(a, "busy"), "told");
     }
 
     /** Dates a file, and puts its own time back afterward (it says when the list is due again). */
@@ -167,6 +189,237 @@ public class RefreshTimeDeviceTest {
             assertTrue(checked.setLastModified(System.currentTimeMillis() - 60_000));
             row = Reach.read(scenario, a -> (String) Reach.call(a, "listsUpdated"));
             assertFalse("still the older time: " + row, row.contains("9:05"));
+        }
+    }
+
+    /**
+     * Refresh lists now refreshes TV and Radio at once, from either (owner, 2026-12-29: only the one on screen was), and
+     * tells of both together; the one on screen stays there.
+     */
+    @Test
+    public void refreshListsNowRefreshesTvAndRadioFromEither() {
+        File files = InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            for (boolean radio : new boolean[]{false, true}) {
+                scenario.onActivity(a -> Reach.call(a, "switchMode", radio));
+                assertTrue("no lists", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && !(boolean) Reach.field(a, "tvLoading"), 120_000));
+                assertTrue("the last note never went", Reach.waitFor(scenario, a -> Reach.field(Reach.field(a, "busy"), "told") == null));
+                long before = System.currentTimeMillis();
+                scenario.onActivity(a -> {
+                    Reach.call(a, "refreshAllNow");
+                    Reach.call(a, "refreshAllNow"); // pressed twice: once is enough
+                });
+                assertTrue("never told of both", Reach.waitFor(scenario, a -> {
+                    String told = (String) Reach.field(Reach.field(a, "busy"), "told");
+                    return told != null && told.startsWith("Channel list updated · ") && told.contains("\nStations updated · ");
+                }, 240_000));
+                scenario.onActivity(a -> {
+                    assertTrue("TV's list is the old one", TvRepository.updatedAt(files) >= before - 2_000); // a file's time is in whole seconds
+                    assertTrue("Radio's is the old one", ((RadioRepository) Reach.field(a, "radio")).updatedAt() >= before);
+                    assertEquals("the other one came on screen", radio, (boolean) Reach.field(a, "radioMode"));
+                    assertEquals(radio, Reach.shown(a).get(0).radio);
+                    assertNull(Reach.field(a, "bothRefreshed"));
+                });
+            }
+            assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "radioRefreshing")));
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        }
+    }
+
+    /** Pressed in Settings, it leaves Settings open with the highlight on its row, which then says the new time (owner, 2026-12-29). */
+    @Test
+    public void refreshListsNowLeavesSettingsOpen() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("still loading", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && !(boolean) Reach.field(a, "tvLoading"), 120_000));
+            assertTrue(Reach.waitFor(scenario, RefreshTimeDeviceTest::quiet, 120_000));
+            // Both of an hour ago: the time the row says then is another one.
+            long hourAgo = System.currentTimeMillis() - 3_600_000;
+            File streams = new File(InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(), "streams.json"), checked = new File(streams + ".etag");
+            dated(streams, hourAgo);
+            if (checked.exists()) dated(checked, hourAgo);
+            String[] was = new String[1];
+            View[] row = new View[1];
+            scenario.onActivity(a -> {
+                Reach.set(Reach.field(a, "radio"), "updatedAt", new java.util.concurrent.atomic.AtomicLong(hourAgo));
+                was[0] = (String) Reach.call(a, "listsUpdated");
+                Reach.call(a, "showSettings");
+                ArrayList<View> found = new ArrayList<>();
+                for (Object section : (List<?>) Reach.field(a, "settingsNavItems")) { // each is made when it opens
+                    ((View) section).requestFocus();
+                    a.getWindow().getDecorView().findViewsWithText(found, "Refresh lists now", View.FIND_VIEWS_WITH_TEXT);
+                    if (!found.isEmpty()) break;
+                }
+                assertEquals(1, found.size());
+                for (row[0] = found.get(0); !row[0].isFocusable(); ) row[0] = (View) row[0].getParent();
+                assertTrue("its section never opened", row[0].isShown());
+                row[0].requestFocus();
+                assertSame(row[0], a.getCurrentFocus());
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync(); // laid out: it takes no key before
+            scenario.onActivity(a -> {
+                for (int act : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+                    row[0].dispatchKeyEvent(new android.view.KeyEvent(act, android.view.KeyEvent.KEYCODE_DPAD_CENTER));
+                }
+                assertEquals("one text for the two, whichever is still on its way", "Updating channels and stations lists…",
+                        ((TextView) Reach.field(Reach.field(a, "busy"), "label")).getText().toString());
+            });
+            boolean[] left = {false};
+            assertTrue("never told of", Reach.waitFor(scenario, a -> {
+                left[0] |= !(boolean) Reach.call(a, "settingsShowing") || a.getCurrentFocus() != row[0];
+                return Reach.field(Reach.field(a, "busy"), "told") != null;
+            }, 240_000));
+            scenario.onActivity(a -> {
+                assertFalse("Settings closed, or the highlight left the row", left[0] || a.getCurrentFocus() != row[0]);
+                ArrayList<View> says = new ArrayList<>();
+                row[0].findViewsWithText(says, (String) Reach.call(a, "listsUpdated"), View.FIND_VIEWS_WITH_TEXT);
+                assertEquals("the row says another time", 1, says.size());
+                assertFalse("no newer time: " + was[0], was[0].equals(Reach.call(a, "listsUpdated")));
+                assertEquals("the note isn't seen", View.VISIBLE, ((View) Reach.field(a, "busy")).getVisibility());
+            });
+        }
+    }
+
+    /** One that fails is said so in the same note, with what the other brought; and Radio is refreshed once at a time. */
+    @Test
+    public void theOneThatFailedIsToldWithWhatTheOtherBrought() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "tvLoading") && Reach.field(Reach.field(a, "busy"), "told") == null));
+            scenario.onActivity(a -> {
+                for (boolean radioFails : new boolean[]{true, false}) {
+                    Reach.set(a, "bothRefreshed", new BothRefreshed());
+                    Reach.call(a, "tellRefreshed", !radioFails, "It came");
+                    Reach.call(a, "tellRefreshed", radioFails, null);
+                    assertEquals(radioFails ? "It came\nCouldn't update the stations" : "Couldn't update the channel list\nIt came",
+                            Reach.field(Reach.field(a, "busy"), "told"));
+                    assertNull(Reach.field(a, "bothRefreshed"));
+                }
+                Reach.set(a, "radioRefreshing", true); // as from the left menu
+                Reach.call(a, "refreshAllNow");
+                assertNull("waits for a refresh that tells for itself", Reach.field(a, "bothRefreshed"));
+                Reach.set(a, "radioRefreshing", false);
+            });
+            assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "tvLoading"), 240_000));
+        }
+    }
+
+    /** Radio's stations never came, and Settings covers the screen that says so: the refresh tells of them too (review, 2026-12-29). */
+    @Test
+    public void stationsThatWereNeverThereAreToldOfToo() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("no lists", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && !(boolean) Reach.field(a, "tvLoading")
+                    && Reach.field(Reach.field(a, "busy"), "told") == null, 120_000));
+            scenario.onActivity(a -> {
+                Reach.call(a, "showSettings");
+                Reach.set(a, "radioCountries", new ArrayList<Group>());
+                Reach.call(a, "refreshAllNow");
+            });
+            assertTrue("never told of both", Reach.waitFor(scenario, a -> {
+                String told = (String) Reach.field(Reach.field(a, "busy"), "told");
+                return told != null && told.startsWith("Channel list updated · ") && told.contains("\nStations updated · ");
+            }, 240_000));
+            scenario.onActivity(a -> {
+                assertTrue("Settings closed", (boolean) Reach.call(a, "settingsShowing"));
+                assertFalse((boolean) Reach.field(a, "radioRefreshing"));
+                Reach.call(a, "hideSettings");
+                Reach.call(a, "switchMode", false);
+            });
+        }
+    }
+
+    /** What was left playing, or the row the highlight was on, doesn't open or take it over Settings when a first list comes (review, 2026-12-29). */
+    @Test
+    public void nothingThatWasLeftOpensOverSettings() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue(Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && !(boolean) Reach.field(a, "tvLoading"), 120_000));
+            for (boolean played : new boolean[]{true, false}) {
+                scenario.onActivity(a -> {
+                    Channel last = Reach.channels(a, c -> true, 1).get(0);
+                    Reach.call(a, "showSettings");
+                    try {
+                        if (played) Reach.prefs("worldtv_state").edit().putString("last", last.toJsonWithStream().toString()).commit();
+                        else Reach.prefs("worldtv_state").edit().remove("last").commit();
+                        Reach.set(a, "leftOff", played ? new org.json.JSONObject().put("guide", true).put("full", true).put("playing", true)
+                                : new org.json.JSONObject().put("row", last.key()));
+                    } catch (org.json.JSONException e) {
+                        throw new AssertionError(e);
+                    }
+                    Reach.set(a, "resumedLast", false);
+                    View focus = a.getCurrentFocus();
+                    Reach.call(a, "buildTvGroups");
+                    assertTrue("Settings closed", (boolean) Reach.call(a, "settingsShowing"));
+                    assertFalse("the Guide opened", (boolean) Reach.call(a, "guideShowing"));
+                    assertFalse("full screen opened", (boolean) Reach.field(a, "fullscreen"));
+                    assertSame("the highlight left Settings", focus, a.getCurrentFocus());
+                });
+            }
+        }
+    }
+
+    /** TV's lists are read, or checked in the background, when Refresh lists now is chosen: they are downloaded after that (review, 2026-12-29). */
+    @Test
+    public void aRefreshWhileTheListsAreReadIsNotLost() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("still loading", Reach.waitFor(scenario, RefreshTimeDeviceTest::quiet, 120_000));
+            long before = System.currentTimeMillis();
+            scenario.onActivity(a -> {
+                Reach.call(a, "startTvLoad", false);
+                assertTrue((boolean) Reach.field(a, "tvLoading"));
+                Reach.call(a, "refreshAllNow");
+            });
+            assertTrue("never told of both", Reach.waitFor(scenario, a -> told(a) != null && told(a).startsWith("Channel list updated · ")
+                    && told(a).contains("\nStations updated · "), 240_000));
+            assertTrue("TV's lists are the old ones", TvRepository.updatedAt(InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir()) >= before - 2_000);
+        }
+    }
+
+    /** Switched to Radio while TV's first lists download, and TV's Refresh pressed for: TV's loading screen came over Radio (review, 2026-12-29). */
+    @Test
+    public void tvStillLoadingStaysOffRadiosScreen() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("no stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && Reach.shown(a).get(0).radio && quiet(a), 120_000));
+            scenario.onActivity(a -> {
+                Object tv = Reach.field(a, "tv");
+                Reach.set(a, "tv", new TvRepository()); // its lists aren't there yet
+                Reach.set(a, "tvLoading", true);
+                Reach.set(a, "tvLoadingShown", false);
+                try {
+                    Reach.call(a, "startTvLoad", true);
+                    assertFalse("TV's loading screen came", (boolean) Reach.field(a, "tvLoadingShown"));
+                    assertTrue("Radio's stations went", Reach.shown(a).size() > 20 && Reach.shown(a).get(0).radio);
+                } finally {
+                    Reach.set(a, "tv", tv);
+                    Reach.set(a, "tvLoading", false);
+                    Reach.set(a, "tvAgain", false);
+                }
+            });
+        }
+    }
+
+    /** Only the row that says when the lists were updated is read again for it, and the website is told once of a new time (review, 2026-12-29). */
+    @Test
+    public void anUpdateTellsTheWebsiteOnlyOfANewTime() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("still loading", Reach.waitFor(scenario, RefreshTimeDeviceTest::quiet, 120_000));
+            scenario.onActivity(a -> {
+                Object dirty = Reach.field(Reach.field(Reach.field(a, "site"), "revisions"), "settingsDirty");
+                java.util.concurrent.atomic.AtomicBoolean told = (java.util.concurrent.atomic.AtomicBoolean) dirty;
+                Reach.call(a, "tellRefreshed", false, "It came");
+                told.set(false);
+                Reach.call(a, "tellRefreshed", false, "It came");
+                assertFalse("the page fetches the settings for the same time", told.get());
+                Reach.set(a, "listsShown", "Last updated: before");
+                Reach.call(a, "tellRefreshed", false, "It came");
+                assertTrue("the page keeps the old time", told.get());
+            });
         }
     }
 }

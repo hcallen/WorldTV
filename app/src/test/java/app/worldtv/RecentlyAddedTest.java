@@ -358,6 +358,17 @@ public class RecentlyAddedTest {
         assertEquals("Stations updated\nNothing new · 150 stations", MainActivity.radioUpdated(before, before));
         assertEquals("as many, but France has 10 more and Germany 10 fewer: not nothing new", "Stations updated\n150 stations",
                 MainActivity.radioUpdated(before, Arrays.asList(stations("FR", 110), stations("DE", 40))));
+        assertEquals("Radio wasn't opened yet: nothing to compare with", "Stations updated\n150 stations", MainActivity.radioUpdated(Collections.emptyList(), before));
+    }
+
+    /** Refresh lists now refreshes TV and Radio, and tells of both at once, TV first, whichever is done first (owner, 2026-12-29). */
+    @Test
+    public void refreshTellsOfTvAndRadioTogether() {
+        for (boolean radioFirst : new boolean[]{false, true}) {
+            BothRefreshed both = new BothRefreshed();
+            assertNull("told before the other was done", both.done(radioFirst, radioFirst ? "Radio\nNew" : "TV\nOld"));
+            assertEquals("a row each", "TV · Old\nRadio · New", both.done(!radioFirst, radioFirst ? "TV\nOld" : "Radio\nNew"));
+        }
     }
 
     private static Group stations(String country, int count) {

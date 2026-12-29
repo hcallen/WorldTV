@@ -100,10 +100,10 @@ public class PlaybackReviewDeviceTest {
                     Object pane = pane(a);
                     java.util.BitSet failed = (java.util.BitSet) Reach.field(pane, "streamsFailed");
                     failed.set(1);
-                    if (played) earlier(pane, "playingSince");
+                    assertTrue("its time isn't counted", counting(pane));
+                    if (played) playedAMinute(pane);
                     ((Player) Reach.field(pane, "player")).setPlayWhenReady(false);
-                    earlier(pane, "playingSince"); // it stands still for over a minute
-                    earlier(pane, "stoodSince");
+                    assertFalse("its time is counted while it stands still", counting(pane));
                     long ms = (long) Reach.call(pane, "playedMs");
                     assertEquals("while it stands still, after " + ms, played, ms >= StallWatch.PLAYED_A_WHILE_MS);
                     Reach.call(pane, "playAgain");
@@ -117,9 +117,36 @@ public class PlaybackReviewDeviceTest {
         }
     }
 
-    /** That moment was a minute and a second earlier. */
-    private static void earlier(Object pane, String moment) {
-        Reach.set(pane, moment, (long) Reach.field(pane, moment) - StallWatch.PLAYED_A_WHILE_MS - 1_000);
+    /** The pane's stream has played for a minute and a second more. */
+    static void playedAMinute(Object pane) {
+        Object played = Reach.field(pane, "played");
+        Reach.set(played, "ms", (long) Reach.field(played, "ms") + StallWatch.PLAYED_A_WHILE_MS + 1_000);
+    }
+
+    /** Whether time passing now counts as time its stream plays. */
+    private static boolean counting(Object pane) {
+        return (long) Reach.field(Reach.field(pane, "played"), "since") >= 0;
+    }
+
+    /** Nor is the time it buffers, as when it is loaded again (found by the review of 2026-12-29). */
+    @Test
+    public void bufferingIsNoTimePlayed() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> again = stream("again");
+            scenario.onActivity(a -> Reach.call(a, "play", again, 0, true));
+            playsAt(scenario, "again");
+            scenario.onActivity(a -> {
+                Player p = (Player) Reach.field(pane(a), "player");
+                assertTrue(counting(pane(a)));
+                p.stop();
+                p.prepare();
+                assertEquals(Player.STATE_BUFFERING, p.getPlaybackState());
+                assertFalse("while it is loaded again", counting(pane(a)));
+            });
+            assertTrue("not once it plays on", Reach.waitFor(scenario, a -> counting(pane(a))));
+            scenario.onActivity(PanePlayers::stop);
+        }
     }
 
     /** Stopped by itself, then by an error: it is loaded again in a moment, and has to play then. */
@@ -157,17 +184,37 @@ public class PlaybackReviewDeviceTest {
             playsAt(scenario, "slow");
             String[] why = new String[1];
             scenario.onActivity(a -> {
+                playedAMinute(pane(a)); // more than the moment it has played by now
                 Reach.set(pane(a), "tookTooLong", true);
                 Reach.call(pane(a), "failover");
                 assertTrue((boolean) Reach.field(pane(a), "failed"));
+                assertEquals("it keeps the time of a stream that is over", 0L, (long) Reach.call(pane(a), "playedMs"));
                 why[0] = said(a);
-                long since = (long) Reach.field(pane(a), "playingSince"); // a minute goes by
-                if (since > 0) Reach.set(pane(a), "playingSince", since - StallWatch.PLAYED_A_WHILE_MS);
+                assertFalse("the time its message stands there is counted", counting(pane(a)));
             });
             assertTrue(why[0], why[0].contains("too long"));
             scenario.moveToState(Lifecycle.State.CREATED);
             scenario.moveToState(Lifecycle.State.RESUMED);
             assertEquals(why[0], Reach.read(scenario, PlaybackReviewDeviceTest::said));
+        }
+    }
+
+    /** A player that is let go of for another (the preview's, once multi-view opens) stops the time its stream has played, and keeps it (review of 2026-12-29). */
+    @Test
+    public void aPlayerLetGoOfStopsTheTimeItsStreamPlayed() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> goes = stream("letgo");
+            scenario.onActivity(a -> Reach.call(a, "play", goes, 0, true));
+            playsAt(scenario, "letgo");
+            assertTrue("it never played on", Reach.waitFor(scenario, a -> counting(pane(a)), 20_000));
+            scenario.onActivity(a -> {
+                playedAMinute(pane(a));
+                Reach.call(pane(a), "dropPlayer");
+                assertFalse("time goes on with no player", counting(pane(a)));
+                assertTrue("what it played is forgotten", (long) Reach.call(pane(a), "playedMs") >= StallWatch.PLAYED_A_WHILE_MS);
+            });
+            scenario.onActivity(PanePlayers::stop);
         }
     }
 
@@ -488,13 +535,10 @@ public class PlaybackReviewDeviceTest {
                 playsAt(scenario, "away" + played);
                 scenario.onActivity(a -> {
                     ((java.util.BitSet) Reach.field(pane(a), "streamsFailed")).set(1);
-                    if (played) Reach.set(pane(a), "playingSince", SystemClock.elapsedRealtime() - StallWatch.PLAYED_A_WHILE_MS - 1_000);
+                    if (played) playedAMinute(pane(a));
                 });
                 scenario.moveToState(Lifecycle.State.CREATED);
-                scenario.onActivity(a -> {
-                    long since = (long) Reach.field(pane(a), "playingSince"); // a minute goes by
-                    if (since > 0) Reach.set(pane(a), "playingSince", since - StallWatch.PLAYED_A_WHILE_MS);
-                });
+                scenario.onActivity(a -> assertFalse("the time away is counted", counting(pane(a))));
                 scenario.moveToState(Lifecycle.State.RESUMED);
                 playsAt(scenario, "away" + played);
                 assertEquals(played ? "played for a minute before" : "only away for a minute", !played,

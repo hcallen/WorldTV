@@ -329,7 +329,9 @@ public class MainActivity extends Activity {
         setContentView(root);
         // The root paints every pixel (pageBackground), so the window's own background would only be drawn over.
         getWindow().setBackgroundDrawable(null);
-        rebuilt = getLastNonConfigurationInstance() != null;
+        Object before = getLastNonConfigurationInstance();
+        rebuilt = before != null;
+        pausedBefore = PAUSED.equals(before);
         leftOff = takeLeftOff();
         radioMode = comesBack() ? prefs.getBoolean("radioMode", false) : setting("startMode", "left").startsWith("radio");
         if (prefs.getBoolean("reopenSettings", false)) {
@@ -1500,6 +1502,11 @@ public class MainActivity extends Activity {
 
     private boolean reopeningSettings;
 
+    /** Settings is open, or will be in a moment: nothing that was left opens over it (a first list may come from Refresh lists now). */
+    private boolean staysInSettings() {
+        return reopeningSettings || settingsShowing();
+    }
+
     /** Rebuilds the whole screen in the new language, then comes back to Settings if it was still open. */
     private final Runnable applyLanguage = () -> {
         if (settingsShowing()) prefs.edit().putBoolean("reopenSettings", true).apply();
@@ -1768,10 +1775,8 @@ public class MainActivity extends Activity {
         choice("newDays", "Mark as new for", "How long what an update adds stays marked new and under Recently added",
                 newDays, newLabels, String.valueOf(NewMarks.DEFAULT_DAYS), this::newForChanged);
         action("Refresh lists now", this::listsUpdated,
-                () -> I18n.t("Refresh"), () -> {
-                    if (settingsShowing()) hideSettings();
-                    refreshAllNow(); // the pop-up at the bottom says so
-                }, () -> { });
+                () -> I18n.t("Refresh"), this::refreshAllNow, () -> { }); // Settings stays open (owner, 2026-12-29): the note at the bottom says so
+        listsRowRefresh = actionRefresh;
         subheader("Clear data");
         clearAction("Delete all groups", () -> channelGroups.size() == 0 ? I18n.t("No groups")
                 : I18n.t("Groups") + ": " + channelGroups.size(), () -> channelGroups.size() > 0, () -> {
@@ -6137,8 +6142,7 @@ public class MainActivity extends Activity {
         if (radioMode) buildRadioGroups();
         else {
             if (tv.data() != null) buildTvGroups(); // also when it is due to be downloaded again: the old list stays till then
-            if (tv.data() == null || tvRefreshPending) startTvLoad(tvRefreshPending);
-            tvRefreshPending = false;
+            if (tv.data() == null) startTvLoad(false);
         }
     }
 
@@ -6225,19 +6229,24 @@ public class MainActivity extends Activity {
                 I18n.t("Loading the channel list…\nThe first launch takes a little longer."));
     }
 
+    /** Whether the load under way downloads the lists in any case, and whether one that does is to follow it. */
+    private boolean tvForced, tvAgain;
+
     private void startTvLoad(boolean force) {
         if (tvLoading) {
             // Back in TV while its first list is still on its way (TV, Radio, then TV again): the screen says so again,
             // in place of Radio's menu and stations. Unless it says so already.
-            if (tv.data() == null && !tvLoadingShown) showTvLoading();
+            if (!radioMode && tv.data() == null && !tvLoadingShown) showTvLoading();
+            if (force && !tvForced) tvAgain = true; // it may only read the lists kept
             return;
         }
         tvLoading = true;
-        if (force) busy.start("tv", I18n.t("Updating the channel list…")); // the first time, the list itself says so
+        tvForced = force;
+        if (force && bothRefreshed == null) busy.start("tv", I18n.t("Updating the channel list…")); // the first time, the list itself says so
         // Downloaded again while a list is there (Refresh channel list): the menu and the list stay as they are,
         // the highlight too, until the new list takes the old one's place (owner, 2026-12-17).
         final boolean inPlace = force && tv.data() != null && !groups.isEmpty();
-        if (!inPlace) showTvLoading();
+        if (!inPlace && !radioMode) showTvLoading(); // in Radio, once TV is opened
         runBg(() -> {
             String err = null;
             long started = SystemClock.elapsedRealtime();
@@ -6260,12 +6269,15 @@ public class MainActivity extends Activity {
             postUi(() -> {
                 tvLoading = false;
                 busy.done("tv");
+                if (tvAgain) {
+                    tvAgain = false;
+                    ui.post(() -> startTvLoad(true)); // once this one is on screen
+                }
                 TvRepository.Data lists = tv.data();
                 if (lists != null) guide.channels(lists.all); // programs are kept for the channels there are, no others
                 String chosen = chosenWhileLoading;
                 chosenWhileLoading = null;
-                if (force && error != null) toast(I18n.t("Couldn't update the channel list"));
-                else if (force) busy.tell(tvUpdated(tv.changes(), tv.data().all.size()));
+                if (force) tellRefreshed(false, error == null ? tvUpdated(tv.changes(), tv.data().all.size()) : null);
                 if (force) showRefreshNote();
                 // After start-up has settled; the new lists are there the next time WorldTV opens.
                 if (due) ui.postDelayed(() -> runBg(this::refreshListsForNextStart), 20_000);
@@ -6354,9 +6366,10 @@ public class MainActivity extends Activity {
         setGroups(Group.menu(true), null, false);
         int request = newLoad();
         setChannels(I18n.t("Radio"), new ArrayList<>(), I18n.t("Loading radio stations…"));
-        askForRadioCountries(fr -> {
-            busy.done("radio");
+        askForRadioCountries(came -> {
             if (!radioMode) return;
+            List<Group> newer = radio.cachedCountries(); // a refresh meanwhile may have brought them
+            List<Group> fr = newer != null ? newer : came;
             if (request == loadToken) setRadioGroups(fr);
             else if (!fr.isEmpty()) radioCountriesCameLate(fr);
         });
@@ -6365,6 +6378,7 @@ public class MainActivity extends Activity {
     /** Asks the directory for radio's countries, off this thread. @param then gets them here; none when it couldn't say */
     private void askForRadioCountries(java.util.function.Consumer<List<Group>> then) {
         askingRadioCountries = true;
+        radioAsks++;
         runBg(() -> {
             List<Group> result;
             try {
@@ -6375,7 +6389,7 @@ public class MainActivity extends Activity {
             }
             final List<Group> fr = result;
             postUi(() -> {
-                askingRadioCountries = false;
+                askingRadioCountries = --radioAsks > 0;
                 then.accept(fr);
             });
         });
@@ -6393,6 +6407,7 @@ public class MainActivity extends Activity {
 
     /** They are being asked for right now ({@link #askForRadioCountries}): not a second time meanwhile. */
     private boolean askingRadioCountries;
+    private int radioAsks;
     private long askedRadioCountriesAt;
 
     /**
@@ -6421,8 +6436,12 @@ public class MainActivity extends Activity {
         if (!countries.isEmpty() && radioBrowse.country() != null && radioCountry() == null) radioBrowse.country(null);
     }
 
-    /** Refresh stations with the stations there: their countries come again, then the list on screen. */
-    private void refreshRadioInPlace() {
+    /**
+     * Refresh stations: their countries come again, then the list on screen, which stays as it is until then.
+     *
+     * @param before the countries there were when it was asked for
+     */
+    private void refreshRadioInPlace(List<Group> before) {
         runBg(() -> {
             List<Group> found;
             try {
@@ -6434,15 +6453,16 @@ public class MainActivity extends Activity {
             }
             final List<Group> fr = found;
             postUi(() -> {
+                radioRefreshing = false;
                 busy.done("radio");
-                if (fr == null) { // the menu and the list stay as they are
-                    toast(I18n.t("Couldn't update the stations"));
-                    return;
-                }
-                busy.tell(radioUpdated(radioCountries, fr));
+                tellRefreshed(true, fr == null ? null : radioUpdated(before, fr));
+                if (fr == null) return; // the menu and the list stay as they are
                 showRefreshNote();
-                takeRadioCountries(fr);
-                if (radioMode) showListsAnew();
+                if (radioMode && currentGroup == null) setRadioGroups(fr); // its first list was still on its way
+                else {
+                    takeRadioCountries(fr);
+                    if (radioMode) showListsAnew();
+                }
             });
         });
     }
@@ -6471,7 +6491,38 @@ public class MainActivity extends Activity {
         int stations = stationsIn(now), more = stations - stationsIn(before);
         // As many as before can still be others: "Nothing new" only when no country's number changed.
         return I18n.t("Stations updated") + "\n" + (sameCounts(before, now) ? I18n.t("Nothing new") + Channel.KINDS_TIGHT : "")
-                + I18n.count(stations, true) + (more == 0 ? "" : more > 0 ? " (+" + more + ")" : " (−" + -more + ")");
+                + I18n.count(stations, true) + (more == 0 || before.isEmpty() ? "" : more > 0 ? " (+" + more + ")" : " (−" + -more + ")");
+    }
+
+    /** What Refresh lists now has brought so far, while either list is on its way; null when one is refreshed alone. */
+    private BothRefreshed bothRefreshed;
+
+    /** @param brought what a refresh brought, or null when the lists couldn't be had */
+    private void tellRefreshed(boolean radioList, String brought) {
+        String text = brought != null ? brought : I18n.t(radioList ? "Couldn't update the stations" : "Couldn't update the channel list");
+        if (bothRefreshed != null) {
+            text = bothRefreshed.done(radioList, text);
+            if (text == null) return;
+            bothRefreshed = null;
+            showWhenUpdated();
+            busy.done("lists");
+            busy.tell(text);
+        } else if (brought != null) {
+            showWhenUpdated();
+            busy.tell(text);
+        } else toast(text);
+    }
+
+    /** What Refresh lists now's row said when the website was last told of it, and what brings the row up to date. */
+    private String listsShown;
+    private Runnable listsRowRefresh;
+
+    /** The lists were updated: that row says when, here and on the website, and nothing else of Settings is gone through. */
+    private void showWhenUpdated() {
+        String says = listsUpdated();
+        if (!says.equals(listsShown)) site.revisions.settingsChanged();
+        listsShown = says;
+        if (settingsShowing() && listsRowRefresh != null) listsRowRefresh.run();
     }
 
     private static boolean sameCounts(List<Group> before, List<Group> now) {
@@ -6538,7 +6589,7 @@ public class MainActivity extends Activity {
             if (left != null && left.optBoolean("guide") && !radioMode) {
                 guidePill.set(left.optString("guideSearch"));
                 if (fullscreen) guideReturn = true;
-                else if (!reopeningSettings) showGuide();
+                else if (!staysInSettings()) showGuide();
             } else if (left != null) {
                 reopenRow(left);
             }
@@ -7856,7 +7907,7 @@ public class MainActivity extends Activity {
             String kept = null;
             for (Channel c : stations) {
                 if (!shown.test(c)) continue;
-                String url = c.sources.get(0).url;
+                String url = c.url();
                 if (!copies.contains(url)) {
                     each.accept(c);
                     continue;
@@ -8151,7 +8202,7 @@ public class MainActivity extends Activity {
         boolean hideFailed = on("hideFailed", false), language = !"any".equals(lang);
         Channel keep = current();
         // Not asked whether it is new: they all are then. A stream is listed once, so counted once.
-        return new EachStreamOnce(stations, q.severalCountries() && !added ? base.copies() : Collections.emptySet(),
+        return new EachStreamOnce(stations, added ? Collections.emptySet() : base.copies(),
                 c -> q.matches(c) && passesFilters(c, false, hideFailed, language, lang, prime, null, keep), keep);
     }
 
@@ -8274,7 +8325,10 @@ public class MainActivity extends Activity {
         Set<String> copies() {
             if (copies != null) return copies;
             Set<String> once = new HashSet<>(), again = new HashSet<>();
-            for (Channel c : stations.values()) if (!once.add(c.sources.get(0).url)) again.add(c.sources.get(0).url);
+            for (Channel c : stations.values()) {
+                String url = c.url();
+                if (!once.add(url)) again.add(url);
+            }
             return copies = again;
         }
 
@@ -9109,14 +9163,18 @@ public class MainActivity extends Activity {
         return first;
     }
 
-    /** Set by "Refresh lists now" in radio mode: the TV list downloads afresh on the next switch to TV. */
-    private boolean tvRefreshPending;
-
-    /** Settings, Refresh lists now: fresh TV and radio lists, ignoring the refresh interval. */
+    /**
+     * Settings, Refresh lists now: fresh TV and radio lists, ignoring the refresh interval, both at once whichever is on
+     * screen (owner, 2026-12-29: until then the other one waited until it was opened).
+     */
     private void refreshAllNow() {
-        if (radioMode) tvRefreshPending = true;
-        else makeRadioDue(null); // in Radio, refresh() does
-        refresh();
+        if (bothRefreshed != null) return; // they are on their way, and the note says so
+        if (!(tvLoading && (tvForced || tvAgain)) && !radioRefreshing) { // else each tells for itself
+            bothRefreshed = new BothRefreshed();
+            busy.start("lists", I18n.t("Updating channels and stations lists…")); // shown for the two (owner, 2026-12-29)
+        }
+        refreshRadio();
+        startTvLoad(true);
     }
 
     /**
@@ -9133,18 +9191,19 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
-        if (radioMode) {
-            busy.start("radio", I18n.t("Updating the stations…"));
-            // As in TV: with the stations there, the menu and the list stay as they are until the new ones come.
-            boolean inPlace = !radioCountries.isEmpty() && !groups.isEmpty();
-            makeRadioDue(() -> {
-                if (!radioMode) busy.done("radio"); // TV again meanwhile: the stations load when Radio opens
-                else if (inPlace) refreshRadioInPlace();
-                else buildRadioGroups();
-            });
-        } else {
-            startTvLoad(true);
-        }
+        if (radioMode) refreshRadio();
+        else startTvLoad(true);
+    }
+
+    /** The stations are being refreshed: not a second time meanwhile, as with {@link #tvLoading}. */
+    private boolean radioRefreshing;
+
+    private void refreshRadio() {
+        if (radioRefreshing) return;
+        radioRefreshing = true;
+        if (bothRefreshed == null) busy.start("radio", I18n.t("Updating the stations…"));
+        List<Group> before = radioCountries;
+        makeRadioDue(() -> refreshRadioInPlace(before));
     }
 
     /** A random index, skipping the ones tried, recent failures, hidden region-locked ones and what is on screen already. */
@@ -9239,9 +9298,11 @@ public class MainActivity extends Activity {
         String json = statePrefs.getString("last", null);
         if (json == null) json = prefs.getString("last", null);
         if (json == null || (leftOff != null && !leftOff.optBoolean("playing"))) return;
-        boolean full = leftOff != null && leftOff.optBoolean("full") && !reopeningSettings;
-        // A start in full screen shows no preview. A screen built anew carries on, unless it was still starting.
-        if (!full && !(rebuilt && leftOff != null) && !on("startPreview", true)) return;
+        boolean full = leftOff != null && leftOff.optBoolean("full") && !staysInSettings();
+        // A start in full screen shows no preview. A screen built anew carries on, unless it was still starting, or
+        // paused: with the setting off nothing starts by itself (found by the review of 2026-12-29: another menu
+        // language started the preview that coming back had left paused).
+        if (!full && !(rebuilt && leftOff != null && !pausedBefore) && !on("startPreview", true)) return;
         try {
             Channel c = Channel.fromJsonWithStream(new JSONObject(json));
             if (c.sources.isEmpty()) return;
@@ -9286,11 +9347,14 @@ public class MainActivity extends Activity {
 
     /** Noted at once: Android forgets it as soon as the screen is up, and the lists load after that. */
     private boolean rebuilt;
+    /** The preview was paused then, whoever paused it: with Play the preview at start off it stays so. */
+    private boolean pausedBefore;
+    private static final String PAUSED = "paused";
 
     /** Only there when the screen is built anew, never for a start: see comesBack(). */
     @Override
     public Object onRetainNonConfigurationInstance() {
-        return Boolean.TRUE;
+        return paused ? PAUSED : "";
     }
 
     /** What was on screen when WorldTV was left, while it starts again; null otherwise. */
@@ -9354,7 +9418,7 @@ public class MainActivity extends Activity {
 
     /** Puts the highlight back on the row it was on. */
     private void reopenRow(JSONObject left) {
-        if (fullscreen || reopeningSettings || !left.has("row")) return;
+        if (fullscreen || staysInSettings() || !left.has("row")) return;
         if (channelAdapter.getCount() == 0) {
             focusChannelsWhenLoaded = true; // radio lists arrive a moment later
             return;
@@ -13258,23 +13322,13 @@ public class MainActivity extends Activity {
         List<Channel> playlist = new ArrayList<>();
         int playIndex = -1, sourceIndex;
         private final java.util.BitSet streamsFailed = new java.util.BitSet(); // this channel's, since somebody chose it
-        private long playingSince; // when the stream first played, or 0; later by the time it stood still since
-        private long stoodSince; // when the player last stopped by itself or lost the sound to another app, or 0 while it may play
+        private final PlayClock played = new PlayClock();
 
         /** How long the stream has played since it was loaded: not while it stood still. */
         private long playedMs() {
-            return playingSince == 0 ? 0 : (stoodSince > 0 ? stoodSince : SystemClock.elapsedRealtime()) - playingSince;
+            return played.playedMs(SystemClock.elapsedRealtime());
         }
 
-        /** The player stands still, or plays on: told of both ways that happens. */
-        private void noteStandstill() {
-            boolean still = player != null && (!player.getPlayWhenReady()
-                    || player.getPlaybackSuppressionReason() != Player.PLAYBACK_SUPPRESSION_REASON_NONE);
-            if (still == stoodSince > 0) return;
-            long now = SystemClock.elapsedRealtime();
-            if (!still && playingSince > 0) playingSince += now - stoodSince;
-            stoodSince = still ? now : 0;
-        }
         final PlayCounter playTime = new PlayCounter();
         boolean failed;
         /** It gave up while the TV had no network: tried again by itself when there is one (lookForNetwork). */
@@ -13492,7 +13546,7 @@ public class MainActivity extends Activity {
             String address = address();
             // One that has played as a media file is one: an error page it gets while it is loaded again is told as
             // that, and it keeps the tries a stream that has played is given.
-            if (address == null || playingSince > 0) return false;
+            if (address == null || played.began()) return false;
             boolean unrecognized = false;
             for (Throwable t = error.getCause(); t != null && !unrecognized; t = t.getCause() == t ? null : t.getCause()) {
                 unrecognized = t instanceof androidx.media3.exoplayer.source.UnrecognizedInputFormatException;
@@ -13525,7 +13579,7 @@ public class MainActivity extends Activity {
             player.setMediaSource(source);
             soundAskedAt = 0; // a stream starting isn't a pane being chosen
             stall.start(SystemClock.elapsedRealtime());
-            playingSince = 0;
+            played.reset();
             refused = 0;
             player.prepare();
             player.setPlayWhenReady(true);
@@ -13588,6 +13642,7 @@ public class MainActivity extends Activity {
             player.removeListener(this);
             player.release();
             player = null;
+            played.playing(false, SystemClock.elapsedRealtime()); // it is no longer listened to, and won't say so
             audible = false;
             recordPlayTime();
         }
@@ -13664,7 +13719,7 @@ public class MainActivity extends Activity {
             random.cancel();
             cancelTimers();
             forgetFailuresIfPlayed(); // now: the time until it plays on isn't time it played
-            playingSince = 0;
+            played.reset();
             stopPlayer();
             // A player that had stopped already (an error, with the stream about to be loaded again) tells of no change
             // that would hide it: it turned on over "Paused" for as long as the pause lasted.
@@ -13890,7 +13945,7 @@ public class MainActivity extends Activity {
          */
         private boolean decoderRenewed(long now) {
             // With nowhere to show it, a decoder's first picture waits, and isn't counted as one that came out.
-            boolean none = playingSince == 0 && surface.getHolder().getSurface().isValid()
+            boolean none = !played.began() && surface.getHolder().getSurface().isValid()
                     && givesNoPicture(player.getVideoDecoderCounters(), player.getTotalBufferedDuration());
             if (!stall.decoderStuck(now, none)) return false;
             log("No picture comes out of the TV's decoder: starting it again");
@@ -13919,7 +13974,7 @@ public class MainActivity extends Activity {
          * @return whether they were left out just now
          */
         private boolean leftSubtitlesOut(long now) {
-            if (subtitlesLeftOut || !stall.standsStill(now) || (playingSince == 0 && player.getTotalBufferedDuration() <= 0)
+            if (subtitlesLeftOut || !stall.standsStill(now) || (!played.began() && player.getTotalBufferedDuration() <= 0)
                     || !ownSubtitlesChosen(player.getCurrentTracks())) {
                 return false;
             }
@@ -14066,7 +14121,7 @@ public class MainActivity extends Activity {
             showFailedMarks(channel);
             if (this == active()) updateRadioStage();
             stopPlayer();
-            playingSince = 0; // the time its message stands there isn't time it played
+            played.reset(); // the next failure is judged by what plays then
             spinner.setVisibility(View.GONE);
             // Without a network nothing else would play either: this one stays (found in the review of 2026-12-28: it
             // went on through 15 channels, or 25 random ones, and the one that came back was whichever it had reached).
@@ -14095,7 +14150,7 @@ public class MainActivity extends Activity {
 
         /** The next stream to try ({@link MainActivity#backupStream}), or -1 when all have failed now. */
         private int nextStream() {
-            return backupStream(channel, sourceIndex, streamsFailed, streamsOnScreen(this), i -> stats.streamFailing(channel, i));
+            return backupStream(channel, sourceIndex, streamsFailed, () -> streamsOnScreen(this), i -> stats.streamFailing(channel, i));
         }
 
         private String failedMessage() {
@@ -14144,7 +14199,7 @@ public class MainActivity extends Activity {
                     }
                     logPlayed = true;
                     bufferingSince = 0;
-                    if (playingSince == 0) playingSince = now;
+                    played.begin();
                     stall.ready();
                     watch();
                     spinner.setVisibility(View.GONE);
@@ -14212,19 +14267,14 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onIsPlayingChanged(boolean isPlaying) {
+            played.playing(isPlaying, SystemClock.elapsedRealtime());
             recordPlayTime();
             updateKeepScreenOn();
         }
 
         @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-            noteStandstill();
             // After the player is done telling: a pause stops it.
             if (pausedItself(playWhenReady, reason)) ui.post(MainActivity.this::pausedByItself);
-        }
-
-        /** Another app has the sound for a moment (an assistant): the player waits by itself. */
-        @Override public void onPlaybackSuppressionReasonChanged(int reason) {
-            noteStandstill();
         }
 
         /** Another stream or channel: no song yet. */
@@ -14652,6 +14702,7 @@ public class MainActivity extends Activity {
 
     /** The addresses of the streams the panes play, but not {@code but}'s (or null: all of them). */
     private java.util.Set<String> streamsOnScreen(Pane but) {
+        if (but != null && !multiView()) return Collections.emptySet(); // asked at every tick of a stall
         java.util.Set<String> out = new java.util.HashSet<>();
         for (Pane p : panes) if (p != but && p.address() != null) out.add(p.address());
         return out;
@@ -14662,14 +14713,20 @@ public class MainActivity extends Activity {
      * same programs (the Guide's, when it was played from there: owner, 2026-12-21), then any other; within each, one
      * that worked the last time before one that didn't, in the channel's order after {@code from}. Not one that has
      * failed now, nor one another pane plays.
+     *
+     * @param onScreen the addresses the other panes play: asked for only when there is a stream they decide on, as a
+     *                 silent stream's is looked for each second
      */
-    static int backupStream(Channel c, int from, java.util.BitSet failedNow, java.util.Set<String> elsewhere,
+    static int backupStream(Channel c, int from, java.util.BitSet failedNow, java.util.function.Supplier<java.util.Set<String>> onScreen,
                             java.util.function.IntPredicate failedBefore) {
         int n = c.sources.size(), best = -1, bestRank = Integer.MAX_VALUE;
         String feed = from >= 0 && from < n ? c.sources.get(from).feed : null;
+        java.util.Set<String> elsewhere = null;
         for (int k = 1; k < n; k++) {
             int i = (from + k) % n;
-            if (failedNow.get(i) || elsewhere.contains(c.sources.get(i).url)) continue;
+            if (failedNow.get(i)) continue;
+            if (elsewhere == null) elsewhere = onScreen.get();
+            if (elsewhere.contains(c.sources.get(i).url)) continue;
             int rank = (feed != null && feed.equals(c.sources.get(i).feed) ? 0 : 2) + (failedBefore.test(i) ? 1 : 0);
             if (rank < bestRank) {
                 best = i;

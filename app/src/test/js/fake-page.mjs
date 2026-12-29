@@ -87,7 +87,7 @@ export function fakePage({fetch = () => new Promise(() => {}), hash = ''} = {}) 
         getElementById: id => byId[id] ??= element('div')};
     const globals = {document, fetch, location: {hash, reload() { log.reloaded++; }}, confirm: () => true,
         window: {addEventListener() {}, scrollTo() { log.scrolledToTop++; }},
-        Blob, MAX_BYTES: 1e6, ICON_TABLE: {'📺': ''}, // with none, every text would be cut into letters
+        Blob, MAX_BYTES: 1e6, CODE_DIGITS: 6, ICON_TABLE: {'📺': ''}, // with none, every text would be cut into letters
         setInterval(tick) { log.tick = tick; }, setTimeout, clearTimeout, AbortController};
     runInNewContext(script, globals); // includes the first poll
     return {globals, document, log, $: document.getElementById};

@@ -119,7 +119,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <p id='offt' translate='no'></p><button id='now'>{{Try now}}</button></div></div>
 <div id='lock'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'><h2>{{Enter the code from the TV}}</h2>
 <ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Enter the code you see there}}</li></ol>
-<p><input id='code' type='text' inputmode='numeric' autocomplete='off' autocorrect='off' spellcheck='false' data-1p-ignore data-lpignore='true' data-bwignore data-form-type='other' maxlength='CODE_DIGITS' aria-label='{{Code}}'></p><button id='unlock'>{{Continue}}</button><div id='lockMsg' role='status'></div></div></div>
+<p><input id='code' type='text' inputmode='numeric' autocomplete='off' autocorrect='off' spellcheck='false' data-1p-ignore data-lpignore='true' data-bwignore data-form-type='other' aria-label='{{Code}}'></p><button id='unlock'>{{Continue}}</button><div id='lockMsg' role='status'></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
 // The TV writes its icons as emojis: each is drawn as the TV's own picture for it, in the text's colour.
@@ -150,7 +150,7 @@ async function get(path,msg,options){
 // Until its answer is read, not only until it begins: the page isn't loaded again in between.
 const ask=(path,msg,body,signal)=>body?whileSending(()=>answer(path,msg,body)):answer(path,msg,body,signal);
 async function answer(path,msg,body,signal){
- const r=await get(path,msg,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{signal});
+ const r=await get(path,msg,body?{method:'POST',headers:{'Content-Type':'application/json'},body:typeof body==='string'?body:JSON.stringify(body)}:{signal});
  if(!r||r.status===403)return null;
  if(!r.ok){$(msg).textContent=FAILED;trouble[msg]=1;return null}
  try{const data=await r.json();
@@ -360,12 +360,13 @@ async function loadMine(signal){
    b.onclick=async()=>{if(!confirm(f('{{Remove %s from the TV?}}',c.name)))return;const r=await ask('/channels/remove','addMsg',{key:c.key});if(r){$('addMsg').textContent=r.ok?f('{{Removed %s}}',c.name):FAILED;loadMine()}};
    row.append(text,b);all.appendChild(row)}}}
 const WHY={link:'{{Enter a link that starts with http:// or https://}}',read:"{{Couldn't read that link}}",file:'{{No channels were found in that file.}}'};
-async function add(body,button){
- const m=$('addMsg'),name=$('name').value;body.radio=document.querySelector('[name=kind]:checked').value==='radio';body.name=name;
- button.disabled=true;m.textContent='{{Adding…}}';const d=await ask('/channels/add','addMsg',body);button.disabled=false;if(!d)return false;
+const kind=()=>document.querySelector('[name=kind]:checked').value==='radio';
+async function add(body,button,json=body){ // json: the same, written out already
+ const m=$('addMsg'),name=body.name;
+ button.disabled=true;m.textContent='{{Adding…}}';let d;try{d=await ask('/channels/add','addMsg',json)}finally{button.disabled=false}if(!d)return false;
  m.textContent=d.ok?(d.added===1?f('{{Added %s}}',d.name):f(body.radio?'{{Added %d stations}}':'{{Added %d channels}}',d.added)):WHY[d.error]||FAILED;
- if(d.ok){if($('name').value===name)$('name').value='';loadMine()}return d.ok||d.error==='file'} // whether what was given is done with
-$('add').onclick=async()=>{const link=$('link').value;if(await add({link:link.trim()},$('add'))&&$('link').value===link)$('link').value=''};
+ if(d.ok){if(name&&$('name').value===name)$('name').value='';loadMine()}return d.ok||d.error==='file'} // whether what was given is done with
+$('add').onclick=async()=>{const link=$('link').value;if(await add({link:link.trim(),name:$('name').value,radio:kind()},$('add'))&&$('link').value===link)$('link').value=''};
 for(const i of ['link','name'])$(i).onkeydown=e=>{if(e.key==='Enter')$('add').click()};
 // The browser's own file button speaks the browser's language: these are the page's.
 for(const id of ['list','file']){
@@ -376,11 +377,13 @@ function done(id,f){if($(id).files[0]===f){$(id).value='';$(id).onchange()}}
 // What a file holds, or null when the browser can't read it (moved or deleted since it was chosen).
 const READ="{{Couldn't read that file}}";
 async function read(f,as){try{return await f[as]()}catch(e){return null}}
-$('addFile').onclick=()=>whileSending(async()=>{const f=$('list').files[0];if(!f){$('addMsg').textContent='{{Choose a playlist file first.}}';return}
+// Once, and as what was chosen then: reading the file can take a while, and what is typed or chosen meanwhile is for the next one.
+$('addFile').onclick=()=>$('addFile').disabled||whileSending(async()=>{const f=$('list').files[0],radio=kind();if(!f){$('addMsg').textContent='{{Choose a playlist file first.}}';return}
  const stop=why=>{done('list',f);$('addMsg').textContent=why},large='{{That file is too large.}}';if(f.size>MAX_BYTES/2)return stop(large);
- const b=await read(f,'arrayBuffer');if(!b)return stop(READ);const playlist=asBytes(new Uint8Array(b));
- if(new Blob([JSON.stringify(playlist)]).size>MAX_BYTES-1000)return stop(large); // as it is sent, most letters outside English take twice their room
- $('name').value='';if(await add({playlist,bytes:true},$('addFile')))done('list',f)});
+ $('addFile').disabled=true;$('addMsg').textContent='{{Adding…}}';
+ try{const b=await read(f,'arrayBuffer');if(!b)return stop(READ);const body={playlist:asBytes(new Uint8Array(b)),bytes:true,name:'',radio},json=JSON.stringify(body);
+ if(new Blob([json]).size>MAX_BYTES)return stop(large); // as it is sent, most letters outside English take twice their room
+ if(await add(body,$('addFile'),json))done('list',f)}finally{$('addFile').disabled=false}});
 // A file's bytes, a character each: the TV reads them, as it reads a playlist from a link (older files aren't UTF-8).
 function asBytes(b){let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return s}
 
@@ -416,23 +419,31 @@ $('load').onclick=load;
 $('clear').onclick=async()=>{if(!confirm('{{Delete the crash reports and the log from the TV?}}'))return;
  const r=await get('/diagnostics/clear','diagMsg',{method:'POST'});if(r&&r.ok){await load();$('diagMsg').textContent='{{Deleted.}}'}};
 
-let offline=false,next=0,polling=false,locked=false;
+let offline=false,next=0,polling=null,locked=false;
+const WRONG="{{That code isn't right. Try again.}}";
 // The TV asks for its code before it tells this browser anything.
 function lock(on){if(on===locked)return;locked=on;document.body.classList.toggle('locked',on);
  if(on)$('code').focus();else{$('code').value='';$('lockMsg').textContent='';tab='';show()}} // Stats and Diagnostics ask again
-$('unlock').onclick=async()=>{const code=$('code').value.replace(/\\s/g,'');if(!code)return;$('unlock').disabled=true;
- try{const r=await fetch('/worldtv/unlock',{method:'POST',cache:'no-store',headers:{'X-WorldTV-Page':'1','Content-Type':'application/json'},body:JSON.stringify({code})});
-  if(r.ok){lock(false);poll()}else{$('lockMsg').textContent=r.status===429?'{{Too many wrong codes. Wait a minute, then try again.}}':"{{That code isn't right. Try again.}}";$('code').value='';$('code').focus()}}
- catch(e){$('lockMsg').textContent=LOST}finally{$('unlock').disabled=false}};
+// Pasted with spaces too: only its digits stay, and no more than it has. The box has no maxlength, which would cut it with them.
+$('code').oninput=()=>{const i=$('code'),code=i.value.replace(/\\D/g,'').slice(0,CODE_DIGITS);if(i.value!==code)i.value=code};
+$('unlock').onclick=async()=>{$('code').oninput();const code=$('code').value;if(code.length<CODE_DIGITS){if(code)$('lockMsg').textContent=WRONG;$('code').focus();return}$('unlock').disabled=true;$('lockMsg').textContent='';
+ const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);
+ try{const r=await fetch('/worldtv/unlock',{method:'POST',cache:'no-store',signal:stop.signal,headers:{'X-WorldTV-Page':'1','Content-Type':'application/json'},body:JSON.stringify({code})});
+  // A poll from before the code may still be answered that it isn't known: it is let go of.
+  if(r.ok){if(polling){polling.abort();polling=null}if((stale||offline)&&reload())return;offline=false;document.body.classList.remove('off');lock(false);poll()}
+  else if(r.status===404){if(!reload())poll()} // turned off on the TV meanwhile
+  else{$('lockMsg').textContent=r.status===429?'{{Too many wrong codes. Wait a minute, then try again.}}':WRONG;$('code').value='';$('code').focus()}}
+ catch(e){$('lockMsg').textContent=LOST}finally{clearTimeout(t);$('unlock').disabled=false}};
 $('code').onkeydown=e=>{if(e.key==='Enter')$('unlock').click()};
-async function poll(){if(polling)return;polling=true;const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);
- try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(r.status===404&&reload())return; // turned off on the TV, which says so then
-  if(r.status===401){if(offline)stale=true;offline=false;document.body.classList.remove('off');lock(true);return}if(!r.ok)throw 0;lock(false);const [s,c]=(await r.text()).split(' ');if(stale||offline){if(reload())return;offline=false;document.body.classList.remove('off')}
+async function poll(){if(polling)return;const stop=polling=new AbortController(),t=setTimeout(()=>stop.abort(),4000);
+ try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(polling!==stop)return;if(r.status===404&&reload())return; // turned off on the TV, which says so then
+  if(r.status===401){if(offline)stale=true;offline=false;document.body.classList.remove('off');lock(true);return}if(!r.ok)throw 0;const [s,c]=(await r.text()).split(' ');
+  if(stale||offline){if(reload())return;offline=false;document.body.classList.remove('off')}lock(false); // only then: it asks for Stats and Diagnostics again
   // Something changed on the TV: only that part is fetched. An open list here isn't redrawn under the finger.
   // Only successful loads advance revisions. Keep this poll active until both reads finish or time out.
   await Promise.all([s!==revision.settings&&!(picking&&picking===document.activeElement)&&loadSettings(stop.signal),
                      c!==revision.channels&&loadMine(stop.signal)])}
- catch(e){offline=true;document.body.classList.add('off')}finally{clearTimeout(t);polling=false;next=Date.now()+5000}}
+ catch(e){if(polling===stop){offline=true;document.body.classList.add('off')}}finally{clearTimeout(t);if(polling===stop){polling=null;next=Date.now()+5000}}}
 setInterval(()=>{if(document.hidden)return;const left=Math.max(0,Math.ceil((next-Date.now())/1000));
  if(offline){const t=polling||!left?'{{Trying to connect…}}':f('{{Trying again in %d s}}',left);if(differs('waiting',t))$('offt').textContent=t}
  if(!left)poll()},500);
@@ -452,8 +463,10 @@ show();poll();
             + "<h2>{{The companion website is turned off}}</h2><p>{{To use it, turn it on on the TV:}}</p>"
             + "<ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Turn on %s}}</li>"
             + "<li>{{Enter the code the TV shows when this page asks for it}}</li></ol><p>{{Once it's on, the companion website will load automatically}}</p>"
-            + "</div></div><script>setInterval(async()=>{if(document.hidden)return;"
-            + "try{if((await fetch('/worldtv/status',{cache:'no-store'})).status!==404)location.reload()}catch(e){}},5000)</script></body></html>";
+            + "</div></div><script>let asking=false;const look=async()=>{if(document.hidden||asking)return;asking=true;"
+            + "const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);" // one at a time: a TV that is gone may never answer
+            + "try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(r.ok||r.status===401)location.reload()}catch(e){}"
+            + "finally{clearTimeout(t);asking=false}};setInterval(look,5000);document.addEventListener('visibilitychange',look)</script></body></html>";
 
     /** A text of the page to be written in the menu language. */
     static final java.util.regex.Pattern TEXT = java.util.regex.Pattern.compile("\\{\\{(.+?)\\}\\}");

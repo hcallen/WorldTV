@@ -32,9 +32,112 @@ public class PlainErrorDeviceTest {
     public void serve() throws IOException {
         putBack = Reach.keepPlays();
         Reach.startOnTheMenu();
-        server = TestServer.start(r -> r.path.endsWith("page.m3u8")
+        server = TestServer.start(r -> r.path.endsWith("never.m3u8") && !goneNow ? neverAnswers() : r.path.endsWith("refuses.m3u8") ? refusesSlowly() : r.path.endsWith("page.m3u8")
                 ? TestServer.reply(200, "Content-Type: application/vnd.apple.mpegurl\r\n", "<html><body><h1>404 Not Found</h1></body></html>\n")
                 : TestServer.reply(404, "", ""), workers = Executors.newCachedThreadPool());
+    }
+
+    /** What never answered is gone now. */
+    private volatile boolean goneNow;
+
+    /** Three seconds for each refusal: the player, which asks four times, hasn't given up yet at the limit. */
+    private static byte[] refusesSlowly() {
+        android.os.SystemClock.sleep(3_000);
+        return TestServer.reply(403, "", "");
+    }
+
+    /** Takes the request and says nothing for as long as the test runs. */
+    private static byte[] neverAnswers() throws IOException {
+        try {
+            Thread.sleep(120_000);
+        } catch (InterruptedException e) {
+            // the test is over
+        }
+        throw new IOException("Nothing to say");
+    }
+
+    /**
+     * A stream given up at "Give up on a stream after" says that it took too long, one that fails by itself that it
+     * may be offline or blocked (owner, 2026-12-28). With two streams, one of each, waiting longer can still help.
+     */
+    @Test
+    public void aStreamThatTookTooLongSaysSoAndOneThatIsGoneSaysItMayBeOffline() throws Exception {
+        Runnable limit = Reach.keep(Reach.prefs("worldtv"), "set_stallSecs");
+        Reach.prefs("worldtv").edit().putString("set_stallSecs", "10").commit();
+        Channel slow = PanePlayers.channel(server, "audit-says-slow", "Never answers", "never.m3u8");
+        Channel gone = PanePlayers.channel(server, "audit-says-gone", "Isn't there", "gone.m3u8");
+        Channel both = PanePlayers.channel(server, "audit-says-both", "One of each", "never.m3u8");
+        both.sources.add(gone.sources.get(0));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            says(scenario, slow, "This channel took too long to load.\nTo wait longer, see ");
+            says(scenario, gone, "This channel isn't working right now.\nIt may be offline or blocked in your region.\n");
+            says(scenario, both, "This channel took too long to load.\nTo wait longer, see ");
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            limit.run();
+        }
+    }
+
+    /** A server that refuses, but takes its time over it, is no slow stream (found in the review of 2026-12-28). */
+    @Test
+    public void aStreamThatIsRefusedSlowlyIsntSaidToTakeTooLong() throws Exception {
+        Runnable limit = Reach.keep(Reach.prefs("worldtv"), "set_stallSecs");
+        Reach.prefs("worldtv").edit().putString("set_stallSecs", "10").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            says(scenario, PanePlayers.channel(server, "audit-says-refused", "Refuses slowly", "refuses.m3u8"),
+                    "This channel isn't working right now.\nIt may be offline or blocked in your region.");
+            assertTrue("the limit wasn't what ended it:\n" + Reach.logged(), Reach.waitUntil(() -> Reach.logged().contains("No data arrives: giving up on this stream  [Refuses slowly"), 5_000));
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            limit.run();
+        }
+    }
+
+    /**
+     * What failed before a stream had played for a while is forgotten when WorldTV was left and comes back, as when it
+     * breaks while it plays (found in the review of 2026-12-28): the slow stream of back then is tried again, and
+     * what is said goes by how the streams fail now.
+     */
+    @Test
+    public void aSlowStreamOfBeforeIsForgottenWhenWorldTvComesBack() throws Exception {
+        Runnable limit = Reach.keep(Reach.prefs("worldtv"), "set_stallSecs");
+        Reach.prefs("worldtv").edit().putString("set_stallSecs", "10").commit();
+        java.util.concurrent.ExecutorService others = Executors.newCachedThreadPool();
+        ServerSocket good = PanePlayers.serve("hls/muxed", others);
+        Channel c = PanePlayers.channel(server, "audit-slow-then-back", "Slow, then back", "never.m3u8");
+        c.sources.add(PanePlayers.channel(good, "x", "x", "index.m3u8").sources.get(0));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(c), 0, true));
+            assertTrue("its second stream never played", Reach.waitFor(scenario, PanePlayers::playing, 40_000));
+            scenario.onActivity(a -> {
+                assertTrue("the first wasn't slow", (Boolean) Reach.field(Reach.call(a, "active"), "failedSlow"));
+                Reach.set(Reach.call(a, "active"), "playingSince", android.os.SystemClock.elapsedRealtime() - StallWatch.PLAYED_A_WHILE_MS - 1_000);
+            });
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+            good.close(); // both are gone now
+            goneNow = true;
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+            says(scenario, "This channel isn't working right now.\nIt may be offline or blocked in your region.", c.name);
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            limit.run();
+            good.close();
+            others.shutdownNow();
+        }
+    }
+
+    private static void says(ActivityScenario<MainActivity> scenario, Channel c, String start) {
+        scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(c), 0, true));
+        says(scenario, start, c.name);
+    }
+
+    private static void says(ActivityScenario<MainActivity> scenario, String start, String name) {
+        assertTrue(name + ": never given up", Reach.waitFor(scenario, a -> (Boolean) Reach.field(Reach.call(a, "active"), "failed"), 60_000));
+        String text = Reach.read(scenario, a -> ((android.widget.TextView) Reach.field(Reach.call(a, "active"), "status")).getText().toString());
+        assertTrue(name + " says: " + text, text.startsWith(start));
     }
 
     @After

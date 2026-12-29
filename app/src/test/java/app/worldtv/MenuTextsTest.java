@@ -246,26 +246,30 @@ public class MenuTextsTest {
     }
 
     /**
-     * What is said of a channel that can't be played ends with where a slow one can be given longer (owner,
-     * 2026-12-28), named as Settings names it; not when that is at its longest, nor with no network.
+     * What is said of a channel that can't be played goes by why (owner, 2026-12-28): one that failed may be offline
+     * or blocked; one given up at the limit took too long, with where to give it longer, named as Settings names it
+     * (not when that is at its longest). With no network neither is said.
      */
     @Test
-    public void aChannelThatFailsTellsWhereToGiveItLonger() {
-        assertEquals("This channel isn't working right now.\nIt may be offline, blocked in your region, or taking too long to load.\n"
-                        + "To wait longer, see ⚙ Settings → Playback → Give up on a stream after",
-                MainActivity.failedText(false, false, 15, false));
-        assertEquals("This station isn't working right now.\nIt may be offline, blocked in your region, or taking too long to load.\n"
-                        + "To wait longer, see ⚙ Settings → Playback → Give up on a stream after"
-                        + "\n\nPress ▲ or ▼ for another one.",
-                MainActivity.failedText(true, false, 25, true));
-        assertEquals("at its longest there is nothing longer to choose, and it isn't said to take too long",
-                "This channel isn't working right now.\nIt may be offline or blocked in your region.\n\nPress ▲ or ▼ for another one.",
-                MainActivity.failedText(false, false, 40, true));
-        assertEquals("Network issues detected.\nPlayback resumes when the network is back.", MainActivity.failedText(false, true, 15, true));
+    public void aChannelThatFailsTellsWhy() {
+        String path = "⚙ Settings → Playback → Give up on a stream after", next = "\n\nPress ▲ or ▼ for another one.",
+                still = "\n\nIt still may not work after adjusting your settings.";
+        assertEquals("given up by an error: nothing about waiting", "This channel isn't working right now.\nIt may be offline or blocked in your region.",
+                MainActivity.failedText(false, false, false, 15, false));
+        assertEquals("This station isn't working right now.\nIt may be offline or blocked in your region." + next,
+                MainActivity.failedText(true, false, false, 15, true));
+        assertEquals("given up at the limit: nothing about being offline", "This channel took too long to load.\nTo wait longer, see " + path + still,
+                MainActivity.failedText(false, false, true, 15, false));
+        assertEquals("This station took too long to load.\nTo wait longer, see " + path + still + next, MainActivity.failedText(true, false, true, 25, true));
+        assertEquals("at its longest there is nothing longer to choose", "This channel took too long to load." + next,
+                MainActivity.failedText(false, false, true, 40, true));
+        for (boolean slow : new boolean[]{false, true}) {
+            assertEquals("Network issues detected.\nPlayback resumes when the network is back.", MainActivity.failedText(false, true, slow, 15, true));
+        }
         I18n.set("de");
-        String german = MainActivity.failedText(false, false, 10, false);
-        assertEquals("Dieser Sender funktioniert gerade nicht.\nEr ist evtl. offline, in deiner Region gesperrt oder lädt zu lange.\n"
-                + "Um länger zu warten, siehe ⚙ Einstellungen → Wiedergabe → Stream aufgeben nach", german);
+        assertEquals("Dieser Sender hat zu lange zum Laden gebraucht.\n"
+                + "Um länger zu warten, siehe ⚙ Einstellungen → Wiedergabe → Stream aufgeben nach\n\n"
+                + "Auch nach dem Anpassen der Einstellungen funktioniert es evtl. nicht.", MainActivity.failedText(false, false, true, 10, false));
     }
 
     /** "2 of 4 streams": Hindi names the whole first. */

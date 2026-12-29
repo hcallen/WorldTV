@@ -1441,24 +1441,29 @@ public class MainActivity extends Activity {
     static final int LONGEST_STALL_SECS = 40;
 
     /**
-     * What a pane says of a channel or station that can't be played. It may be taking too long to load, and where
-     * to let it take longer follows (owner, 2026-12-28: "It may be offline, blocked in your region, or slow to start.
-     * To increase the wait duration, see: <settings location>", then "instead of "slow to start", say "taking too
-     * long to load"" "update it to "To wait longer before giving up, see <settings location>"" and last "shorten the error text
-     * instructions by removing the "before giving up" part"), unless that is at its longest already: then it says neither. With
-     * no network it only says so.
+     * What a pane says of a channel or station that can't be played, by why it was given up (owner, 2026-12-28: "one
+     * for the channel being offline/not available in your region and another for when the stream reaches the give up
+     * after limit"). One that took too long also says where to let it take longer, and that this may not help
+     * (owner: "It still may not work after adjusting your settings"), unless that is at its longest
+     * already. With no network it only says so.
      *
-     * @param stallSecs what "Give up on a stream after" is set to
+     * @param slow      it, or one of its streams, was given up at "Give up on a stream after"
+     * @param stallSecs what that is set to
      * @param another   in full screen, where ▲ and ▼ go to another one
      */
-    static String failedText(boolean radio, boolean offline, int stallSecs, boolean another) {
+    static String failedText(boolean radio, boolean offline, boolean slow, int stallSecs, boolean another) {
         if (offline) return I18n.t("Network issues detected.\nPlayback resumes when the network is back.");
-        String says = stallSecs < LONGEST_STALL_SECS
-                ? I18n.t(radio ? "This station isn't working right now.\nIt may be offline, blocked in your region, or taking too long to load."
-                : "This channel isn't working right now.\nIt may be offline, blocked in your region, or taking too long to load.")
-                + "\n" + I18n.f("To wait longer, see %s", settingsPath("Playback", "Give up on a stream after"))
-                : I18n.t(radio ? "This station isn't working right now.\nIt may be offline or blocked in your region."
-                : "This channel isn't working right now.\nIt may be offline or blocked in your region.");
+        String says;
+        if (slow) {
+            says = I18n.t(radio ? "This station took too long to load." : "This channel took too long to load.");
+            if (stallSecs < LONGEST_STALL_SECS) {
+                says += "\n" + I18n.f("To wait longer, see %s", settingsPath("Playback", "Give up on a stream after"))
+                        + "\n\n" + I18n.t("It still may not work after adjusting your settings.");
+            }
+        } else {
+            says = I18n.t(radio ? "This station isn't working right now.\nIt may be offline or blocked in your region."
+                    : "This channel isn't working right now.\nIt may be offline or blocked in your region.");
+        }
         return says + (another ? "\n\n" + I18n.t("Press ▲ or ▼ for another one.") : "");
     }
 
@@ -13061,6 +13066,16 @@ public class MainActivity extends Activity {
         boolean failed;
         /** It gave up while the TV had no network: tried again by itself when there is one (lookForNetwork). */
         boolean failedOffline;
+        /** One of the streams tried since somebody chose the channel was given up for taking too long. */
+        private boolean failedSlow;
+        /** The stream being given up right now reached "Give up on a stream after"; failover takes it in. */
+        private boolean tookTooLong;
+        /**
+         * The stream's server answered, with a refusal, and has sent nothing since. The player asks a few times more
+         * before it tells of it: with a server that takes seconds for each, the limit is reached first (found in the
+         * review of 2026-12-28), and such a stream isn't slow, it is off or blocked.
+         */
+        private boolean refused;
         private boolean recorded; // whether the channel has been added to Recent yet
         String track; // the stream's own title, such as a radio station's song
         String trackArtwork; // optional album artwork URL sent by the stream for the current song
@@ -13194,7 +13209,7 @@ public class MainActivity extends Activity {
             }
             sourceIndex = stream;
             streamsFailed.clear();
-            failed = failedOffline = false;
+            failed = failedOffline = failedSlow = false;
             options.startOver();
             status(null);
             if (paused) { // playing something here ends the pause for all
@@ -13232,7 +13247,17 @@ public class MainActivity extends Activity {
         /** Carries on after WorldTV was off screen. */
         void resume() {
             if (failed) status(failedMessage()); // a skip to the next channel ended when WorldTV was left
-            else if (channel != null) load();
+            else if (channel != null) {
+                forgetFailuresIfPlayed();
+                load();
+            }
+        }
+
+        /** The stream played for a while: the channel's others, also those that failed back then, get their turn again. */
+        private void forgetFailuresIfPlayed() {
+            if (playingSince == 0 || SystemClock.elapsedRealtime() - playingSince < StallWatch.PLAYED_A_WHILE_MS) return;
+            streamsFailed.clear();
+            failedSlow = false;
         }
 
         /** The channel's stream this pane plays, or is trying to. */
@@ -13284,6 +13309,7 @@ public class MainActivity extends Activity {
             soundAskedAt = 0; // a stream starting isn't a pane being chosen
             stall.start(SystemClock.elapsedRealtime());
             playingSince = 0;
+            refused = false;
             player.prepare();
             player.setPlayWhenReady(true);
             WholePictures.forgetTextError(player); // a subtitle error of the stream before isn't this one's
@@ -13387,6 +13413,18 @@ public class MainActivity extends Activity {
         private long soundAskedAt;
 
         private final AnalyticsListener analytics = new AnalyticsListener() {
+            @Override public void onLoadError(AnalyticsListener.EventTime time, androidx.media3.exoplayer.source.LoadEventInfo load,
+                                              androidx.media3.exoplayer.source.MediaLoadData data, IOException error, boolean canceled) {
+                // Subtitles that can't be had say nothing of the stream itself.
+                if (awaited == null && data.trackType != C.TRACK_TYPE_TEXT
+                        && error instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) refused = true;
+            }
+
+            @Override public void onLoadCompleted(AnalyticsListener.EventTime time, androidx.media3.exoplayer.source.LoadEventInfo load,
+                                                  androidx.media3.exoplayer.source.MediaLoadData data) {
+                if (awaited == null && data.trackType != C.TRACK_TYPE_TEXT) refused = false;
+            }
+
             /** For diagnostics: how long a pane chosen in multi-view took to be heard. */
             @Override public void onAudioPositionAdvancing(AnalyticsListener.EventTime time, long playoutStartSystemTimeMs) {
                 if (soundAskedAt == 0) return;
@@ -13580,6 +13618,7 @@ public class MainActivity extends Activity {
             if (leftSubtitlesOut(now)) step = StallWatch.Step.WAIT; // it gets its time again, without them
             if (step == StallWatch.Step.FAIL) {
                 log("No data arrives: giving up on this stream");
+                tookTooLong = !refused;
                 failover();
                 return;
             }
@@ -13741,6 +13780,8 @@ public class MainActivity extends Activity {
             cancelTimers();
             boolean blame = !blameless;
             blameless = false;
+            boolean slow = tookTooLong;
+            tookTooLong = false;
             if (channel == null || failed) return;
             // Without a network nothing is tried in its place, neither another quality, another of its streams nor
             // another channel: it only says so, and plays when the network is back (owner, 2026-12-28: "with no
@@ -13752,8 +13793,8 @@ public class MainActivity extends Activity {
                 return;
             }
             if (blame) noteStreamFailed(channel, sourceIndex);
-            // This one played for a while before it broke: the others, also those that failed back then, get their turn.
-            if (playingSince > 0 && SystemClock.elapsedRealtime() - playingSince >= StallWatch.PLAYED_A_WHILE_MS) streamsFailed.clear();
+            forgetFailuresIfPlayed();
+            failedSlow |= slow; // with several streams, waiting longer may help as soon as one of them was slow
             if (online) streamsFailed.set(sourceIndex);
             int backup = online ? nextStream() : -1;
             if (backup >= 0) {
@@ -13816,7 +13857,7 @@ public class MainActivity extends Activity {
 
         private String failedMessage() {
             if (channel == null) return "";
-            return failedText(channel.radio, failedOffline, settingInt("stallSecs", DEFAULT_STALL_SECS), fullscreen && !multiView());
+            return failedText(channel.radio, failedOffline, failedSlow, settingInt("stallSecs", DEFAULT_STALL_SECS), fullscreen && !multiView());
         }
 
         /** The message says how to go on, which differs between the guide, full screen and multi-view. */

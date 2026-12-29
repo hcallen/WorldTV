@@ -581,6 +581,7 @@ final class I18n {
         m("Looking for other TVs…", "Buscando otros televisores…", "Recherche d'autres TV…", "Suche nach anderen Fernsehern…", "Procurando outras TVs…", "Ricerca di altre TV…");
         m("No other TVs found", "No se encontraron otros televisores", "Aucune autre TV trouvée", "Keine anderen Fernseher gefunden", "Nenhuma outra TV encontrada", "Nessun'altra TV trovata");
         m("Open WorldTV on the other TV on your home network.", "Abre WorldTV en el otro televisor de tu red doméstica.", "Ouvrez WorldTV sur l'autre TV de votre réseau domestique.", "Öffne WorldTV auf dem anderen Fernseher im Heimnetz.", "Abra o WorldTV na outra TV da sua rede doméstica.", "Apri WorldTV sull'altra TV della rete di casa.");
+        m("VPN detected. Turn off your VPN before attempting to sync.", "Se detectó una VPN. Desactiva tu VPN antes de intentar sincronizar.", "VPN détecté. Désactivez votre VPN avant d'essayer de synchroniser.", "VPN erkannt. Schalte dein VPN aus, bevor du zu synchronisieren versuchst.", "VPN detectada. Desative sua VPN antes de tentar sincronizar.", "VPN rilevata. Disattiva la tua VPN prima di provare a sincronizzare.");
         m("Scan again", "Buscar de nuevo", "Rechercher à nouveau", "Erneut suchen", "Procurar de novo", "Cerca di nuovo");
         m("Copy from %s to this TV", "Copiar de %s a este televisor", "Copier de %s vers cette TV", "Von %s auf diesen Fernseher kopieren", "Copiar de %s para esta TV", "Copia da %s a questa TV");
         m("Send this TV's setup to %s", "Enviar la configuración de este televisor a %s", "Envoyer la configuration de cette TV à %s", "Einrichtung dieses Fernsehers an %s senden", "Enviar a configuração desta TV para %s", "Invia la configurazione di questa TV a %s");
@@ -867,6 +868,7 @@ final class I18n {
         m("Added %d stations", "Se añadieron %d emisoras", "%d stations ajoutées", "%d Radiosender hinzugefügt", "%d estações adicionadas", "%d stazioni aggiunte");
         m("Enter a link that starts with http:// or https://", "Escribe un enlace que empiece por http:// o https://", "Saisissez un lien commençant par http:// ou https://", "Gib einen Link ein, der mit http:// oder https:// beginnt", "Digite um link que comece com http:// ou https://", "Inserisci un link che inizi con http:// o https://");
         m("Couldn't read that link", "No se pudo leer ese enlace", "Impossible de lire ce lien", "Dieser Link konnte nicht gelesen werden", "Não foi possível ler esse link", "Impossibile leggere quel link");
+        m("Couldn't read that file", "No se pudo leer ese archivo", "Impossible de lire ce fichier", "Diese Datei konnte nicht gelesen werden", "Não foi possível ler esse arquivo", "Impossibile leggere quel file");
         m("Removed %s", "Eliminado: %s", "Supprimé : %s", "Entfernt: %s", "Removido: %s", "Rimosso: %s");
 
 

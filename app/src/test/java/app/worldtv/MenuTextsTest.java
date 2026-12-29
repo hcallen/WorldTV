@@ -118,6 +118,7 @@ public class MenuTextsTest {
         out.put("buildSettings: secs", new String[0]); // translated already
         out.put("buildSettings: newLabels", new String[0]); // translated already ("%d days")
         out.put("buildSettings: primeTimes", new String[0]); // times of day, written as in the menu language
+        for (String sync : new String[]{"showSync: TvSync.VPN_ON", "startSync: TvSync.VPN_ON"}) out.put(sync, new String[]{TvSync.VPN_ON});
         for (String row : new String[]{"fillOptions: TRACK_ROWS", "tracksChanged: TRACK_ROWS"}) out.put(row, MainActivity.TRACK_ROWS);
         Set<String> layouts = new java.util.TreeSet<>(Arrays.asList(MultiLayout.choices(2)));
         layouts.addAll(Arrays.asList(MultiLayout.choices(4)));

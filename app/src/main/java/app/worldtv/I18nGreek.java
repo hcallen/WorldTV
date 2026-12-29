@@ -189,6 +189,7 @@ final class I18nGreek {
         g("Looking for other TVs…", "Αναζήτηση άλλων τηλεοράσεων…");
         g("No other TVs found", "Δεν βρέθηκαν άλλες τηλεοράσεις");
         g("Open WorldTV on the other TV on your home network.", "Άνοιξε το WorldTV στην άλλη τηλεόραση του οικιακού σου δικτύου.");
+        g("VPN detected. Turn off your VPN before attempting to sync.", "Εντοπίστηκε VPN. Απενεργοποίησε το VPN σου πριν δοκιμάσεις να συγχρονίσεις.");
         g("Scan again", "Νέα αναζήτηση");
         g("Copy from %s to this TV", "Αντιγραφή από την «%s» σε αυτή την τηλεόραση");
         g("Send this TV's setup to %s", "Αποστολή της διαμόρφωσης αυτής της τηλεόρασης στην «%s»");
@@ -475,6 +476,7 @@ final class I18nGreek {
         g("Added %d stations", "Προστέθηκαν %d σταθμοί");
         g("Enter a link that starts with http:// or https://", "Πληκτρολόγησε έναν σύνδεσμο που αρχίζει με http:// ή https://");
         g("Couldn't read that link", "Δεν ήταν δυνατή η ανάγνωση του συνδέσμου");
+        g("Couldn't read that file", "Δεν ήταν δυνατή η ανάγνωση αυτού του αρχείου");
         g("Removed %s", "Αφαιρέθηκε: %s");
 
         // ---- On-screen key hints

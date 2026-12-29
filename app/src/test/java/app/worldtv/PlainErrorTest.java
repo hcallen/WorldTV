@@ -142,10 +142,27 @@ public class PlainErrorTest {
             StallWatch first = new StallWatch();
             first.start(0);
             for (int t = 1; t <= s[1]; t++) {
-                assertEquals(s[0] + " s, at " + t, t == s[1] ? StallWatch.Step.FAIL : StallWatch.Step.WAIT, first.check(t * 1000L, 0, s[0] * 1000L, true));
+                assertEquals(s[0] + " s, at " + t, t == s[1] ? StallWatch.Step.FAIL : StallWatch.Step.WAIT, first.check(t * 1000L, 0, s[0] * 1000L, () -> true));
             }
             assertTrue(first.waitedLongest());
         }
+    }
+
+    /** Whether there is another stream is looked up only once that decides: each time goes through all of them and how they failed. */
+    @Test
+    public void theNextStreamIsLookedForOnlyWhenItIsNeeded() {
+        int[] asked = {0};
+        java.util.function.BooleanSupplier backup = () -> ++asked[0] > 0;
+        StallWatch silent = new StallWatch(), sends = new StallWatch();
+        silent.start(0);
+        sends.start(0);
+        for (int t = 1; t <= 11; t++) {
+            assertEquals(StallWatch.Step.WAIT, silent.check(t * 1000L, 0, 15_000, backup));
+            assertEquals(StallWatch.Step.WAIT, sends.check(t * 1000L, t, 15_000, backup));
+        }
+        assertEquals("while there is time left", 0, asked[0]);
+        assertEquals(StallWatch.Step.FAIL, silent.check(12_000, 0, 15_000, backup));
+        assertEquals(1, asked[0]);
     }
 
     /** What a stream sent isn't forgotten when it is loaded again (its decoder started again) before it ever played. */

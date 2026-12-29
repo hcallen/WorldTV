@@ -144,7 +144,9 @@ async function get(path,msg,options){
  const sends=options&&options.method==='POST';if(sends)sending++;if(!options||!options.signal)delete trouble[msg];
  try{const r=await fetch('/worldtv'+path,Object.assign({cache:'no-store'},options,{headers:Object.assign({'X-WorldTV-Page':'1'},options&&options.headers)}));
  if(r.status===403){$(msg).textContent=REFUSED;trouble[msg]=1}return r}catch(e){$(msg).textContent=LOST;trouble[msg]=1;poll();return null}finally{if(sends)sending--}}
-async function ask(path,msg,body,signal){
+// Until its answer is read, not only until it begins: the page isn't loaded again in between.
+const ask=(path,msg,body,signal)=>body?whileSending(()=>answer(path,msg,body)):answer(path,msg,body,signal);
+async function answer(path,msg,body,signal){
  const r=await get(path,msg,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{signal});
  if(!r||r.status===403)return null;
  if(!r.ok){$(msg).textContent=FAILED;trouble[msg]=1;return null}
@@ -305,6 +307,7 @@ async function change(path,body,done){
  $('setMsg').textContent='';const d=await ask(path,'setMsg',body);
  if(d)$('setMsg').textContent=d.ok?done||'':FAILED;drawn.settings='';await loadSettings();next=Date.now()+1500}
 
+const VPN='{{VPN detected. Turn off your VPN before attempting to sync.}}'; // a VPN on the TV is what stops it
 function syncBusy(busy){
  $('findTvs').disabled=busy;
  for(const button of $('peers').querySelectorAll('button'))button.disabled=busy}
@@ -315,7 +318,7 @@ async function findTvs(){
   const d=await ask('/sync/find','syncMsg',{});if(!d)return;
   if(!d.peers){$('syncMsg').textContent='{{A search is already running. Try again in a moment.}}';return}
   $('findTvs').textContent='{{Scan again}}';
-  $('syncMsg').textContent=d.peers.length?'{{This TV}} · '+d.name:'{{No other TVs found. Open WorldTV on both TVs and scan again.}}';
+  $('syncMsg').textContent=d.peers.length?'{{This TV}} · '+d.name:d.vpn?VPN:'{{No other TVs found. Open WorldTV on both TVs and scan again.}}';
   for(const peer of d.peers){
    const row=el('div',undefined,'hrow'),info=el('div');
    info.append(own(el('b',peer.name)),el('p',[peer.model!==peer.name?peer.model:'',peer.address,'{{Groups}}: '+peer.groups].filter(Boolean).join(' · ')));
@@ -335,7 +338,7 @@ async function copyTv(local,peer,direction){
   const d=await ask('/sync/copy','syncMsg',{id:peer.id,direction});if(!d)return;
   const messages={done:send?'{{Setup sent.}}':'{{Setup copied. WorldTV is reloading.}}',declined:f('{{%s declined}}',peer.name),
    no_answer:f('{{No answer from %s}}',peer.name),busy:'{{A TV is busy. Try again in a moment.}}',missing:'{{Scan again to find this TV.}}',
-   cancelled:'{{Sync cancelled.}}',failed:f("{{Couldn't sync with %s}}",peer.name)};
+   cancelled:'{{Sync cancelled.}}',vpn:VPN,failed:f("{{Couldn't sync with %s}}",peer.name)};
   $('syncMsg').textContent=messages[d.result]||FAILED;
   if(d.result==='done')$('peers').replaceChildren()
  }finally{$('cancelSync').hidden=true;syncBusy(false)}}
@@ -355,19 +358,26 @@ async function loadMine(signal){
    row.append(text,b);all.appendChild(row)}}}
 const WHY={link:'{{Enter a link that starts with http:// or https://}}',read:"{{Couldn't read that link}}",file:'{{No channels were found in that file.}}'};
 async function add(body,button){
- const m=$('addMsg');body.radio=document.querySelector('[name=kind]:checked').value==='radio';body.name=$('name').value;
+ const m=$('addMsg'),name=$('name').value;body.radio=document.querySelector('[name=kind]:checked').value==='radio';body.name=name;
  button.disabled=true;m.textContent='{{Adding…}}';const d=await ask('/channels/add','addMsg',body);button.disabled=false;if(!d)return false;
  m.textContent=d.ok?(d.added===1?f('{{Added %s}}',d.name):f(body.radio?'{{Added %d stations}}':'{{Added %d channels}}',d.added)):WHY[d.error]||FAILED;
- if(d.ok){$('name').value='';loadMine()}return d.ok}
-$('add').onclick=async()=>{if(await add({link:$('link').value.trim()},$('add')))$('link').value=''};
+ if(d.ok){if($('name').value===name)$('name').value='';loadMine()}return d.ok||d.error==='file'} // whether what was given is done with
+$('add').onclick=async()=>{const link=$('link').value;if(await add({link:link.trim()},$('add'))&&$('link').value===link)$('link').value=''};
 for(const i of ['link','name'])$(i).onkeydown=e=>{if(e.key==='Enter')$('add').click()};
 // The browser's own file button speaks the browser's language: these are the page's.
 for(const id of ['list','file']){
  $(id+'-pick').onclick=()=>$(id).click();
  $(id).onchange=()=>{const f=$(id).files[0],name=$(id+'-name');name.translate=!f;name.textContent=f?f.name:'{{No file chosen}}'}}
-$('addFile').onclick=async()=>{const f=$('list').files[0];if(!f){$('addMsg').textContent='{{Choose a playlist file first.}}';return}
- if(f.size>MAX_BYTES/2){$('addMsg').textContent='{{That file is too large.}}';return}
- $('name').value='';if(await whileSending(async()=>add({playlist:asBytes(new Uint8Array(await f.arrayBuffer())),bytes:true},$('addFile')))){$('list').value='';$('list').onchange()}};
+// A file that was sent, or can't be, is let go of: it would hold the page back like one still to send. Not another one chosen meanwhile.
+function done(id,f){if($(id).files[0]===f){$(id).value='';$(id).onchange()}}
+// What a file holds, or null when the browser can't read it (moved or deleted since it was chosen).
+const READ="{{Couldn't read that file}}";
+async function read(f,as){try{return await f[as]()}catch(e){return null}}
+$('addFile').onclick=()=>whileSending(async()=>{const f=$('list').files[0];if(!f){$('addMsg').textContent='{{Choose a playlist file first.}}';return}
+ const stop=why=>{done('list',f);$('addMsg').textContent=why},large='{{That file is too large.}}';if(f.size>MAX_BYTES/2)return stop(large);
+ const b=await read(f,'arrayBuffer');if(!b)return stop(READ);const playlist=asBytes(new Uint8Array(b));
+ if(new Blob([JSON.stringify(playlist)]).size>MAX_BYTES-1000)return stop(large); // as it is sent, most letters outside English take twice their room
+ $('name').value='';if(await add({playlist,bytes:true},$('addFile')))done('list',f)});
 // A file's bytes, a character each: the TV reads them, as it reads a playlist from a link (older files aren't UTF-8).
 function asBytes(b){let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return s}
 
@@ -379,10 +389,11 @@ const day=()=>{const d=new Date(),two=n=>String(n).padStart(2,'0');return d.getF
 $('save').onclick=()=>download('/backup.json','worldtv-backup-'+day()+'.json','backupMsg');
 $('export').onclick=()=>download('/diagnostics.txt','worldtv-diagnostics-'+day()+'.txt','diagMsg');
 $('restore').onclick=async()=>{const f=$('file').files[0],m=$('backupMsg');if(!f){m.textContent='{{Choose a backup file first.}}';return}
- if(f.size>MAX_BYTES){m.textContent='{{That file is too large.}}';return}
+ if(f.size>MAX_BYTES){done('file',f);m.textContent='{{That file is too large.}}';return}
  if(!confirm('{{Replace the setup on the TV with this backup?}}'))return;m.textContent='{{Uploading…}}';
- const r=await whileSending(async()=>get('/restore','backupMsg',{method:'POST',headers:{'Content-Type':'application/json'},body:await f.text()}));
- if(r&&r.ok){$('file').value='';$('file').onchange()}
+ const body=await whileSending(()=>read(f,'text'));if(body===null){done('file',f);m.textContent=READ;return}
+ const r=await get('/restore','backupMsg',{method:'POST',headers:{'Content-Type':'application/json'},body});
+ if(r&&(r.ok||r.status===400))done('file',f);
  if(r&&r.status!==403)m.textContent=r.ok?'{{Restored. WorldTV is reloading on the TV.}}':'{{That file could not be restored.}}'};
 
 async function load(){const d=await ask('/diagnostics.json','diagMsg');if(!d)return;

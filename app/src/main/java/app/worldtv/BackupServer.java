@@ -609,7 +609,8 @@ final class BackupServer {
                     }
                     if (!running || Thread.currentThread().isInterrupted()) return;
                     peers = found;
-                    reply = new JSONObject().put("name", host.name()).put("peers", rows).toString();
+                    reply = new JSONObject().put("name", host.name()).put("peers", rows)
+                            .put("vpn", found.isEmpty() && TvSync.vpnInTheWay()).toString();
                 } finally {
                     finding.set(false); // over before the reply goes out: the page may look again the moment it has it
                 }

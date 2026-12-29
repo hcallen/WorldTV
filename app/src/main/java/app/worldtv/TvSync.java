@@ -59,7 +59,10 @@ final class TvSync {
     }
 
     /** What the other TV said. */
-    enum Result { DONE, DECLINED, NO_ANSWER, BUSY, FAILED }
+    enum Result { DONE, DECLINED, NO_ANSWER, BUSY, FAILED, VPN }
+
+    /** Said when a VPN on this TV is what stops a sync, in the owner's words (2026-12-29). */
+    static final String VPN_ON = "VPN detected. Turn off your VPN before attempting to sync.";
 
     /** A question from another TV, waiting for someone to answer it on this one. */
     static final class Question {
@@ -104,7 +107,7 @@ final class TvSync {
         Result send(Peer peer, String myName, JSONObject backupToSend) {
             HttpURLConnection c = null;
             try {
-                if (!mayReach(peer.ip, peer.port)) return Result.FAILED; // a VPN was switched on since it was found
+                if (!mayReach(peer.ip, peer.port)) return overVpn(peer.ip) ? Result.VPN : Result.FAILED; // switched on since it was found
                 JSONObject body = new JSONObject().put("from", myName);
                 if (backupToSend != null) body.put("backup", backupToSend);
                 byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
@@ -203,12 +206,12 @@ final class TvSync {
 
     /** The WorldTV at this address, or null. */
     static Peer probe(String ip, int port) {
+        if (!mayReach(ip, port)) return null; // first: not even a connection is made over a VPN
         try (Socket s = new Socket(java.net.Proxy.NO_PROXY)) {
             s.connect(new InetSocketAddress(ip, port), 400);
         } catch (Exception e) {
             return null;
         }
-        if (!mayReach(ip, port)) return null;
         HttpURLConnection c = null;
         try {
             c = open(ip, port, HELLO, 1000, 2000);
@@ -277,13 +280,64 @@ final class TvSync {
 
     /** Whether this TV would reach an address by the network it is on: asked of the system, nothing is sent. */
     private static boolean mayReach(String ip, int port) {
-        try (java.net.DatagramSocket way = new java.net.DatagramSocket()) {
-            InetAddress to = InetAddress.getByName(ip);
-            way.connect(to, port);
-            return allowed.test(to, way.getLocalAddress());
-        } catch (IOException | RuntimeException noWay) {
+        InetAddress own = ownAddressTo(ip, port);
+        try {
+            return own != null && allowed.test(InetAddress.getByName(ip), own);
+        } catch (IOException notAnAddress) {
             return false;
         }
+    }
+
+    /** This TV's address that the system would use to reach another one, or null: nothing is sent. */
+    private static InetAddress ownAddressTo(String ip, int port) {
+        try (java.net.DatagramSocket way = new java.net.DatagramSocket()) {
+            way.connect(InetAddress.getByName(ip), port);
+            return way.getLocalAddress();
+        } catch (IOException | RuntimeException noWay) {
+            return null;
+        }
+    }
+
+    /** Whether an address of this TV's is a VPN's; tests put another in its place. */
+    static java.util.function.Predicate<InetAddress> ofVpn = own -> {
+        try {
+            NetworkInterface at = NetworkInterface.getByInetAddress(own);
+            return at != null && BackupServer.isVpn(at.getName());
+        } catch (IOException notTold) {
+            return false;
+        }
+    };
+
+    /** Whether this TV would reach an address through a VPN. */
+    private static boolean overVpn(String ip) {
+        InetAddress own = ownAddressTo(ip, BackupServer.DEFAULT_PORT);
+        return own != null && ofVpn.test(own);
+    }
+
+    /**
+     * Whether a VPN on this TV is what keeps other TVs from being found: the home network is reached through it. One
+     * that leaves the home network alone stops nothing, and without a home network turning it off wouldn't help.
+     */
+    static boolean vpnInTheWay() {
+        return vpnInTheWay(BackupServer.syncIp());
+    }
+
+    /** @param self this TV's address at home, or null */
+    static boolean vpnInTheWay(String self) {
+        return isIpv4(self) && overVpn(neighbour(self));
+    }
+
+    /**
+     * An address next to this TV's, in its network however small that is, whether or not anything has it. Not one that
+     * is often the router's: a VPN that only blocks ads may take what is sent there, and nothing else.
+     */
+    static String neighbour(String self) {
+        int dot = self.lastIndexOf('.') + 1, own = Integer.parseInt(self.substring(dot));
+        for (int other = 1; other < 4; other++) {
+            int at = own ^ other;
+            if (at > 1 && at < 254) return self.substring(0, dot) + at;
+        }
+        return self; // never: of four in a row, two at most are left out
     }
 
     /** Whether an address is in the same network as another one, whose first {@code prefix} bits are the network's. */

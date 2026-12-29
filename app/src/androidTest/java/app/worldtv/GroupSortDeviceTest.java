@@ -701,6 +701,42 @@ public class GroupSortDeviceTest {
         }
     }
 
+    /**
+     * A stream that stops working under a limit is tried again without it: what it played stays watched while it may
+     * play on, and is taken back once it is given up (found by the audit of 2026-12-29: it was lost at the first try).
+     */
+    @Test
+    public void whatPlayedBeforeATryAtFullQualityIsLostOnlyWhenThatFailsToo() throws Exception {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serve("hls/muxed", workers);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Channel c = PanePlayers.channel(server, "sort-test-limit", "Tried without its limit", "index.m3u8");
+            scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(c), 0, true));
+            assertTrue("never played", Reach.waitFor(scenario, PanePlayers::playing, 40_000));
+            scenario.onActivity(a -> {
+                Stats stats = (Stats) Reach.field(a, "stats");
+                Object pane = Reach.call(a, "active");
+                PlayCounter counter = (PlayCounter) Reach.field(pane, "playTime");
+                counter.record(stats, 1_000, c, null, null, true);
+                counter.record(stats, 21_000, null, null, null, true);
+                long before = stats.timeWatched(c);
+                assertTrue(before >= 20_000);
+                Reach.set(Reach.field(pane, "options"), "autoLimit", 500_000);
+                Reach.call(pane, "failover");
+                assertFalse("it is tried again", (boolean) Reach.field(pane, "failed"));
+                assertEquals(1, stats.timesWatched(c));
+                assertTrue(stats.timeWatched(c) + " ms of " + before, stats.timeWatched(c) >= before);
+                Reach.call(pane, "failover");
+                assertTrue("nothing is left to try", (boolean) Reach.field(pane, "failed"));
+                assertEquals(0, stats.timesWatched(c));
+                assertEquals(0, stats.timeWatched(c));
+            });
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
     /** However it stopped and is started again, 40 seconds watched before stay watched when the stream fails after it. */
     @Test
     public void whatWasWatchedBeforeAStopStaysWatchedHoweverItStartsAgain() throws Exception {

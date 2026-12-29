@@ -187,6 +187,7 @@ final class I18nAsia {
         a("Looking for other TVs…", "正在查找其他电视…", "他のテレビを探しています…", "다른 TV를 찾는 중…", "दूसरे टीवी खोजे जा रहे हैं…", "Đang tìm TV khác…", "กำลังค้นหาทีวีเครื่องอื่น…", "Mencari TV lain…");
         a("No other TVs found", "未找到其他电视", "他のテレビが見つかりません", "다른 TV를 찾지 못했습니다", "कोई दूसरा टीवी नहीं मिला", "Không tìm thấy TV khác", "ไม่พบทีวีเครื่องอื่น", "TV lain tidak ditemukan");
         a("Open WorldTV on the other TV on your home network.", "请在家庭网络中的另一台电视上打开 WorldTV。", "ホームネットワーク上のもう一台のテレビで WorldTV を開いてください。", "홈 네트워크의 다른 TV에서 WorldTV를 여세요.", "होम नेटवर्क के दूसरे टीवी पर WorldTV खोलें।", "Mở WorldTV trên TV kia trong mạng gia đình.", "เปิด WorldTV บนทีวีอีกเครื่องในเครือข่ายบ้าน", "Buka WorldTV di TV lain di jaringan rumah.");
+        a("VPN detected. Turn off your VPN before attempting to sync.", "检测到 VPN。请先关闭 VPN，再尝试同步。", "VPN が検出されました。VPN をオフにしてから同期してください。", "VPN이 감지되었습니다. 동기화하기 전에 VPN을 끄세요.", "VPN का पता चला। सिंक करने से पहले अपना VPN बंद करें।", "Đã phát hiện VPN. Hãy tắt VPN trước khi thử đồng bộ.", "ตรวจพบ VPN ปิด VPN ของคุณก่อนลองซิงค์", "VPN terdeteksi. Matikan VPN Anda sebelum mencoba menyinkronkan.");
         a("Scan again", "重新查找", "もう一度探す", "다시 찾기", "फिर से खोजें", "Tìm lại", "ค้นหาอีกครั้ง", "Cari lagi");
         a("Copy from %s to this TV", "从 %s 复制到此电视", "%s からこのテレビにコピー", "%s에서 이 TV로 복사", "%s से इस टीवी पर कॉपी करें", "Sao chép từ %s sang TV này", "คัดลอกจาก %s มายังทีวีนี้", "Salin dari %s ke TV ini");
         a("Send this TV's setup to %s", "将此电视的设置发送到 %s", "このテレビの設定一式を %s に送る", "이 TV의 설정을 %s(으)로 보내기", "इस टीवी का सेटअप %s पर भेजें", "Gửi thiết lập của TV này sang %s", "ส่งการตั้งค่าของทีวีนี้ไปยัง %s", "Kirim pengaturan TV ini ke %s");
@@ -522,6 +523,7 @@ final class I18nAsia {
         a("Added %d stations", "已添加 %d 个电台", "%d 局を追加しました", "방송국 %d개를 추가했습니다", "%d स्टेशन जोड़े गए", "Đã thêm %d đài", "เพิ่ม %d สถานีแล้ว", "%d stasiun ditambahkan");
         a("Enter a link that starts with http:// or https://", "请输入以 http:// 或 https:// 开头的链接", "http:// または https:// で始まるリンクを入力してください", "http:// 또는 https://로 시작하는 링크를 입력하세요", "http:// या https:// से शुरू होने वाला लिंक डालें", "Nhập liên kết bắt đầu bằng http:// hoặc https://", "ใส่ลิงก์ที่ขึ้นต้นด้วย http:// หรือ https://", "Masukkan tautan yang diawali http:// atau https://");
         a("Couldn't read that link", "无法读取该链接", "そのリンクを読み込めませんでした", "해당 링크를 읽을 수 없습니다", "वह लिंक पढ़ा नहीं जा सका", "Không đọc được liên kết đó", "อ่านลิงก์นั้นไม่ได้", "Tautan itu tidak dapat dibaca");
+        a("Couldn't read that file", "无法读取该文件", "そのファイルを読み込めませんでした", "해당 파일을 읽지 못했습니다", "वह फ़ाइल पढ़ी नहीं जा सकी", "Không thể đọc tệp đó", "อ่านไฟล์นั้นไม่ได้", "Tidak dapat membaca file itu");
         a("Removed %s", "已移除：%s", "削除しました：%s", "삭제됨: %s", "हटाया गया: %s", "Đã xóa: %s", "ลบแล้ว: %s", "Dihapus: %s");
 
 

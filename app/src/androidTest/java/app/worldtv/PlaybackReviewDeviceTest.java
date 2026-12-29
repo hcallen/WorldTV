@@ -84,6 +84,93 @@ public class PlaybackReviewDeviceTest {
         return path.substring(1, Math.max(1, path.lastIndexOf('/')));
     }
 
+    /**
+     * While the player stands still (another app took the sound), that isn't time played; what played before it still
+     * is, also once it plays on (found in the reviews of 2026-12-29).
+     */
+    @Test
+    public void standingStillIsNoTimePlayed() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> still = stream("still");
+            for (boolean played : new boolean[]{false, true}) {
+                scenario.onActivity(a -> Reach.call(a, "play", still, 0, true));
+                playsAt(scenario, "still");
+                scenario.onActivity(a -> {
+                    Object pane = pane(a);
+                    java.util.BitSet failed = (java.util.BitSet) Reach.field(pane, "streamsFailed");
+                    failed.set(1);
+                    if (played) earlier(pane, "playingSince");
+                    ((Player) Reach.field(pane, "player")).setPlayWhenReady(false);
+                    earlier(pane, "playingSince"); // it stands still for over a minute
+                    earlier(pane, "stoodSince");
+                    long ms = (long) Reach.call(pane, "playedMs");
+                    assertEquals("while it stands still, after " + ms, played, ms >= StallWatch.PLAYED_A_WHILE_MS);
+                    Reach.call(pane, "playAgain");
+                    ms = (long) Reach.call(pane, "playedMs");
+                    assertEquals("once it plays on, after " + ms, played, ms >= StallWatch.PLAYED_A_WHILE_MS);
+                    Reach.call(pane, "halt", "Paused");
+                    assertEquals("whether the other stream gets its turn again", !played, failed.get(1));
+                });
+            }
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
+    /** That moment was a minute and a second earlier. */
+    private static void earlier(Object pane, String moment) {
+        Reach.set(pane, moment, (long) Reach.field(pane, moment) - StallWatch.PLAYED_A_WHILE_MS - 1_000);
+    }
+
+    /** Stopped by itself, then by an error: it is loaded again in a moment, and has to play then. */
+    @Test
+    public void whatIsLoadedAgainInAMomentPlaysOnComingBack() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> again = stream("again");
+            scenario.onActivity(a -> Reach.call(a, "play", again, 0, true));
+            playsAt(scenario, "again");
+            scenario.onActivity(a -> {
+                Player player = (Player) Reach.field(pane(a), "player");
+                player.setPlayWhenReady(false);
+                player.stop();
+                Reach.call(pane(a), "playAgain");
+                assertFalse("nothing is to be loaded", player.getPlayWhenReady());
+                Reach.set(pane(a), "pendingReload", (Runnable) () -> { });
+                Reach.call(pane(a), "playAgain");
+                assertTrue(player.getPlayWhenReady());
+                PanePlayers.stop(a);
+            });
+        }
+    }
+
+    /**
+     * One given up because it took too long still says so after WorldTV was left for a minute: that message names the
+     * setting that helps (found in the review of 2026-12-29).
+     */
+    @Test
+    public void whyItFailedIsStillSaidAfterTimeAway() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> slow = stream("slow");
+            scenario.onActivity(a -> Reach.call(a, "play", slow, 0, true));
+            playsAt(scenario, "slow");
+            String[] why = new String[1];
+            scenario.onActivity(a -> {
+                Reach.set(pane(a), "tookTooLong", true);
+                Reach.call(pane(a), "failover");
+                assertTrue((boolean) Reach.field(pane(a), "failed"));
+                why[0] = said(a);
+                long since = (long) Reach.field(pane(a), "playingSince"); // a minute goes by
+                if (since > 0) Reach.set(pane(a), "playingSince", since - StallWatch.PLAYED_A_WHILE_MS);
+            });
+            assertTrue(why[0], why[0].contains("too long"));
+            scenario.moveToState(Lifecycle.State.CREATED);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            assertEquals(why[0], Reach.read(scenario, PlaybackReviewDeviceTest::said));
+        }
+    }
+
     /** Whether the server was asked for anything of this folder. */
     private boolean askedFor(String folder) {
         synchronized (asked) {
@@ -379,6 +466,41 @@ public class PlaybackReviewDeviceTest {
             });
         } finally {
             own.shutdownNow();
+        }
+    }
+
+    /**
+     * Streams that failed get their turn again once another has played for a minute. The time WorldTV was left for
+     * isn't time it played (found by the audit of 2026-12-29: a minute away was enough).
+     */
+    @Test
+    public void timeAwayIsNoTimePlayed() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            for (boolean played : new boolean[]{false, true}) {
+                scenario.onActivity(a -> {
+                    try {
+                        Reach.call(a, "play", stream("away" + played), 0, true);
+                    } catch (IOException e) {
+                        throw new AssertionError(e);
+                    }
+                });
+                playsAt(scenario, "away" + played);
+                scenario.onActivity(a -> {
+                    ((java.util.BitSet) Reach.field(pane(a), "streamsFailed")).set(1);
+                    if (played) Reach.set(pane(a), "playingSince", SystemClock.elapsedRealtime() - StallWatch.PLAYED_A_WHILE_MS - 1_000);
+                });
+                scenario.moveToState(Lifecycle.State.CREATED);
+                scenario.onActivity(a -> {
+                    long since = (long) Reach.field(pane(a), "playingSince"); // a minute goes by
+                    if (since > 0) Reach.set(pane(a), "playingSince", since - StallWatch.PLAYED_A_WHILE_MS);
+                });
+                scenario.moveToState(Lifecycle.State.RESUMED);
+                playsAt(scenario, "away" + played);
+                assertEquals(played ? "played for a minute before" : "only away for a minute", !played,
+                        Reach.read(scenario, a -> ((java.util.BitSet) Reach.field(pane(a), "streamsFailed")).get(1)));
+            }
+            scenario.onActivity(PanePlayers::stop);
         }
     }
 

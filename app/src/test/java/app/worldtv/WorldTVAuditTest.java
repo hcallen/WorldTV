@@ -2197,10 +2197,46 @@ public class WorldTVAuditTest {
             assertNull(TvSync.probe("127.0.0.1", port));
             assertEquals(TvSync.Result.FAILED, new TvSync.Call().send(peer(port), "Me", null));
             assertEquals("nothing is sent there", java.util.Collections.emptyList(), asked);
+            try (java.net.ServerSocket silent = new java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))) {
+                silent.setSoTimeout(500);
+                assertNull(TvSync.probe("127.0.0.1", silent.getLocalPort()));
+                org.junit.Assert.assertThrows("not even a connection is made", java.net.SocketTimeoutException.class, silent::accept);
+                ways.remove(ways.size() - 1);
+            }
             assertEquals("by the address the system would use", java.util.Arrays.asList("127.0.0.1 from 127.0.0.1", "127.0.0.1 from 127.0.0.1"), ways);
         } finally {
             TvSync.allowed = was;
             other.close();
+        }
+    }
+
+    /** Only a VPN that is in the way is told of: when the home network is reached through it, not when there is none. */
+    @Test
+    public void aVpnThatStopsASyncIsNamed() throws Exception {
+        java.util.function.Predicate<java.net.InetAddress> was = TvSync.ofVpn;
+        java.util.function.BiPredicate<java.net.InetAddress, java.net.InetAddress> rule = TvSync.allowed;
+        MemoryPrefs a = new MemoryPrefs();
+        BackupServer local = new BackupServer(a, new BackupRestore(a, new Stats(a)), tv("Local", null, null), null);
+        try {
+            int port = local.start(0);
+            TvSync.ofVpn = own -> false;
+            assertFalse(TvSync.vpnInTheWay("127.0.0.1"));
+            assertFalse(browserSync(port, "find", new JSONObject()).getBoolean("vpn"));
+            TvSync.allowed = (from, own) -> false;
+            assertEquals("not a VPN's doing", TvSync.Result.FAILED, new TvSync.Call().send(peer(port), "Me", null));
+            TvSync.ofVpn = own -> true;
+            assertTrue("the home network is reached through it", TvSync.vpnInTheWay("127.0.0.1"));
+            assertFalse("no home network: turning the VPN off wouldn't help", TvSync.vpnInTheWay(null));
+            String[][] next = {{"192.168.1.2", "192.168.1.3"}, {"192.168.1.1", "192.168.1.3"}, {"192.168.1.3", "192.168.1.2"},
+                    {"192.168.1.130", "192.168.1.131"}, {"192.168.1.254", "192.168.1.252"}, {"192.168.1.252", "192.168.1.253"}};
+            for (String[] n : next) assertEquals("in its network, and not the router", n[1], TvSync.neighbour(n[0]));
+            assertEquals(TvSync.Result.VPN, new TvSync.Call().send(peer(port), "Me", null));
+            org.junit.Assume.assumeNotNull(BackupServer.syncIp());
+            assertTrue("the website is told", browserSync(port, "find", new JSONObject()).getBoolean("vpn"));
+        } finally {
+            TvSync.ofVpn = was;
+            TvSync.allowed = rule;
+            local.stop();
         }
     }
 

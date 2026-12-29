@@ -168,6 +168,36 @@ public class GroupSortTest {
         assertEquals(5, st.timesWatched(c));
     }
 
+    /** Played past midnight on New Year's Eve and then given up: taken back from each year what was added to it. */
+    @Test
+    public void aStreamThatFailsAfterMidnightAtNewYearIsTakenBackFromBothYears() {
+        java.util.function.LongSupplier was = Stats.clock;
+        java.util.Calendar midnight = java.util.Calendar.getInstance();
+        midnight.clear();
+        midnight.set(2026, java.util.Calendar.JANUARY, 1);
+        long[] at = {midnight.getTimeInMillis() - 60_000};
+        try {
+            Stats.clock = () -> at[0];
+            Channel c = tv("Off the air");
+            c.country = "US";
+            Stats st = new Stats(new Fakes.MemoryPrefs());
+            PlayCounter pane = new PlayCounter();
+            pane.chosen();
+            pane.record(st, 1_000_000, c, null, null, true);
+            pane.record(st, 1_020_000, c, null, null, true); // 20 s in 2025
+            at[0] = midnight.getTimeInMillis() + 10_000;
+            pane.record(st, 1_035_000, null, null, null, true); // 15 s in 2026
+            assertEquals(20_000, (long) st.countriesBy(2025, 1).get(0).getValue());
+            assertEquals(15_000, (long) st.countriesBy(2026, 1).get(0).getValue());
+            assertTrue(pane.failed(st, c, null));
+            assertEquals(0, st.timeWatched(c));
+            assertEquals("the year before", 0, st.countriesBy(2025, 1).size());
+            assertEquals(0, st.countriesBy(2026, 1).size());
+        } finally {
+            Stats.clock = was;
+        }
+    }
+
     /**
      * A stream given up as not working wasn't watched, though it "played" for more than ten seconds: a short clip in
      * place of a channel that is off the air, a picture that stood still (owner, 2026-12-28). One that played for a

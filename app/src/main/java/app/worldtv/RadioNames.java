@@ -124,15 +124,40 @@ final class RadioNames {
                 if (!still.isEmpty()) askAll(still);
             }
         }
-        // Also one that was made before its stream told, for another list that was loading meanwhile.
+        return told(stations, true); // also one made before its stream told, for another list that was loading meanwhile
+    }
+
+    /**
+     * These stations under the names told by now. One whose stream is in the list already, under a name that could be
+     * read, is left out once its own is told: the directory lists some streams more than once.
+     *
+     * @param unreadable whether those whose name still can't be read stay
+     */
+    private static List<Channel> told(List<Channel> stations, boolean unreadable) {
         List<Channel> out = null;
+        java.util.Set<String> links = null;
         for (int i = 0; i < stations.size(); i++) {
-            Channel c = stations.get(i), named = unreadable(c.name) ? c.named() : c;
-            if (named == c) continue;
-            if (out == null) out = new ArrayList<>(stations);
-            out.set(i, named);
+            Channel c = stations.get(i), now = c;
+            boolean stays = true;
+            if (!listed(c)) {
+                now = c.named();
+                stays = listed(now) || unreadable;
+                if (now != c && !c.sources.isEmpty()) {
+                    if (links == null) links = links(stations);
+                    stays = links.add(c.sources.get(0).url);
+                }
+            }
+            if (out == null && (now != c || !stays)) out = new ArrayList<>(stations.subList(0, i));
+            if (out != null && stays) out.add(now);
         }
-        return out == null ? stations : out;
+        return out == null ? stations : out; // nearly every list
+    }
+
+    /** The streams of those whose name can be read. */
+    private static java.util.Set<String> links(List<Channel> stations) {
+        java.util.Set<String> links = new java.util.HashSet<>();
+        for (Channel c : stations) if (listed(c) && !c.sources.isEmpty()) links.add(c.sources.get(0).url);
+        return links;
     }
 
     /** Whether a station is shown in the lists, and counted. */
@@ -145,13 +170,7 @@ final class RadioNames {
      * all, and one whose stream told its name since the list was kept is shown under that. Nothing is asked here.
      */
     static List<Channel> listed(List<Channel> stations) {
-        List<Channel> out = null;
-        for (int i = 0; i < stations.size(); i++) {
-            Channel c = stations.get(i), now = listed(c) ? c : c.named();
-            if (out == null && (now != c || !listed(now))) out = new ArrayList<>(stations.subList(0, i));
-            if (out != null && listed(now)) out.add(now);
-        }
-        return out == null ? stations : out; // nearly every list is whole
+        return told(stations, false);
     }
 
     private static synchronized boolean due(Channel c) {

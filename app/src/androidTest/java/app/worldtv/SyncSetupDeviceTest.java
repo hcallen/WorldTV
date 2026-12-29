@@ -90,4 +90,38 @@ public class SyncSetupDeviceTest {
             assertTrue("no Recent: " + setup.names(), !setup.has("recents"));
         }
     }
+
+    /** The line under the title of the list on screen. */
+    private static String listSays(MainActivity a) {
+        TextView hint = (TextView) Reach.field(a, "listPickerHint");
+        return hint.isShown() ? hint.getText().toString() : "";
+    }
+
+    /** A VPN on this TV that stops a sync is named: in the list of TVs, and when a copy is started. */
+    @Test
+    public void aVpnInTheWayIsNamed() {
+        java.util.function.Predicate<java.net.InetAddress> vpn = TvSync.ofVpn;
+        java.util.function.BiPredicate<java.net.InetAddress, java.net.InetAddress> rule = TvSync.allowed;
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            TvSync.allowed = (from, own) -> false; // no TV is found, whichever are on
+            TvSync.ofVpn = own -> true;
+            scenario.onActivity(a -> Reach.call(a, "showSync", new TextView(a)));
+            assertTrue("the list says: " + Reach.read(scenario, SyncSetupDeviceTest::listSays),
+                    Reach.waitFor(scenario, a -> listSays(a).equals(TvSync.VPN_ON), 20_000));
+            scenario.onActivity(a -> Reach.call(a, "hideListPicker"));
+            java.util.List<String> said = Reach.messages(scenario, () -> scenario.onActivity(a -> {
+                TvSync.Peer peer = new TvSync.Peer();
+                peer.ip = otherTv.getInetAddress().getHostAddress();
+                peer.port = otherTv.getLocalPort();
+                peer.name = "Other TV";
+                a.startSync(peer, true, new TextView(a));
+            }));
+            assertTrue(said.toString(), said.contains(TvSync.VPN_ON));
+            assertTrue("nothing goes there: " + asked, asked.isEmpty());
+        } finally {
+            TvSync.ofVpn = vpn;
+            TvSync.allowed = rule;
+        }
+    }
 }

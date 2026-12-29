@@ -739,12 +739,14 @@ final class RadioRepository {
 
     /** @param wanted asked while another one's answer is waited for: a letter gone past waits no longer */
     private List<String> marks(java.util.function.BooleanSupplier wanted) throws IOException {
+        if (!wanted.getAsBoolean()) throw left();
         try {
             while (!marking.tryLock(200, java.util.concurrent.TimeUnit.MILLISECONDS)) if (!wanted.getAsBoolean()) throw left();
         } catch (InterruptedException e) {
             throw cancelled();
         }
         try {
+            if (!wanted.getAsBoolean()) throw left(); // since; from here on they are asked for whole: every later jump uses them
             List<String> had;
             synchronized (this) {
                 had = marks;
@@ -834,6 +836,7 @@ final class RadioRepository {
             Integer found = starts.get(letter);
             if (found != null) return found;
         }
+        if (!wanted.getAsBoolean()) throw left(); // the marks may have taken a while
         int part = partFor(marks, letter) * PAGE;
         List<String> within = new ArrayList<>();
         within.add(""); // the part's own start is before the letter
@@ -938,6 +941,7 @@ final class RadioRepository {
                 while (true) {
                     told = tellFrom(told, listener);
                     if (ended || told >= want) return;
+                    if (!listener.wanted()) throw left();
                     if (needsEnd()) readEnd();
                     else readPart();
                     if (ended || !needsEnd()) list();
@@ -970,6 +974,7 @@ final class RadioRepository {
          * first {@code told}, as {@link #load}): they belong above the ones listed.
          */
         synchronized void loadBefore(int told, PageListener listener) throws IOException {
+            if (!listener.wanted()) throw left();
             try {
                 if (!started) readPart();
                 else if (low > 0) readBefore();
@@ -986,8 +991,14 @@ final class RadioRepository {
          * them say nothing: a part too early or too late is read on from, a few parts at most.
          */
         synchronized void reach(char letter) throws IOException {
+            reach(letter, () -> true);
+        }
+
+        /** @param wanted asked before each part: a letter gone past, or a list left, downloads no more of them */
+        synchronized void reach(char letter, java.util.function.BooleanSupplier wanted) throws IOException {
             try {
                 for (int parts = 0; parts < 6; parts++) {
+                    if (!wanted.getAsBoolean()) throw left();
                     boolean earlier = false, there = false;
                     for (Channel c : listed) {
                         if (LetterJump.before(LetterJump.letter(c.name), letter)) earlier = true;
@@ -1054,7 +1065,7 @@ final class RadioRepository {
         /** Those of a list that aren't held yet. */
         private List<Channel> unseen(List<Channel> part) {
             List<Channel> fresh = new ArrayList<>();
-            for (Channel c : part) if (seen.add(c.sources.get(0).url)) fresh.add(c);
+            for (Channel c : part) if (RadioRepository.unseen(c, seen)) fresh.add(c);
             return fresh;
         }
 
@@ -1771,11 +1782,28 @@ final class RadioRepository {
     /** @param wanted which of them are taken (see {@link #severalSearches}), or null for all */
     private static List<Channel> stations(JSONArray a, Set<String> seen, Map<String, String> same, java.util.function.Predicate<Channel> wanted) {
         List<Channel> out = new ArrayList<>();
+        boolean unreadable = false;
         for (int i = 0; i < a.length(); i++) {
             Channel c = station(a.optJSONObject(i), same);
-            if (c != null && (wanted == null || wanted.test(c)) && seen.add(c.sources.get(0).url)) out.add(c);
+            if (c == null || wanted != null && !wanted.test(c) || !unseen(c, seen)) continue;
+            out.add(c);
+            unreadable |= !RadioNames.listed(c);
         }
-        return RadioNames.named(out);
+        if (!unreadable) return out; // nearly every reply
+        out.removeIf(c -> !RadioNames.listed(c) && seen.contains(c.sources.get(0).url)); // its other entry came after it
+        List<Channel> named = RadioNames.named(out);
+        for (Channel c : named) if (RadioNames.listed(c)) seen.add(c.sources.get(0).url); // those told now stand for their stream too
+        return named;
+    }
+
+    /**
+     * Whether a station is the first of its stream, which it stands for from now on. One whose name can't be read
+     * doesn't: it isn't listed, and the directory may have the same stream under a name that can (found by the audit
+     * of 2026-12-29: neither was listed).
+     */
+    private static boolean unseen(Channel c, Set<String> seen) {
+        String url = c.sources.get(0).url;
+        return RadioNames.listed(c) ? seen.add(url) : !seen.contains(url) && seen.add("unreadable " + url);
     }
 
     /**

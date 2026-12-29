@@ -174,6 +174,34 @@ public class RadioNamesTest {
         assertTrue("one with nothing to leave out is the same list", RadioNames.listed(whole) == whole);
     }
 
+    /**
+     * The directory lists some streams twice. An entry whose name can't be read doesn't stand for its stream when the
+     * other's can, whichever comes first and in whichever part (found by the audit of 2026-12-29: neither was listed).
+     */
+    @Test
+    public void aStreamIsListedByItsEntryWithAReadableName() throws Exception {
+        JSONObject lost = row("lost", "??? ???", "/silent"), good = row("good", "Radio Good", "/silent");
+        for (JSONObject[] order : new JSONObject[][]{{lost, good}, {good, lost}}) {
+            JSONArray both = new JSONArray().put(order[0]).put(order[1]);
+            assertEquals("in one part", java.util.Arrays.asList("Radio Good"), Fakes.names(RadioNames.listed(RadioRepository.stations(both, new HashSet<>(), new HashMap<>()))));
+            HashSet<String> seen = new HashSet<>();
+            List<Channel> parts = new ArrayList<>(RadioRepository.stations(new JSONArray().put(order[0]), seen, new HashMap<>()));
+            parts.addAll(RadioRepository.stations(new JSONArray().put(order[1]), seen, new HashMap<>()));
+            assertEquals("in two", java.util.Arrays.asList("Radio Good"), Fakes.names(RadioNames.listed(parts)));
+        }
+        // The stream tells a name after all: still listed once.
+        HashSet<String> seen = new HashSet<>();
+        List<Channel> kept = new ArrayList<>(RadioRepository.stations(new JSONArray().put(lost), seen, new HashMap<>()));
+        kept.addAll(RadioRepository.stations(new JSONArray().put(good), seen, new HashMap<>()));
+        tells.put("/silent", "Told Later");
+        now += RadioNames.AGAIN_MS + 1000;
+        assertEquals(java.util.Arrays.asList("Radio Good"), Fakes.names(RadioNames.listed(RadioNames.named(kept))));
+        seen = new HashSet<>();
+        kept = new ArrayList<>(RadioRepository.stations(new JSONArray().put(lost), seen, new HashMap<>()));
+        kept.addAll(RadioRepository.stations(new JSONArray().put(good), seen, new HashMap<>()));
+        assertEquals("told when it came", java.util.Arrays.asList("Told Later"), Fakes.names(RadioNames.listed(kept)));
+    }
+
     /** One that couldn't be reached is asked again an hour later, not a day: its server may only have been busy. */
     @Test
     public void aStreamThatCouldntBeAskedIsAskedAgainSooner() throws Exception {

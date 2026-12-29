@@ -223,17 +223,18 @@ final class StallWatch {
         return waitedLongest;
     }
 
-    /** {@link #check(long, long, long, boolean)} of a channel's only stream, or its last. */
+    /** {@link #check(long, long, long, java.util.function.BooleanSupplier)} of a channel's only stream, or its last. */
     Step check(long now, long buffered, long capMs) {
-        return check(now, buffered, capMs, false);
+        return check(now, buffered, capMs, () -> false);
     }
 
     /**
      * @param buffered how much of the stream is loaded ahead of where it stands; any change counts as data arriving
      * @param capMs    the longest wait the person chose ("Give up on a stream after")
-     * @param backup   whether the channel has another stream to try
+     * @param backup   whether the channel has another stream to try: asked only when that decides, as each second it
+     *                 went through all of them and how they failed before
      */
-    Step check(long now, long buffered, long capMs, boolean backup) {
+    Step check(long now, long buffered, long capMs, java.util.function.BooleanSupplier backup) {
         if (!buffering) return Step.WAIT;
         if (now - lastSeen > 3_000) {
             // Not checked for a while (stopped, then resumed): start the wait over.
@@ -249,7 +250,7 @@ final class StallWatch {
         // stream to try: the backup comes as soon as it always did (owner, the same day).
         sent |= buffered > 0;
         boolean nothingYet = !played && !sent;
-        boolean stuck = (backup || !nothingYet) && quiet < capMs && now - lastProgressAt >= quiet;
+        boolean stuck = quiet < capMs && now - lastProgressAt >= quiet && (!nothingYet || backup.getAsBoolean());
         if (!stuck && now - since < capMs) return Step.WAIT;
         if (takeReload(now)) {
             restart(now);

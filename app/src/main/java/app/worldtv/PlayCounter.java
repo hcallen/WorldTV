@@ -29,8 +29,8 @@ final class PlayCounter {
     private boolean viewed;
     /** How long each stream has played in this visit; one of a channel with only one is under null. */
     private final Map<String, Long> streamMs = new HashMap<>();
-    /** Of that, what each played since it was last started by somebody, or after a stop: see {@link #settle}. */
-    private final Map<String, Long> startedMs = new HashMap<>();
+    /** Of that, what each played since it was last started by somebody, or after a stop, by year: see {@link #settle}. */
+    private final Map<String, Map<Integer, Long>> startedMs = new HashMap<>();
 
     /**
      * Adds the time since the last call to what was playing, then counts what plays now.
@@ -42,8 +42,8 @@ final class PlayCounter {
     void record(Stats stats, long now, Channel playing, String stream, String streamName, boolean total) {
         if (since > 0 && channel != null) {
             long ms = now - since;
-            stats.add(channel, this.stream, this.streamName, ms, this.total);
-            if (ms > 0) watched(stats, ms);
+            int year = stats.add(channel, this.stream, this.streamName, ms, this.total);
+            if (ms > 0) watched(stats, ms, year);
         }
         if (playing != null && !playing.key().equals(visit)) { // another channel, however it came to play
             visit = playing.key();
@@ -57,13 +57,13 @@ final class PlayCounter {
     }
 
     /** What just played counts towards the visit: a start that never plays adds nothing. */
-    private void watched(Stats stats, long ms) {
+    private void watched(Stats stats, long ms, int year) {
         visitMs += ms;
         if (!viewed && visitMs >= COUNTS_AFTER_MS) {
             viewed = true;
             stats.countView(channel, null, 1);
         }
-        startedMs.merge(stream, ms, Long::sum);
+        startedMs.computeIfAbsent(stream, s -> new HashMap<>()).merge(year, ms, Long::sum);
         long played = streamMs.merge(stream, ms, Long::sum);
         if (stream != null && played >= COUNTS_AFTER_MS && played - ms < COUNTS_AFTER_MS) stats.countView(channel, stream, 1);
     }
@@ -79,9 +79,12 @@ final class PlayCounter {
      * @return whether anything was taken back
      */
     boolean failed(Stats stats, Channel failed, String stream) {
-        Long ms = failed.key().equals(visit) ? startedMs.remove(stream) : null;
-        if (ms == null || ms >= StallWatch.PLAYED_A_WHILE_MS) return false;
-        stats.takeBack(failed, stream, ms);
+        Map<Integer, Long> years = failed.key().equals(visit) ? startedMs.remove(stream) : null;
+        if (years == null) return false;
+        long ms = 0;
+        for (long inYear : years.values()) ms += inYear;
+        if (ms >= StallWatch.PLAYED_A_WHILE_MS) return false;
+        years.forEach((year, inYear) -> stats.takeBack(failed, stream, inYear, year)); // it may have played past midnight on New Year's Eve
         long before = streamMs.merge(stream, -ms, Long::sum) + ms;
         if (stream != null && before >= COUNTS_AFTER_MS && before - ms < COUNTS_AFTER_MS) stats.countView(failed, stream, -1);
         visitMs -= ms;

@@ -102,10 +102,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntFunction;
@@ -3425,8 +3427,8 @@ public class MainActivity extends Activity {
             try {
                 RadioRepository.AllStations from = radio.allStations(radio.startFor(letter, wanted));
                 if (wanted.getAsBoolean()) {
-                    from.reach(letter);
-                    from.load(0, 1, page -> stations.addAll(page));
+                    from.reach(letter, wanted);
+                    from.load(0, 1, RadioRepository.whileWanted(wanted, stations::addAll));
                     found = from;
                 }
             } catch (IOException e) {
@@ -3732,15 +3734,18 @@ public class MainActivity extends Activity {
         final int serial = listPickerSerial;
         runBg(() -> {
             List<TvSync.Peer> found = syncHost.findTvs();
-            boolean online = BackupServer.localIp() != null;
+            String why = !found.isEmpty() ? null : TvSync.vpnInTheWay() ? I18n.t(TvSync.VPN_ON)
+                    : I18n.t(BackupServer.syncIp() != null ? "No other TVs found" : "Not connected to a network") + "\n"
+                            + I18n.t("Open WorldTV on the other TV on your home network.");
             postUi(() -> {
                 if (!listPickerShowing() || serial != listPickerSerial) return; // closed in the meantime
-                showSyncPeers(found, online, row);
+                showSyncPeers(found, why, row);
             });
         });
     }
 
-    private void showSyncPeers(List<TvSync.Peer> found, boolean online, View row) {
+    /** @param why what to say when there are none, or null */
+    private void showSyncPeers(List<TvSync.Peer> found, String why, View row) {
         List<String[]> items = new ArrayList<>();
         for (int i = 0; i < found.size(); i++) {
             TvSync.Peer p = found.get(i);
@@ -3749,10 +3754,7 @@ public class MainActivity extends Activity {
                     + Channel.KINDS + "📁 " + p.groups + Channel.KINDS + p.ip, ""});
         }
         items.add(new String[]{"again", "🔄  " + I18n.t("Scan again"), ""});
-        listPickerNote = found.isEmpty()
-                ? I18n.t(online ? "No other TVs found" : "Not connected to a network") + "\n"
-                        + I18n.t("Open WorldTV on the other TV on your home network.")
-                : null;
+        listPickerNote = why;
         showListPicker("📺  " + I18n.t("Sync with another TV"), items, 0, "", val -> {
             if (val.equals("again")) showSync(row);
             else showSyncDirections(found.get(Integer.parseInt(val)), row);
@@ -3806,6 +3808,7 @@ public class MainActivity extends Activity {
                         : r == TvSync.Result.DECLINED ? "%s declined"
                         : r == TvSync.Result.NO_ANSWER ? "No answer from %s"
                         : r == TvSync.Result.BUSY ? "%s is busy. Try again in a minute."
+                        : r == TvSync.Result.VPN ? TvSync.VPN_ON
                         : "Couldn't sync with %s", peer.name));
             });
         }, "wtv-sync").start();
@@ -7754,6 +7757,54 @@ public class MainActivity extends Activity {
     /** Hands each channel a list's filters let through to {@code each}: Search & browse's, the pop-up's or the Guide's. */
     interface Channels {
         void forEach(java.util.function.Consumer<Channel> each);
+
+        /** Whether a channel just handed over is {@code keep}, or stands for it. */
+        default boolean is(Channel given, Channel keep) {
+            return given == keep;
+        }
+    }
+
+    /**
+     * The stations {@code shown} lets through, a stream the directory has in several countries as one, with the genres
+     * and languages of all its copies.
+     */
+    static final class EachStreamOnce implements Channels {
+        private final java.util.Collection<Channel> stations;
+        private final Set<String> copies;
+        private final java.util.function.Predicate<Channel> shown;
+        private final Channel keep;
+        private Channel keptAs;
+
+        /** @param copies the addresses that more than one of the stations have: only those are put together */
+        EachStreamOnce(java.util.Collection<Channel> stations, Set<String> copies, java.util.function.Predicate<Channel> shown, Channel keep) {
+            this.stations = stations;
+            this.copies = copies;
+            this.shown = shown;
+            this.keep = keptAs = keep;
+        }
+
+        @Override public void forEach(java.util.function.Consumer<Channel> each) {
+            keptAs = keep;
+            Map<String, Channel> once = new java.util.LinkedHashMap<>();
+            String kept = null;
+            for (Channel c : stations) {
+                if (!shown.test(c)) continue;
+                String url = c.sources.get(0).url;
+                if (!copies.contains(url)) {
+                    each.accept(c);
+                    continue;
+                }
+                once.merge(url, c, Channel::with);
+                if (c == keep) kept = url;
+            }
+            if (kept != null) keptAs = once.get(kept);
+            once.values().forEach(each);
+        }
+
+        /** What plays may be one of the copies put together (found by the audit of 2026-12-29: it wasn't known any more, and its languages counted one too few). */
+        @Override public boolean is(Channel given, Channel keep) {
+            return given == keptAs;
+        }
     }
 
     /** The country choices with how many of {@code channels} each has (Search & browse, the pop-up and the Guide). */
@@ -7773,13 +7824,13 @@ public class MainActivity extends Activity {
      */
     static Map<String, Integer> languageCounts(Channels channels, int[] total, Channel keep) {
         Map<String, Integer> counts = new HashMap<>();
-        boolean[] kept = {false};
+        Channel[] kept = {null};
         channels.forEach(c -> {
             total[0]++;
-            if (c == keep) kept[0] = true;
+            if (channels.is(c, keep)) kept[0] = c;
             for (String l : c.languages) if (l != null && !l.isEmpty()) counts.merge(l.toLowerCase(Locale.ROOT), 1, Integer::sum);
         });
-        if (kept[0]) for (Map.Entry<String, Integer> e : counts.entrySet()) if (!keep.hasLanguage(e.getKey())) e.setValue(e.getValue() + 1);
+        if (kept[0] != null) for (Map.Entry<String, Integer> e : counts.entrySet()) if (!kept[0].hasLanguage(e.getKey())) e.setValue(e.getValue() + 1);
         return counts;
     }
 
@@ -8032,16 +8083,9 @@ public class MainActivity extends Activity {
         if (stations == null) return null;
         boolean hideFailed = on("hideFailed", false), language = !"any".equals(lang);
         Channel keep = current();
-        return each -> {
-            Map<String, Channel> once = q.severalCountries() ? new java.util.LinkedHashMap<>() : null; // listed once, so counted once
-            for (Channel c : stations) {
-                // Not asked whether it is new: they all are then.
-                if (!q.matches(c) || !passesFilters(c, false, hideFailed, language, lang, prime, null, keep)) continue;
-                if (once == null) each.accept(c);
-                else once.merge(c.sources.get(0).url, c, Channel::with);
-            }
-            if (once != null) once.values().forEach(each);
-        };
+        // Not asked whether it is new: they all are then. A stream is listed once, so counted once.
+        return new EachStreamOnce(stations, q.severalCountries() && !added ? base.copies() : Collections.emptySet(),
+                c -> q.matches(c) && passesFilters(c, false, hideFailed, language, lang, prime, null, keep), keep);
     }
 
     /** The same in every language, to count those; null when the list in use was asked for in one language. */
@@ -8143,6 +8187,7 @@ public class MainActivity extends Activity {
             due = false;
             source = from;
             stations.clear();
+            copies = null;
             complete = false;
         }
 
@@ -8153,7 +8198,17 @@ public class MainActivity extends Activity {
 
         void add(String from, List<Channel> page) {
             if (!from.equals(source)) return;
-            for (Channel c : page) stations.putIfAbsent(c.key(), c);
+            for (Channel c : page) if (stations.putIfAbsent(c.key(), c) == null) copies = null;
+        }
+
+        private Set<String> copies;
+
+        /** The streams more than one of the stations have: gone through once for all the times a list of choices opens. */
+        Set<String> copies() {
+            if (copies != null) return copies;
+            Set<String> once = new HashSet<>(), again = new HashSet<>();
+            for (Channel c : stations.values()) if (!once.add(c.sources.get(0).url)) again.add(c.sources.get(0).url);
+            return copies = again;
         }
 
         void done(String from) {
@@ -8164,6 +8219,7 @@ public class MainActivity extends Activity {
         void clear() {
             source = "";
             stations.clear();
+            copies = null;
             complete = due = false;
         }
     }
@@ -8527,8 +8583,7 @@ public class MainActivity extends Activity {
         runBg(() -> {
             boolean loaded = false;
             try {
-                RadioRepository.PageListener pages = page -> {
-                    if (!wanted.getAsBoolean()) return false;
+                RadioRepository.PageListener pages = RadioRepository.whileWanted(wanted, page -> {
                     postUi(() -> {
                         if (!wanted.getAsBoolean()) return;
                         list.told += page.size();
@@ -8543,7 +8598,7 @@ public class MainActivity extends Activity {
                         }
                     });
                     return true;
-                };
+                });
                 if (before) from.loadBefore(told, pages);
                 else from.load(told, told + 1, pages);
                 loaded = true;
@@ -13125,7 +13180,23 @@ public class MainActivity extends Activity {
         List<Channel> playlist = new ArrayList<>();
         int playIndex = -1, sourceIndex;
         private final java.util.BitSet streamsFailed = new java.util.BitSet(); // this channel's, since somebody chose it
-        private long playingSince; // when the stream first played, or 0
+        private long playingSince; // when the stream first played, or 0; later by the time it stood still since
+        private long stoodSince; // when the player last stopped by itself or lost the sound to another app, or 0 while it may play
+
+        /** How long the stream has played since it was loaded: not while it stood still. */
+        private long playedMs() {
+            return playingSince == 0 ? 0 : (stoodSince > 0 ? stoodSince : SystemClock.elapsedRealtime()) - playingSince;
+        }
+
+        /** The player stands still, or plays on: told of both ways that happens. */
+        private void noteStandstill() {
+            boolean still = player != null && (!player.getPlayWhenReady()
+                    || player.getPlaybackSuppressionReason() != Player.PLAYBACK_SUPPRESSION_REASON_NONE);
+            if (still == stoodSince > 0) return;
+            long now = SystemClock.elapsedRealtime();
+            if (!still && playingSince > 0) playingSince += now - stoodSince;
+            stoodSince = still ? now : 0;
+        }
         final PlayCounter playTime = new PlayCounter();
         boolean failed;
         /** It gave up while the TV had no network: tried again by itself when there is one (lookForNetwork). */
@@ -13306,7 +13377,8 @@ public class MainActivity extends Activity {
 
         /** Plays on when the player had stopped by itself (pausedItself) while WorldTV wasn't in front. */
         void playAgain() { // not playOn: start() means the screen's, and called this one instead (found by Codex, 2026-12-28)
-            if (player == null || player.getPlayWhenReady() || player.getPlaybackState() == Player.STATE_IDLE) return;
+            // Stopped by an error, it is loaded again in a moment (pendingReload), and then plays only if it is told to.
+            if (player == null || player.getPlayWhenReady() || player.getPlaybackState() == Player.STATE_IDLE && pendingReload == null) return;
             playTime.settle();
             player.setPlayWhenReady(true);
         }
@@ -13315,7 +13387,6 @@ public class MainActivity extends Activity {
         void resume() {
             if (failed) status(failedMessage()); // a skip to the next channel ended when WorldTV was left
             else if (channel != null) {
-                forgetFailuresIfPlayed();
                 playTime.settle();
                 load();
             }
@@ -13323,7 +13394,7 @@ public class MainActivity extends Activity {
 
         /** The stream played for a while: the channel's others, also those that failed back then, get their turn again. */
         private void forgetFailuresIfPlayed() {
-            if (playingSince == 0 || SystemClock.elapsedRealtime() - playingSince < StallWatch.PLAYED_A_WHILE_MS) return;
+            if (playedMs() < StallWatch.PLAYED_A_WHILE_MS) return;
             streamsFailed.clear();
             failedSlow = false;
         }
@@ -13514,6 +13585,8 @@ public class MainActivity extends Activity {
         void halt(String message) {
             random.cancel();
             cancelTimers();
+            forgetFailuresIfPlayed(); // now: the time until it plays on isn't time it played
+            playingSince = 0;
             stopPlayer();
             // A player that had stopped already (an error, with the stream about to be loaded again) tells of no change
             // that would hide it: it turned on over "Paused" for as long as the pause lasted.
@@ -13684,7 +13757,7 @@ public class MainActivity extends Activity {
             // positions are counted from the start of its playlist, which moves on every few seconds, so the end
             // of what was loaded "changed" with nothing new and a live stream never stood still (found 2026-12-26).
             StallWatch.Step step = stall.check(now, player.getTotalBufferedDuration(),
-                    settingInt("stallSecs", DEFAULT_STALL_SECS) * 1000L, nextStream() >= 0);
+                    settingInt("stallSecs", DEFAULT_STALL_SECS) * 1000L, () -> nextStream() >= 0);
             if (decoderRenewed(now) || leftSubtitlesOut(now)) step = StallWatch.Step.WAIT; // it gets its time again
             if (step == StallWatch.Step.FAIL) {
                 log("No data arrives: giving up on this stream", true, refused);
@@ -13851,7 +13924,7 @@ public class MainActivity extends Activity {
             ExoPlayer p = player;
             if (p == null) return;
             long now = SystemClock.elapsedRealtime();
-            StallWatch.End end = stall.ended(now, playingSince > 0 ? now - playingSince : 0);
+            StallWatch.End end = stall.ended(now, playedMs());
             if (end.reloadIn >= 0) {
                 reloadLater(p, end.reloadIn, () -> p.getPlaybackState() == Player.STATE_ENDED);
                 return;
@@ -13877,12 +13950,12 @@ public class MainActivity extends Activity {
             boolean online = online();
             recordPlayTime(); // what it played up to now, before that is looked at
             if (!online || !blame) playTime.settle(); // not the stream's fault: it was watched
-            else if (playTime.failed(stats, channel, streamUrl())) recordPlayTime(); // and shown without it
-            // Full quality would only ask for a bigger decoder.
-            if (online && blame && liftCap()) {
+            // Full quality would only ask for a bigger decoder. What it played stays watched until it is given up: it may
+            // play on now (found by the audit of 2026-12-29: that time was lost).
+            else if (liftCap()) {
                 load();
                 return;
-            }
+            } else if (playTime.failed(stats, channel, streamUrl())) recordPlayTime(); // and shown without it
             if (blame) noteStreamFailed(channel, sourceIndex);
             forgetFailuresIfPlayed();
             failedSlow |= slow; // with several streams, waiting longer may help as soon as one of them was slow
@@ -13915,6 +13988,7 @@ public class MainActivity extends Activity {
             showFailedMarks(channel);
             if (this == active()) updateRadioStage();
             stopPlayer();
+            playingSince = 0; // the time its message stands there isn't time it played
             spinner.setVisibility(View.GONE);
             // Without a network nothing else would play either: this one stays (found in the review of 2026-12-28: it
             // went on through 15 channels, or 25 random ones, and the one that came back was whichever it had reached).
@@ -14065,8 +14139,14 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            noteStandstill();
             // After the player is done telling: a pause stops it.
             if (pausedItself(playWhenReady, reason)) ui.post(MainActivity.this::pausedByItself);
+        }
+
+        /** Another app has the sound for a moment (an assistant): the player waits by itself. */
+        @Override public void onPlaybackSuppressionReasonChanged(int reason) {
+            noteStandstill();
         }
 
         /** Another stream or channel: no song yet. */

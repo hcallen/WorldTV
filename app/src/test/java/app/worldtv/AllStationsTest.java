@@ -252,6 +252,32 @@ public class AllStationsTest {
         }
     }
 
+    /** A letter gone past, or a list left, asks the directory for nothing more (found by the audit of 2026-12-29). */
+    @Test
+    public void aJumpNoLongerWantedAsksForNothingMore() throws Exception {
+        threeParts();
+        assertThrows(IOException.class, () -> radio.startFor('C', () -> false));
+        assertEquals("not even where the parts start", 0, asked.size());
+        int[] left = {1};
+        assertThrows(IOException.class, () -> radio.startFor('C', () -> left[0]-- > 0));
+        assertEquals("left while another one's answer was waited for", 0, asked.size());
+        left[0] = 2;
+        assertThrows(IOException.class, () -> radio.startFor('C', () -> left[0]-- > 0));
+        int marks = asked.size();
+        assertTrue(marks > 0);
+        radio.marks();
+        assertEquals("left once the marks were there: the places within the part weren't asked for", marks, asked.size());
+
+        RadioRepository.AllStations from = radio.allStations(radio.startFor('C'));
+        int before = asked.size();
+        assertThrows(IOException.class, () -> from.reach('C', () -> false));
+        assertThrows(IOException.class, () -> from.load(0, 1, RadioRepository.whileWanted(() -> false, page -> true)));
+        assertThrows(IOException.class, () -> from.loadBefore(0, RadioRepository.whileWanted(() -> false, page -> true)));
+        assertEquals("no part of the list either", before, asked.size());
+        from.reach('C'); // wanted again
+        assertTrue(asked.size() > before);
+    }
+
     /** Only the parts the list was scrolled to are asked for, and each goes after what is there. */
     @Test
     public void everyStationComesAPartAtATimeInOrder() throws Exception {

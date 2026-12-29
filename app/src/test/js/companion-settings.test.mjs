@@ -263,15 +263,21 @@ test('the page follows the TV after a choice, and waits only while a list is bei
 
 // Found in the review of 2026-12-28: the page read every playlist file as UTF-8, so an older file's "Télé" lost its
 // letters for good. It sends the file's bytes now, a character each, and the TV reads them as it reads a link's.
-test('a playlist file is sent as its bytes, for the TV to read', () => {
+test('a playlist file is sent as its bytes, for the TV to read', async () => {
     const browser = fakePage().globals;
     const bytes = new Uint8Array(20000);
     for (let i = 0; i < bytes.length; i++) bytes[i] = i % 256;
     const sent = browser.asBytes(bytes);
     assert.equal(sent.length, bytes.length, 'a character for each byte');
     for (const i of [0, 9, 65, 0x80, 0x81, 0xE9, 0xFF, 8191, 8192, 19999]) assert.equal(sent.charCodeAt(i), bytes[i], 'byte ' + i);
-    assert.ok(/playlist:asBytes\(new Uint8Array\(await f\.arrayBuffer\(\)\)\),bytes:true/.test(script), 'the file is still read as text by the page');
-    assert.ok(!/playlist:await f\.text\(\)/.test(script));
+    // What is sent for a file chosen is that, not the file read as text.
+    let body;
+    const {$} = fakePage({fetch: (path, options) => (path === '/worldtv/channels/add' && (body = JSON.parse(options.body)), new Promise(() => {}))});
+    choose($('list'), {name: 'old.m3u', size: bytes.length, arrayBuffer: async () => bytes.buffer, text: async () => 'text'});
+    $('addFile').onclick();
+    await settled();
+    assert.equal(body.playlist, sent);
+    assert.equal(body.bytes, true);
 });
 
 // Owner (2026-12-28): About & updates links to WorldTV's page on GitHub. A TV shows the address; here it is a link.
@@ -482,4 +488,118 @@ test('nor while a backup is downloaded', async () => {
     await saving;
     await browser.poll();
     assert.equal(log.reloaded, 1);
+});
+
+/** A file input that is emptied by setting its value, as a browser's is, with this file chosen. */
+function choose(input, file) {
+    input.files = [file];
+    if (!Object.getOwnPropertyDescriptor(input, 'value')?.set) Object.defineProperty(input, 'value', {set() { this.files = []; }});
+    input.onchange();
+}
+
+test('another file or link given while one is being sent stays', async () => {
+    const good = tv();
+    let answer;
+    const {$} = fakePage({fetch: (path, options) => path === '/worldtv/restore' || path === '/worldtv/channels/add'
+        ? new Promise(done => answer = () => done({ok: true, status: 200, json: async () => ({ok: true, added: 1})})) : good(path, options)});
+    await settled();
+    const first = {name: 'first.json', size: 2, text: async () => '{}', arrayBuffer: async () => new ArrayBuffer(2)}, second = {...first, name: 'second.json'};
+    for (const [id, button] of [['file', 'restore'], ['list', 'addFile']]) {
+        choose($(id), first);
+        const sending = $(button).onclick();
+        await settled();
+        choose($(id), second);
+        answer();
+        await sending;
+        assert.equal($(id).files[0], second, id);
+        assert.equal($(id + '-name').textContent, 'second.json');
+    }
+    $('link').value = 'https://example.org/a.m3u8';
+    $('name').value = 'A';
+    const adding = $('add').onclick();
+    await settled();
+    $('link').value = 'https://example.org/b.m3u8';
+    $('name').value = 'B';
+    answer();
+    await adding;
+    assert.equal($('link').value, 'https://example.org/b.m3u8');
+    assert.equal($('name').value, 'B');
+});
+
+test('a file that cannot be used is let go of, and holds the page back no longer', async () => {
+    for (const [id, button, size, reply] of [['file', 'restore', 2e6], ['list', 'addFile', 2e6], ['file', 'restore', 2, {ok: false, status: 400}],
+        ['list', 'addFile', 2, {ok: true, status: 200, json: async () => ({ok: false, error: 'file'})}]]) {
+        const names = {}, good = tv(names);
+        const {globals: browser, log, $} = fakePage({fetch: (path, options) => /restore|channels.add/.test(path) ? Promise.resolve(reply) : good(path, options)});
+        await settled();
+        choose($(id), {name: 'big', size, text: async () => '{', arrayBuffer: async () => new ArrayBuffer(2)});
+        await $(button).onclick();
+        assert.equal($(id).files.length, 0, id);
+        assert.notEqual($(id === 'file' ? 'backupMsg' : 'addMsg').textContent, '', 'it says why');
+        names.lang = 'de';
+        await browser.poll();
+        assert.equal(log.reloaded, 1, id);
+    }
+    // One the browser can't read, and one that is too large only as it is sent.
+    const gone = async () => { throw new Error('NotFoundError'); };
+    for (const [id, button, msg, file, says] of [['file', 'restore', 'backupMsg', {text: gone}, "Couldn't read that file"],
+        ['list', 'addFile', 'addMsg', {arrayBuffer: gone}, "Couldn't read that file"],
+        ['list', 'addFile', 'addMsg', {arrayBuffer: async () => new Uint8Array(499900).fill(0xe9).buffer}, 'That file is too large.']]) {
+        const sent = [], names = {}, good = tv(names);
+        const {globals: browser, log, $} = fakePage({fetch: (path, options) => (sent.push(path), good(path, options))});
+        await settled();
+        choose($(id), {name: 'x', size: 499500, ...file});
+        await $(button).onclick();
+        assert.equal($(msg).textContent, says);
+        assert.equal($(id).files.length, 0);
+        assert.ok(!sent.some(path => /restore|channels.add/.test(path)), 'nothing is sent');
+        names.lang = 'de';
+        await browser.poll();
+        assert.equal(log.reloaded, 1);
+    }
+    // One the TV had no room for just then can be sent again.
+    const good = tv(), {$} = fakePage({fetch: (path, options) => path === '/worldtv/restore' ? Promise.resolve({ok: false, status: 500}) : good(path, options)});
+    await settled();
+    choose($('file'), {name: 'backup.json', size: 2, text: async () => '{}'});
+    await $('restore').onclick();
+    assert.equal($('file').files.length, 1);
+});
+
+test('the page is not loaded again before an answer has been read whole', async () => {
+    const names = {}, good = tv(names);
+    let read;
+    const {globals: browser, log, $} = fakePage({fetch: (path, options) => path === '/worldtv/sync/find'
+        ? Promise.resolve({ok: true, status: 200, json: () => new Promise(done => read = () => done({name: 'Den', peers: []}))}) : good(path, options)});
+    await settled();
+    names.lang = 'de';
+    const finding = $('findTvs').onclick();
+    await settled();
+    await browser.poll();
+    assert.equal(log.reloaded, 0, 'the TVs found are still on their way');
+    read();
+    await finding;
+    assert.match($('syncMsg').textContent, /No other TVs found/);
+    await browser.poll();
+    assert.equal(log.reloaded, 1);
+});
+
+// The owner's words (2026-12-29).
+test('a VPN on the TV that stops a sync is named', async () => {
+    const good = tv(), VPN = 'VPN detected. Turn off your VPN before attempting to sync.';
+    let peers = [], vpn = true;
+    const {$} = fakePage({fetch: (path, options) => path === '/worldtv/sync/find'
+        ? Promise.resolve({ok: true, status: 200, json: async () => ({name: 'Den', peers, vpn})})
+        : path === '/worldtv/sync/copy' ? Promise.resolve({ok: true, status: 200, json: async () => ({result: 'vpn'})}) : good(path, options)});
+    await settled();
+    await $('findTvs').onclick();
+    assert.equal($('syncMsg').textContent, VPN);
+    vpn = false;
+    await $('findTvs').onclick();
+    assert.match($('syncMsg').textContent, /^No other TVs found/);
+    // Switched on after the TV was found.
+    peers = [{id: 'other', name: 'Attic'}];
+    await $('findTvs').onclick();
+    await $('peers').all().find(e => e.onclick).onclick();
+    await settled();
+    assert.equal($('syncMsg').textContent, VPN);
 });

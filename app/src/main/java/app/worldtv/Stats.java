@@ -323,14 +323,17 @@ final class Stats {
         add(c, stream, streamName, ms, true);
     }
 
-    /** @param total whether it also counts as time tuned in (in multi-view only one pane's time does) */
-    void add(Channel c, String stream, String streamName, long ms, boolean total) {
-        if (c == null || ms <= 0) return;
+    /**
+     * @param total whether it also counts as time tuned in (in multi-view only one pane's time does)
+     * @return the year it was added to
+     */
+    int add(Channel c, String stream, String streamName, long ms, boolean total) {
+        int y = thisYear();
+        if (c == null || ms <= 0) return y;
         Entry e = entry(c);
         e.ms += ms;
         e.played = ++lastPlayed;
         if (total) lifetime[c.radio ? 1 : 0] += ms;
-        int y = thisYear();
         if (stream != null) {
             Stream s = e.streams.get(stream);
             if (s == null) e.streams.put(stream, s = new Stream());
@@ -346,16 +349,18 @@ final class Stats {
             t[c.radio ? 1 : 0] += ms;
         }
         dirty = true;
+        return y;
     }
 
     /**
      * What a channel, and its stream, played just now wasn't watched after all ({@link PlayCounter#failed}). The time
      * tuned in stays: the TV was on.
+     *
+     * @param y the year it was added to ({@link #add})
      */
-    void takeBack(Channel c, String stream, long ms) {
+    void takeBack(Channel c, String stream, long ms, int y) {
         Entry e = entries.get(c.key());
         if (e == null || ms <= 0) return;
-        int y = thisYear();
         e.ms = Math.max(0, e.ms - ms);
         e.years.computeIfPresent(y, (year, t) -> Math.max(0, t - ms));
         Stream s = stream == null ? null : e.streams.get(stream);

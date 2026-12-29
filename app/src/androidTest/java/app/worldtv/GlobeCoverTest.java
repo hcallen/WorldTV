@@ -318,7 +318,7 @@ public class GlobeCoverTest {
                     });
                 }
             } finally {
-                Reach.resetPrimeTime();
+                PrimeClock.reset();
                 scenario.onActivity(a -> {
                     android.view.ViewGroup row = (android.view.ViewGroup) Reach.field(a, "globeFilterRow");
                     Reach.call(a, "toggleGlobeZones", row.getChildAt(row.getChildCount() - 1)); // off again, as it was

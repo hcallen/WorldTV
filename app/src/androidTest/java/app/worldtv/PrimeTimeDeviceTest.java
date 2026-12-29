@@ -41,7 +41,7 @@ public class PrimeTimeDeviceTest {
 
     @Before
     public void keep() {
-        Reach.resetPrimeTime();
+        PrimeClock.reset();
         putBack.add(Reach.keepPlays());
         putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_primeFrom", "set_primeTo", "set_globeTimes", "set_broadcastLang"));
         putBack.add(Reach.keep(Reach.prefs("worldtv_state"), "last", "primeOnly", "globeZones", "browseCountry", "browseCategory", "guideCountry", "guideCategory", "radioCountry", "genre.*"));
@@ -55,7 +55,7 @@ public class PrimeTimeDeviceTest {
 
     @After
     public void restore() {
-        Reach.resetPrimeTime();
+        PrimeClock.reset();
         TimeZone.setDefault(null); // the TV's own again
         for (Runnable r : putBack) r.run();
     }

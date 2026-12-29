@@ -34,6 +34,12 @@ final class TvSync {
     static final String HEADER = "X-WorldTV-Sync";
     /** How long the question stays on the other TV's screen. */
     static final int ANSWER_SECONDS = 45;
+    /**
+     * How long the TV that asks waits for the other one: the question's time, the turn the other one may have to wait
+     * for behind a large upload, and the time it takes to put a setup in place (15 s in all was the turn alone: an
+     * Allow in the last seconds said "Couldn't sync" here while the other TV took the setup).
+     */
+    static final int WAIT_MS = (ANSWER_SECONDS + 45) * 1000;
     /** Tells this TV apart from the others when it is on Ethernet and Wi-Fi at once and finds itself. */
     static final String SELF_ID = UUID.randomUUID().toString();
 
@@ -99,7 +105,7 @@ final class TvSync {
                 JSONObject body = new JSONObject().put("from", myName);
                 if (backupToSend != null) body.put("backup", backupToSend);
                 byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
-                c = open(peer.ip, peer.port, backupToSend != null ? OFFER : REQUEST, 4000, (ANSWER_SECONDS + 15) * 1000);
+                c = open(peer.ip, peer.port, backupToSend != null ? OFFER : REQUEST, 4000, WAIT_MS);
                 conn = c;
                 if (cancelled) return Result.FAILED;
                 c.setRequestMethod("POST");

@@ -60,6 +60,32 @@ final class TestServer {
         return start(new ServerSocket(0, 8, InetAddress.getLoopbackAddress()), handler, executor);
     }
 
+    /** A server whose replies go out 1000 bytes at a time, 50 ms apart (20 KB a second), as a live stream's or a slow connection's do. */
+    static ServerSocket slow(Handler handler, java.util.concurrent.Executor executor) throws IOException {
+        ServerSocket slow = new ServerSocket(0, 8, InetAddress.getLoopbackAddress()) {
+            @Override
+            public Socket accept() throws IOException {
+                Socket s = new Socket() {
+                    @Override
+                    public java.io.OutputStream getOutputStream() throws IOException {
+                        return new java.io.FilterOutputStream(super.getOutputStream()) {
+                            @Override
+                            public void write(byte[] b, int off, int len) throws IOException {
+                                for (int at = 0; at < len; at += 1000) {
+                                    out.write(b, off + at, Math.min(1000, len - at));
+                                    pause(50);
+                                }
+                            }
+                        };
+                    }
+                };
+                implAccept(s);
+                return s;
+            }
+        };
+        return start(slow, handler, executor);
+    }
+
     /** Answers on a socket of the caller's own making (one that speaks TLS, for one). */
     static ServerSocket start(ServerSocket server, Handler handler, java.util.concurrent.Executor executor) {
         Thread t = new Thread(() -> {

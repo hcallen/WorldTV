@@ -1801,7 +1801,10 @@ public class WorldTVAuditTest {
         restored.clear();
         assertEquals("s:cafe", restored.query("cafe", "any", false, false).source());
         assertEquals("l:fr", restored.query("", "fr", false, false).source());
-        assertEquals("other stations are loaded for the Prime time filter", "p:fr", restored.query("", "fr", true, false).source());
+        // Every station of the countries in prime time since 2026-12-28 (PrimeCountriesTest); the language is applied to them here.
+        String prime = restored.query("", "fr", true, false).source();
+        assertTrue("other stations are loaded for the Prime time filter: " + prime, prime.startsWith("p:"));
+        assertEquals("the same ones whatever the language", prime, restored.query("", "any", true, false).source());
         assertEquals("but a search finds every station anyway", "s:cafe", restored.query("cafe", "any", true, false).source());
         assertNull(new RadioBrowse(prefs).country());
         restored.country("CA");

@@ -218,7 +218,7 @@ public class CaptionPlacementTest {
                 if (surface.getHeight() <= 0 || surface.getHeight() >= box.getHeight() * 0.8f) return false;
             }
             return true;
-        }, 60_000));
+        }, 150_000)); // real channels: one that is slow to start gets its retries (a minute wasn't enough on the emulator, 2026-12-28)
         scenario.onActivity(a -> {
             Reach.call(a, "hideSplitHud"); // where the captions sit themselves, not moved for the names or keys
             for (Object pane : panes(a)) {

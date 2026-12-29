@@ -476,7 +476,9 @@ final class Diagnostics {
         return new int[]{mode.getPhysicalWidth(), mode.getPhysicalHeight(), Math.round(mode.getRefreshRate())};
     }
 
-    private static String decoders; // asking takes a while, and the answer never changes
+    private static volatile String decoders; // asking takes a while, and the answer never changes
+    /** Asked under a lock of its own: under the one every logged line needs, the screen's thread waited for it. */
+    private static final Object DECODERS = new Object();
 
     /** Android's own decoders, which run on the processor instead of the TV's chip. */
     static boolean softwareDecoder(String name) {
@@ -485,8 +487,14 @@ final class Diagnostics {
     }
 
     /** The video formats this TV decodes, up to which size and whether the chip does it. */
-    private static synchronized String decoders() {
+    private static String decoders() {
         if (decoders != null) return decoders;
+        synchronized (DECODERS) {
+            return decoders != null ? decoders : (decoders = askedDecoders());
+        }
+    }
+
+    private static String askedDecoders() {
         Map<String, String> found = new LinkedHashMap<>();
         String[][] formats = {{"video/avc", "H.264"}, {"video/hevc", "H.265"}, {"video/x-vnd.on2.vp9", "VP9"}, {"video/av01", "AV1"}, {"video/mpeg2", "MPEG-2"}};
         try {
@@ -509,7 +517,7 @@ final class Diagnostics {
         }
         StringBuilder b = new StringBuilder();
         for (Map.Entry<String, String> e : found.entrySet()) b.append(b.length() == 0 ? "" : ", ").append(e.getKey()).append(' ').append(e.getValue());
-        return decoders = b.toString();
+        return b.toString();
     }
 
     /** Only the kind: no names or addresses. */

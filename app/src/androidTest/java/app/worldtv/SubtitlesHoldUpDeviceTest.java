@@ -70,13 +70,13 @@ public class SubtitlesHoldUpDeviceTest {
             switch (name) {
                 case "live.m3u8": return master("live-text.m3u8");
                 case "live-apart.m3u8": return master("live-text-apart.m3u8");
-                case "live-video.m3u8": return live(at, 0, true);
-                case "live-text.m3u8": return live(at, 0, false);
-                case "live-text-apart.m3u8": return live(at, 1, false);
+                case "live-video.m3u8": return PanePlayers.live(at, 0, true);
+                case "live-text.m3u8": return PanePlayers.live(at, 0, false);
+                case "live-text-apart.m3u8": return PanePlayers.live(at, 1, false);
                 case "live-gone.m3u8": return master("live-text-gone.m3u8");
-                case "live-text-gone.m3u8": return live(at, 0, false).replace("none.vtt", "gone.vtt");
+                case "live-text-gone.m3u8": return PanePlayers.live(at, 0, false).replace("none.vtt", "gone.vtt");
                 case "live-turn.m3u8": return master("live-text-turn.m3u8");
-                case "live-text-turn.m3u8": return there ? live(at, 0, false) : live(at, 0, false).replace("none.vtt", "gone.vtt");
+                case "live-text-turn.m3u8": return there ? PanePlayers.live(at, 0, false) : PanePlayers.live(at, 0, false).replace("none.vtt", "gone.vtt");
                 default: return null;
             }
         });
@@ -85,25 +85,6 @@ public class SubtitlesHoldUpDeviceTest {
     private static String master(String subtitles) {
         return "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",DEFAULT=YES,AUTOSELECT=YES,LANGUAGE=\"en\",URI=\"" + subtitles + "\"\n"
                 + "#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=160x96,CODECS=\"avc1.42c00b,mp4a.40.2\",SUBTITLES=\"subs\"\nlive-video.m3u8\n";
-    }
-
-    /**
-     * The tests' stream as a live one: its six pieces of 2 seconds over and over, four listed at a time and one more
-     * every 2 seconds, with a break (a discontinuity) before each round's first piece.
-     *
-     * @param at    how long the server has been up, in ms
-     * @param apart how many breaks more than there were this playlist says it has had
-     * @param video the picture's playlist, or else the subtitles' (the same empty piece each time)
-     */
-    private static String live(long at, int apart, boolean video) {
-        long first = at / 2000;
-        StringBuilder b = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:" + first
-                + "\n#EXT-X-DISCONTINUITY-SEQUENCE:" + (first / 6 + apart) + "\n");
-        for (long i = first; i < first + 4; i++) {
-            if (i > first && i % 6 == 0) b.append("#EXT-X-DISCONTINUITY\n");
-            b.append("#EXTINF:2.000000,\n").append(video ? "s0" + i % 6 + ".ts" : "none.vtt").append('\n');
-        }
-        return b.toString();
     }
 
     @After

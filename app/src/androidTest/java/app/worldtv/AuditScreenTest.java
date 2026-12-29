@@ -7,7 +7,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
-import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.os.SystemClock;
 import android.view.KeyEvent;
@@ -20,8 +19,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -626,7 +623,7 @@ public class AuditScreenTest {
     /** An update offered from the website over the globe didn't hear the remote: the keys went to the globe under it. */
     @Test
     public void theUpdatePopupHasTheKeysOverThePageUnderIt() throws Exception {
-        UpdateRelease release = UpdateRelease.parse(new JSONObject().put("tag_name", "v99.0.0").put("assets", new JSONArray()));
+        UpdateRelease release = Reach.release("99.0.0", "");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> Reach.call(a, "showGlobe"));
@@ -665,8 +662,7 @@ public class AuditScreenTest {
             SystemClock.sleep(1500);
             assertEquals("another app was believed", was, (int) Reach.read(scenario, a -> (int) Reach.field(a, "updateState")));
             // WorldTV's own, which is whose name Android answers in, still arrives.
-            scenario.onActivity(a -> a.sendBroadcast(new Intent("app.worldtv.INSTALL_STATUS").setPackage(app)
-                    .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)));
+            Reach.installEnded(PackageInstaller.STATUS_FAILURE);
             assertTrue("the installer's answer no longer arrives", Reach.waitFor(scenario, a -> (int) Reach.field(a, "updateState") == failed, 10_000));
             scenario.onActivity(a -> Reach.set(a, "updateState", was));
         }

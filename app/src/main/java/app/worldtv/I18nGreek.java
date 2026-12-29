@@ -253,7 +253,11 @@ final class I18nGreek {
 
         // ---- Playback
         g("Trying backup stream %d of %d…", "Δοκιμή εφεδρικής ροής %d από %d…");
+        g("Network issues detected.\nPlayback resumes when the network is back.", "Εντοπίστηκαν προβλήματα δικτύου.\nΗ αναπαραγωγή συνεχίζεται όταν επανέλθει το δίκτυο.");
         g("This channel isn't working right now.\nIt may be offline or blocked in your region.", "Αυτό το κανάλι δεν λειτουργεί αυτή τη στιγμή.\nΜπορεί να είναι εκτός λειτουργίας ή αποκλεισμένο στην περιοχή σου.");
+        g("This channel isn't working right now.\nIt may be offline, blocked in your region, or taking too long to load.", "Αυτό το κανάλι δεν λειτουργεί αυτή τη στιγμή.\nΜπορεί να είναι εκτός λειτουργίας, αποκλεισμένο στην περιοχή σου ή να αργεί πολύ να φορτώσει.");
+        g("This station isn't working right now.\nIt may be offline, blocked in your region, or taking too long to load.", "Αυτός ο σταθμός δεν λειτουργεί αυτή τη στιγμή.\nΜπορεί να είναι εκτός λειτουργίας, αποκλεισμένος στην περιοχή σου ή να αργεί πολύ να φορτώσει.");
+        g("To wait longer, see %s", "Για να περιμένεις περισσότερο, δες %s");
         g("This station isn't working right now.\nIt may be offline or blocked in your region.", "Αυτός ο σταθμός δεν λειτουργεί αυτή τη στιγμή.\nΜπορεί να είναι εκτός λειτουργίας ή αποκλεισμένος στην περιοχή σου.");
         g("Press ▲ or ▼ for another one.", "Πάτησε ▲ ή ▼ για να δοκιμάσεις κάτι άλλο.");
         g("Paused  ·  Press OK or Play to resume", "Σε παύση  ·  Πάτησε OK ή Play για συνέχεια");

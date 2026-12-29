@@ -1,17 +1,16 @@
 package app.worldtv;
 
+import app.worldtv.RadioDirectory.Station;
+
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.ServerSocket;
-import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,39 +26,22 @@ import static org.junit.Assert.*;
  */
 public class AllStationsTest {
     private static final int PAGE = RadioRepository.PAGE;
-    private ServerSocket server;
+    private RadioDirectory server;
     private RadioRepository radio;
     private String base;
-    /** The directory's stations, the most popular first. */
-    private final List<Station> directory = Collections.synchronizedList(new ArrayList<>());
-    /** The stations its log says were just added. */
-    private final List<String> added = Collections.synchronizedList(new ArrayList<>());
-    private final List<Map<String, String>> asked = Collections.synchronizedList(new ArrayList<>());
-    private volatile boolean unreachable;
-
-    private static final class Station {
-        final String id, name, tags, language, code;
-
-        Station(String id, String name, String tags, String language, String code) {
-            this.id = id;
-            this.name = name;
-            this.tags = tags;
-            this.language = language;
-            this.code = code;
-        }
-
-        String json() {
-            return "{\"stationuuid\":\"" + id + "\",\"name\":\"" + name + "\",\"url_resolved\":\"http://s.example/" + id
-                    + "\",\"countrycode\":\"DE\",\"country\":\"Germany\",\"tags\":\"" + tags + "\",\"language\":\"" + language
-                    + "\",\"languagecodes\":\"" + code + "\",\"lastcheckok\":1}";
-        }
-    }
+    /** The directory's stations, the most popular first; the stations its log says were just added; what it was asked for. */
+    private List<Station> directory;
+    private List<String> added;
+    private List<Map<String, String>> asked;
 
     @Before
     public void start() throws IOException {
         I18n.set("en");
-        server = TestServer.start(this::answer);
-        base = "http://127.0.0.1:" + server.getLocalPort();
+        server = new RadioDirectory();
+        directory = server.stations;
+        added = server.added;
+        asked = server.asked;
+        base = server.base;
         radio = new RadioRepository(null, base);
     }
 
@@ -68,35 +50,8 @@ public class AllStationsTest {
         server.close();
     }
 
-    private byte[] answer(TestServer.Request r) throws IOException {
-        if (unreachable) return TestServer.reply(503, "", "");
-        int q = r.path.indexOf('?');
-        Map<String, String> params = new HashMap<>();
-        for (String p : r.path.substring(q + 1).split("&")) {
-            params.put(p.substring(0, p.indexOf('=')), URLDecoder.decode(p.substring(p.indexOf('=') + 1), "UTF-8"));
-        }
-        List<String> out = new ArrayList<>();
-        if (r.path.startsWith("/json/stations/changed")) {
-            for (String id : added) out.add("{\"changeuuid\":\"c" + id + "\",\"stationuuid\":\"" + id + "\",\"source\":\"new\"}");
-        } else if (r.path.startsWith("/json/stations/search")) {
-            asked.add(params);
-            List<Station> found = new ArrayList<>();
-            for (Station s : directory) {
-                // As the directory looks: a tag or a language that holds the text.
-                if (s.tags.contains(params.getOrDefault("tag", "")) && s.language.contains(params.getOrDefault("language", ""))) found.add(s);
-            }
-            if ("name".equals(params.get("order"))) {
-                found.sort((a, b) -> a.name.compareToIgnoreCase(b.name)); // signs and spaces first, as its database sorts
-                if ("true".equals(params.get("reverse"))) Collections.reverse(found);
-            }
-            int from = Math.min(found.size(), Integer.parseInt(params.getOrDefault("offset", "0")));
-            for (Station s : found.subList(from, Math.min(found.size(), from + Integer.parseInt(params.get("limit"))))) out.add(s.json());
-        } else return TestServer.reply(404, "", "");
-        return TestServer.reply(200, "Content-Type: application/json\r\n", "[" + String.join(",", out) + "]");
-    }
-
-    private void station(String id, String name, String tags, String language, String code) {
-        directory.add(new Station(id, name, tags, language, code));
+    private Station station(String id, String name, String tags, String language, String code) {
+        return server.station(id, name, tags, language, code);
     }
 
     /** The 300 most popular, 6 of them metal, then others, metal ones among them. */
@@ -146,6 +101,40 @@ public class AllStationsTest {
         assertEquals("nor is it kept in memory and on disk", 2, radio.byGenre("pop", page -> true).size());
     }
 
+    /**
+     * The directory lists some streams twice. One entry that a search finds but that isn't of the category ("popular"
+     * for pop) doesn't stand for its stream: the other entry, which is, was left out as "seen already" (found in the
+     * review of 2026-12-28).
+     */
+    @Test
+    public void aStreamListedTwiceIsKeptByItsEntryOfTheCategory() throws Exception {
+        station("first", "Hits", "popular", "english", "en").url = "http://s.example/same";
+        station("second", "Hits Pop", "pop", "english", "en").url = "http://s.example/same";
+        station("third", "Hits Pop again", "pop", "english", "en").url = "http://s.example/same";
+        assertEquals("the first of the category, once", Collections.singleton("second"), load("pop", "any", false));
+    }
+
+    /**
+     * A language alone lists the stations that give it by another name too (found in the review of 2026-12-28: on
+     * that day about 100 stations said only "cantonese" or "mandarin", and Chinese alone left them out though each
+     * shows as Chinese).
+     */
+    @Test
+    public void aLanguageIsAskedForByItsOtherNamesToo() throws Exception {
+        station("zh1", "One", "news", "chinese", "zh");
+        station("zh2", "Two", "news", "cantonese", "yue");
+        station("zh3", "Three", "news", "mandarin", "cmn");
+        station("zh4", "Four", "news", "cantonese,mandarin,chinese", "zh"); // found three times, listed once
+        station("en1", "Five", "news", "english", "en");
+        assertEquals(new HashSet<>(Arrays.asList("zh1", "zh2", "zh3", "zh4")), load(null, "zh", false));
+        List<Channel> kept = radio.byLanguage("zh", page -> true);
+        assertEquals(4, kept.size());
+        for (Channel c : kept) assertTrue(c.name + " shows as Chinese", c.hasLanguage("zh"));
+        asked.clear();
+        assertEquals(new HashSet<>(Arrays.asList("en1")), load(null, "en", false));
+        assertEquals("a language with one name is asked for once", 1, asked.size());
+    }
+
     /** What the directory is asked for a category: every text it goes by, but not one that another one finds already. */
     @Test
     public void aCategoryIsntAskedForTheSameStationsTwice() {
@@ -175,7 +164,11 @@ public class AllStationsTest {
         assertEquals("g:metal", new RadioBrowse.Query(null, "metal", "", "de", false, false).source());
         assertEquals("g:metal", new RadioBrowse.Query(null, "metal", "", "any", false, false).source());
         assertEquals("l:de", new RadioBrowse.Query(null, null, "", "de", false, false).source());
-        assertEquals("p:de", new RadioBrowse.Query(null, "metal", "", "de", true, false).source());
+        assertEquals("c:FR", new RadioBrowse.Query("FR", "metal", "", "de", true, false).source());
+        assertTrue("prime time's: its countries", new RadioBrowse.Query(null, "metal", "", "de", true, false).source().startsWith("p:"));
+        assertTrue("only a language alone is asked for in that language", new RadioBrowse.Query(null, null, "", "de", false, false).inOneLanguage());
+        assertFalse(new RadioBrowse.Query(null, "metal", "", "de", false, false).inOneLanguage());
+        assertFalse(new RadioBrowse.Query(null, null, "", "de", true, false).inOneLanguage());
         assertEquals("c:FR", new RadioBrowse.Query("FR", "metal", "", "de", false, false).source());
         assertTrue(new RadioBrowse.Query(null, null, "", "any", false, false).everything());
         assertFalse("Popular worldwide", RadioBrowse.Query.popular().everything());
@@ -283,16 +276,213 @@ public class AllStationsTest {
         assertEquals("one part alone", 1, kept.length);
         assertTrue("nothing noted for a list that isn't kept in memory: " + first.fetched, first.fetched.isEmpty());
 
-        unreachable = true;
+        server.unreachable = true;
         RadioRepository.AllStations later = new RadioRepository(dir, base).allStations();
         List<Channel> offline = new ArrayList<>();
         later.load(0, 1, offline::addAll);
         assertTrue(offline.size() > PAGE / 2 && offline.size() < PAGE);
         assertThrows(IOException.class, () -> later.load(offline.size(), offline.size() + 1, offline::addAll));
         assertTrue("it can be asked for again", later.more(offline.size()));
-        unreachable = false;
+        server.unreachable = false;
         later.load(offline.size(), Integer.MAX_VALUE, offline::addAll);
         assertEquals("nothing lost by the try that failed", new HashSet<>(Fakes.names(got)), new HashSet<>(Fakes.names(offline)));
+    }
+
+    // ------------------------------------------------------------------ a jump to a letter's place
+
+    private static final String[] WORDS = {"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"};
+
+    /**
+     * 1,500 stations under each of six letters, ten with a digit in front and two with a sign, which belong under A
+     * and E: each letter starts in another part.
+     */
+    private void sixLetters() {
+        for (String word : WORDS) for (int i = 0; i < 1500; i++) station(word + i, String.format("%s %04d", word, i), "pop", "english", "en");
+        for (int i = 0; i < 10; i++) station("digit" + i, "10" + i + " FM", "pop", "english", "en");
+        station("sign", "* Echo 0300 B", "pop", "english", "en");
+        station("sign2", "* Alpha 0700 B", "pop", "english", "en");
+    }
+
+    private int partsAsked() {
+        int parts = 0;
+        for (Map<String, String> a : new ArrayList<>(asked)) if (!"1".equals(a.get("limit"))) parts++;
+        return parts;
+    }
+
+    /** One station is asked for at every 2,000th place, once; the names are kept for the next start and used when no new ones can be had. */
+    @Test
+    public void whereTheLettersStartIsAskedOnceAndKept() throws Exception {
+        sixLetters();
+        File dir = Fakes.tempDir();
+        RadioRepository first = new RadioRepository(dir, base);
+        List<String> marks = first.marks();
+        assertEquals("the sign, then the names 2,000 apart", Arrays.asList("* Alpha 0700 B", "Bravo 0488", "Charlie 0988", "Delta 1488", "Foxtrot 0488"), marks);
+        assertEquals("a station each, in rounds of three, until one place has none", 6, asked.size());
+        for (Map<String, String> a : asked) assertEquals("1", a.get("limit"));
+        assertSame(marks, first.marks());
+        assertEquals("nothing asked for the second time", 6, asked.size());
+        assertEquals("nor after a start", marks, new RadioRepository(dir, base).marks());
+        assertEquals(6, asked.size());
+        assertEquals("Echo starts in the part that starts with a D", 3, RadioRepository.partFor(marks, 'E'));
+
+        first.makeDue(); // Refresh
+        server.unreachable = true;
+        assertEquals("the older ones do when the directory can't be reached", marks, first.marks());
+        server.unreachable = false;
+        directory.removeIf(s -> s.name.startsWith("Alpha"));
+        assertEquals("asked for anew after Refresh", "Charlie 0488", first.marks().get(1));
+        assertThrows("none at all", IOException.class, () -> {
+            server.unreachable = true;
+            new RadioRepository(null, base).marks();
+        });
+    }
+
+    /**
+     * Where a letter starts is found to within a quarter of a part: by three stations asked for at once, the first
+     * time, so that a jump loads a few hundred stations before the list shows and not a whole part.
+     */
+    @Test
+    public void aLettersStartIsFoundToWithinAQuarterOfAPart() throws Exception {
+        sixLetters();
+        radio.marks();
+        asked.clear();
+        // 12 names with a sign or a digit and 1,500 each of A and B before it: Charlie 0000 is the 3,013th.
+        assertEquals("the last of the places asked that is still under B", 3000, radio.startFor('C'));
+        assertEquals("three stations, one each", 3, asked.size());
+        for (Map<String, String> a : asked) assertEquals("1", a.get("limit"));
+        assertEquals(new HashSet<>(Arrays.asList("2500", "3000", "3500")), new HashSet<>(Arrays.asList(asked.get(0).get("offset"), asked.get(1).get("offset"), asked.get(2).get("offset"))));
+        assertEquals(3000, radio.startFor('C'));
+        assertEquals("kept", 3, asked.size());
+        assertEquals("the digits are the start: nothing to ask", 0, radio.startFor(LetterJump.DIGITS));
+        assertEquals(3, asked.size());
+        assertEquals("Alpha starts in the first part's first quarter", 0, radio.startFor('A'));
+
+        server.unreachable = true;
+        assertEquals("its part's start does when the directory can't say: the list is read on from there", 6000, radio.startFor('E'));
+        server.unreachable = false;
+        assertEquals("and it is asked again the next time", 6000, radio.startFor('E')); // Echo 0000 is the 6,013th
+        assertEquals(7500, radio.startFor('F'));
+        radio.makeDue();
+        asked.clear();
+        assertEquals(3000, radio.startFor('C'));
+        assertTrue("asked anew after Refresh, with the marks: " + asked.size(), asked.size() >= 9);
+    }
+
+    /** A jump to a letter loads the stations where it starts, not the ones before: its first station is there, with the end of the letter before above it. */
+    @Test
+    public void aJumpLoadsTheLettersPartAlone() throws Exception {
+        sixLetters();
+        int start = radio.startFor('E');
+        asked.clear();
+        RadioRepository.AllStations from = radio.allStations(start);
+        assertNotSame("the list from the start stays as it is", radio.allStations(), from);
+        from.reach('E');
+        List<Channel> got = new ArrayList<>();
+        from.load(0, 1, got::addAll);
+        assertEquals("the directory's first part, for the names with a sign in front, and where the letter starts", 2, partsAsked());
+        assertEquals("a few hundred stations, not a whole part", String.valueOf(RadioRepository.FIRST), asked.get(asked.size() - 1).get("limit"));
+        assertTrue(got.size() + " stations", got.size() > RadioRepository.FIRST / 2 && got.size() <= RadioRepository.FIRST + 1);
+        List<String> names = sorted(got);
+        assertTrue(names.contains("Echo 0000"));
+        assertTrue("the end of D above it", names.get(0).startsWith("Delta 1"));
+        assertFalse(names.contains("Alpha 0000"));
+        assertFalse("a digit's place is at the start", names.contains("100 FM"));
+        assertEquals("the one with a sign, at its letter's place", names.indexOf("Echo 0300") + 1, names.indexOf("* Echo 0300 B"));
+        assertFalse("the other one's place is before these", names.contains("* Alpha 0700 B"));
+        assertTrue("stations come before these", from.before());
+        assertTrue("and after", from.more(got.size()));
+        assertSame("from 0 it is the list from the start", radio.allStations(), radio.allStations(0));
+
+        // The next jump: the names with a sign in front are kept from the first one, not read from the first part again.
+        asked.clear();
+        RadioRepository.AllStations next = radio.allStations(radio.startFor('C'));
+        next.reach('C');
+        List<Channel> third = new ArrayList<>();
+        next.load(0, 1, third::addAll);
+        assertEquals("only where the letter starts", 1, partsAsked());
+        assertTrue(sorted(third).contains("Charlie 0000"));
+        next.loadBefore(third.size(), third::addAll);
+        next.loadBefore(third.size(), third::addAll);
+        assertFalse(next.before());
+        assertTrue("the one with a sign is there once its letter is", sorted(third).contains("* Alpha 0700 B"));
+        radio.makeDue();
+        asked.clear();
+        radio.allStations(4 * PAGE).load(0, 1, page -> true);
+        assertEquals("after Refresh they are read anew", 2, partsAsked());
+    }
+
+    /** From there the list goes on in both directions, a part at a time, until every station is in it once. */
+    @Test
+    public void fromALettersPartTheListGoesOnBothWays() throws Exception {
+        sixLetters();
+        RadioRepository.AllStations from = radio.allStations(radio.startFor('E'));
+        from.reach('E');
+        List<Channel> got = new ArrayList<>();
+        from.load(0, 1, got::addAll);
+        String top = sorted(got).get(0);
+        asked.clear();
+        List<Channel> above = new ArrayList<>();
+        from.loadBefore(got.size(), above::addAll);
+        assertEquals("one part", 1, partsAsked());
+        assertFalse(above.isEmpty());
+        for (String name : Fakes.names(above)) assertTrue(name + " came in below " + top, I18n.compare(name, top) < 0);
+        got.addAll(above);
+        assertTrue(Fakes.names(got).contains("Delta 0000"));
+        while (from.before()) from.loadBefore(got.size(), got::addAll);
+        assertTrue("down to the start, digits and all", Fakes.names(got).contains("100 FM"));
+        int before = got.size();
+        from.loadBefore(got.size(), got::addAll);
+        assertEquals("nothing more before the start", before, got.size());
+        from.load(got.size(), Integer.MAX_VALUE, got::addAll);
+        assertFalse(from.more(got.size()));
+        assertEquals("each once", directory.size(), got.size());
+        assertEquals("none left out", directory.size(), new HashSet<>(Fakes.names(got)).size());
+        List<String> names = sorted(got);
+        assertEquals("100 FM", names.get(0));
+        assertEquals("* Alpha 0700 B", names.get(names.indexOf("Alpha 0700") + 1));
+        assertEquals("Foxtrot 1499", names.get(names.size() - 1));
+    }
+
+    /** Marks a day old, or a part that starts with a name in other letters, may point a part too early or too late: it is read on from. */
+    @Test
+    public void aPartTooEarlyOrTooLateIsReadOnFrom() throws Exception {
+        sixLetters();
+        RadioRepository.AllStations early = radio.allStations(PAGE);
+        early.reach('E');
+        List<Channel> got = new ArrayList<>();
+        early.load(0, 1, got::addAll);
+        assertTrue("read on to E", Fakes.names(got).contains("Echo 0000"));
+
+        RadioRepository.AllStations late = radio.allStations(4 * PAGE); // starts within F
+        late.reach('E');
+        got.clear();
+        late.load(0, 1, got::addAll);
+        List<String> names = sorted(got);
+        assertTrue("read back to E's start", names.contains("Echo 0000"));
+        assertTrue("and to the end of D: " + names.get(0), names.get(0).startsWith("Delta"));
+    }
+
+    /** A list filled again stays the part it was, without asking for anything; after Refresh it starts anew at the same part. */
+    @Test
+    public void aListFilledAgainStaysInItsPart() throws Exception {
+        sixLetters();
+        RadioRepository.AllStations from = radio.allStations(3 * PAGE);
+        List<Channel> got = new ArrayList<>();
+        from.load(0, 1, got::addAll);
+        asked.clear();
+        assertSame(from, radio.again(from));
+        List<Channel> again = new ArrayList<>();
+        radio.again(from).load(0, 1, again::addAll);
+        assertEquals(Fakes.names(got), Fakes.names(again));
+        assertEquals("nothing asked for", 0, asked.size());
+        assertSame("no part to stay in: from the start", radio.allStations(), radio.again(null));
+
+        radio.makeDue();
+        RadioRepository.AllStations anew = radio.again(from);
+        assertNotSame(from, anew);
+        again.clear();
+        anew.load(0, 1, again::addAll);
+        assertEquals("the same part, asked for again", new HashSet<>(Fakes.names(got)), new HashSet<>(Fakes.names(again)));
     }
 
     /** Random with no filter can land on any station, the directory's first and last too, though the number is a little low. */

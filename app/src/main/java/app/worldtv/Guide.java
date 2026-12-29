@@ -143,8 +143,10 @@ final class Guide {
     private final Map<String, Set<String>> asked = new ConcurrentHashMap<>();
     private final Map<String, Long> failedAt = new ConcurrentHashMap<>();
     private final Set<String> pending = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    /** Files that finished loading (or failed) since the Guide last processed arrivals. */
-    /** Each file once, in the order they arrived: while the Guide is closed nothing drains it, so it mustn't grow. */
+    /**
+     * Files that finished loading (or failed) since the Guide last processed arrivals. Each file once, in the order
+     * they arrived: while the Guide is closed nothing drains it, so it mustn't grow.
+     */
     private final Set<String> arrivedFiles = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
     private volatile int scheduleReset;
     /** One file at a time, behind everything else: the guide never slows down playback or the lists. */
@@ -1206,9 +1208,10 @@ final class Guide {
         if (year < 0 || month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0
                 || minute > 59) return 0;
         long t = ((daysSince1970(year, month, day) * 24 + hour) * 60 + minute) * 60_000L + second * 1000L;
-        int sp = s.indexOf(' ');
-        if (sp > 0) {
-            int z = sp + 1;
+        // Its hours from UTC, after the time: with a space in between, as nearly every guide writes it, or without.
+        int z = Math.min(s.length(), 12);
+        while (z < s.length() && s.charAt(z) != ' ' && s.charAt(z) != '+' && s.charAt(z) != '-') z++;
+        if (z < s.length()) {
             while (z < s.length() && s.charAt(z) == ' ') z++;
             if (z + 5 <= s.length() && (s.charAt(z) == '+' || s.charAt(z) == '-')) {
                 int h = digits(s, z + 1, z + 3), m = digits(s, z + 3, z + 5);
@@ -1240,8 +1243,11 @@ final class Guide {
 
     // ------------------------------------------------------------------ kept on disk
 
-    /** Keeps a guide file's programs, made from that file for this long ahead. */
-    /** @param readFor the ids the guide file was read for, which a later read may ask more than; null when unknown */
+    /**
+     * Keeps a guide file's programs, made from that file for this long ahead.
+     *
+     * @param readFor the ids the guide file was read for, which a later read may ask more than; null when unknown
+     */
     static void writeSchedule(Map<String, Program[]> s, File f, String file, long ahead, Set<String> readFor) throws IOException {
         DataFile.write(f, CACHE_FORMAT, file, out -> {
             out.writeLong(ahead);
@@ -1261,8 +1267,9 @@ final class Guide {
         });
     }
 
-    /** What was kept, if it was made from that file and reaches as far ahead as asked for. */
     /**
+     * What was kept, if it was made from that file and reaches as far ahead as asked for.
+     *
      * @param ids   the channels to keep the programs of; null for all it has
      * @param whole whether it must have been read for every one of ids: if not (the lists or the index have channels
      *              since that it wasn't read for), it fails, and the guide file is downloaded again

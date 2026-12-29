@@ -6,7 +6,6 @@ import static org.junit.Assert.assertTrue;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Before;
@@ -14,9 +13,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.ServerSocket;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -44,10 +41,7 @@ public class UnnamedPlaylistDeviceTest {
         putBack = Reach.keepPlays();
         Reach.startOnTheMenu();
         MainActivity.UNNAMED_PLAYLISTS.clear(); // what an earlier test found out
-        String playlist;
-        try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("hls/muxed/index.m3u8")) {
-            playlist = new String(Util.readAll(in, 1 << 20), StandardCharsets.UTF_8);
-        }
+        String playlist = PanePlayers.text("hls/muxed/index.m3u8");
         server = PanePlayers.serve("hls/muxed", workers = Executors.newCachedThreadPool(), path -> true, name -> {
             if (name.equals("hls")) asked.incrementAndGet();
             return name.equals("hls") ? playlist : name.equals("page") ? "<html><body><h1>It works!</h1></body></html>\n" : null;
@@ -195,10 +189,7 @@ public class UnnamedPlaylistDeviceTest {
      */
     @Test
     public void aStreamTakenForAPlaylistByMistakeIsReadAsAFileAgain() throws Exception {
-        byte[] video;
-        try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("hls/muxed/s00.ts")) {
-            video = Util.readAll(in, 1 << 20);
-        }
+        byte[] video = PanePlayers.asset("hls/muxed/s00.ts");
         java.util.concurrent.atomic.AtomicBoolean back = new java.util.concurrent.atomic.AtomicBoolean();
         java.util.concurrent.ExecutorService others = Executors.newCachedThreadPool();
         ServerSocket turning = TestServer.start(r -> back.get() ? TestServer.reply(200, "Content-Type: video/mp2t\r\n", video)

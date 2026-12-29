@@ -14,8 +14,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -33,10 +31,10 @@ public class UpdateNotesTest {
         Reach.startOnTheMenu(); // nothing under the preview: the notes go by the clock, each look must get its turn at once
     }
 
-    private static UpdateRelease release(int lines) throws Exception {
+    private static UpdateRelease release(int lines) {
         StringBuilder notes = new StringBuilder("WorldTV 99.0.0 has more to read");
         for (int i = 2; i <= lines; i++) notes.append("\n- Line ").append(i).append(" of these notes");
-        return UpdateRelease.parse(new JSONObject().put("tag_name", "v99.0.0").put("assets", new JSONArray()).put("body", notes.toString()));
+        return Reach.release("99.0.0", notes.toString());
     }
 
     private static void show(ActivityScenario<MainActivity> scenario, int lines) throws Exception {

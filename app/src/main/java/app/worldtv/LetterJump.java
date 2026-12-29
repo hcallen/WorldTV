@@ -145,8 +145,7 @@ final class LetterJump {
             int n = rows.length;
             if (from < 0 || from >= n) return -1;
             char cur = rows[from];
-            int k = -1; // where this row's letter is in the A–Z letters; -1 above them (a folder)
-            for (int i = 0; i < letters.length && cur != NONE; i++) if (letters[i] == cur) k = i;
+            int k = place(cur);
             int target;
             if (dir > 0) {
                 target = k + 1 < letters.length ? first[k + 1] : rows[n - 1] == cur ? n - 1 : -1;
@@ -157,5 +156,68 @@ final class LetterJump {
             }
             return target == from ? -1 : target;
         }
+
+        /** Where a row's letter is in the A–Z letters; -1 above them (a folder). */
+        private int place(char letter) {
+            for (int i = 0; i < letters.length && letter != NONE; i++) if (letters[i] == letter) return i;
+            return -1;
+        }
+
+        /** The first row with a letter, or with the first letter after it that the list has; its last row else. -1 in an empty list. */
+        int rowOf(char letter) {
+            for (int i = 0; i < letters.length; i++) if (!before(letters[i], letter)) return first[i];
+            return rows.length - 1;
+        }
+
+        /**
+         * As {@link #step}, in a list that is a part of a longer one (every radio station, loaded in parts): the row
+         * to go to, or {@link LetterJump#beyond a letter beyond} what is loaded, to be loaded and gone to.
+         *
+         * @param before stations come before the ones loaded: the first of them need not be its letter's first
+         * @param more   and more after them
+         */
+        int stepInPart(int from, int dir, boolean before, boolean more) {
+            int n = rows.length;
+            if (from < 0 || from >= n) return -1;
+            char cur = rows[from];
+            int k = place(cur);
+            if (dir > 0) {
+                char next = k + 1 < letters.length || !more ? NONE : LetterJump.next(cur, 1);
+                return next == NONE ? step(from, dir) : beyondAt(next);
+            }
+            if (!before || k < 0) return step(from, dir);
+            // The first letter loaded starts before what is loaded. Other letters than A to Z have no place to
+            // jump to: there the parts before come as the highlight nears the top.
+            if (k == 0) return latin(cur) ? beyondAt(cur) : from > 0 ? 0 : -1;
+            // Else the rows above are of an earlier letter: this one's first row here is its first.
+            if (first[k] < from) return first[k];
+            return k == 1 && latin(letters[0]) ? beyondAt(letters[0]) : first[k - 1];
+        }
+    }
+
+    /** Whether it is one of A to Z, which every long list has. */
+    static boolean latin(char letter) {
+        return letter >= 'A' && letter <= 'Z';
+    }
+
+    private static int beyondAt(char letter) {
+        return -2 - letter;
+    }
+
+    /** The letter a {@link Index#stepInPart step} goes to beyond what is loaded, or {@link #NONE} when it is a row (or nowhere). */
+    static char beyond(int step) {
+        return step <= -2 ? (char) (-2 - step) : NONE;
+    }
+
+    /**
+     * The next stop of a held key among the letters every long list has, loaded or not: the digits, then A to Z.
+     * {@link #NONE} past either end, and from any other letter (those are gone through as they are loaded); after
+     * the digits too where the menu language's own letters come before A.
+     */
+    static char next(char letter, int dir) {
+        if (letter == DIGITS) return dir > 0 && !I18n.ownLettersFirst() ? 'A' : NONE;
+        if (!latin(letter)) return NONE;
+        if (dir > 0) return letter == 'Z' ? NONE : (char) (letter + 1);
+        return letter == 'A' ? DIGITS : (char) (letter - 1);
     }
 }

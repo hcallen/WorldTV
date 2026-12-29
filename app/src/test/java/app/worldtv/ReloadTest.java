@@ -347,22 +347,39 @@ public class ReloadTest {
         }
     }
 
-    /** The Prime time filter asks for many more stations than the 300 of Popular worldwide, and keeps the two lists apart. */
+    /**
+     * The Prime time filter lists the stations of its countries, each country downloaded once, and never the most
+     * listened-to ones (until 2026-12-28 it was their first 2,000); Popular worldwide keeps its own 300, and neither is
+     * downloaded again for the other, nor for another broadcast language.
+     */
     @Test
-    public void thePrimeTimeFilterHasItsOwnLongerList() throws Exception {
+    public void thePrimeTimeFilterListsItsCountriesNotTheMostListenedTo() throws Exception {
+        String de = "/json/stations/bycountrycodeexact/DE", fr = "/json/stations/bycountrycodeexact/FR";
+        serve("/json/countries", new String[]{COUNTRIES, null, null});
         serve("/json/stations/search", new String[]{"[" + station("p1", "Popular One", "pop") + "]", null, null});
-        RadioRepository r = radio(null, 60 * 60_000, new AtomicLong(System.currentTimeMillis()));
-        for (boolean prime : new boolean[]{false, true, false, true}) {
-            List<Channel> got = new ArrayList<>();
-            (prime ? new RadioBrowse.Query(null, null, "", "any", true, false) : RadioBrowse.Query.popular()).load(r, got::addAll);
-            assertEquals(1, got.size());
+        serve(de, new String[]{"[" + station("d1", "Eins", "pop") + "," + station("d2", "Zwei", "pop") + "]", null, null});
+        serve(fr, new String[]{"[" + station("f1", "Un", "pop") + "]", null, null});
+        PrimeClock.at("2026-12-28T19:30:00Z"); // 20:30 in Berlin and Paris
+        try {
+            RadioRepository r = radio(null, 60 * 60_000, new AtomicLong(System.currentTimeMillis()));
+            for (boolean prime : new boolean[]{false, true, false, true}) {
+                List<Channel> got = Collections.synchronizedList(new ArrayList<>());
+                (prime ? new RadioBrowse.Query(null, null, "", "any", true, false) : RadioBrowse.Query.popular()).load(r, got::addAll);
+                assertEquals(prime ? "every station of Germany and France" : "the most listened-to", prime ? 3 : 1, got.size());
+            }
+            assertEquals("the most listened-to, once", 1, count(full, "/json/stations/search"));
+            assertEquals("Germany's, once", 1, count(full, de));
+            assertEquals("France's, once", 1, count(full, fr));
+            new RadioBrowse.Query(null, null, "", "fr", true, false).load(r, added -> true);
+            assertEquals("another language is the same countries: nothing is asked", 1, count(full, de));
+            assertEquals(1, count(full, fr));
+            assertEquals(1, count(full, "/json/stations/search"));
+            for (String address : addresses) {
+                if (address.startsWith("/json/stations/search")) assertTrue("Popular worldwide's own: " + address, address.contains("limit=300"));
+            }
+        } finally {
+            PrimeClock.reset();
         }
-        assertEquals("one download each", 2, count(full, "/json/stations/search"));
-        new RadioBrowse.Query(null, null, "", "fr", true, false).load(r, added -> true);
-        assertEquals("another language is another list", 3, count(full, "/json/stations/search"));
-        assertTrue("without it: " + addresses, addresses.get(0).contains("limit=300"));
-        assertTrue("its longer list: " + addresses, addresses.get(1).contains("limit=2000") && !addresses.get(1).contains("language="));
-        assertTrue("in French: " + addresses, addresses.get(2).contains("limit=2000") && addresses.get(2).contains("language=french"));
     }
 
     @Test

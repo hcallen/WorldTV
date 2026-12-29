@@ -347,7 +347,9 @@ $('add').onclick=async()=>{if(await add({link:$('link').value.trim()},$('add')))
 for(const i of ['link','name'])$(i).onkeydown=e=>{if(e.key==='Enter')$('add').click()};
 $('addFile').onclick=async()=>{const f=$('list').files[0];if(!f){$('addMsg').textContent='Choose a playlist file first.';return}
  if(f.size>MAX_BYTES/2){$('addMsg').textContent='That file is too large.';return}
- $('name').value='';if(await add({playlist:await f.text()},$('addFile')))$('list').value=''};
+ $('name').value='';if(await add({playlist:asBytes(new Uint8Array(await f.arrayBuffer())),bytes:true},$('addFile')))$('list').value=''};
+// A file's bytes, a character each: the TV reads them, as it reads a playlist from a link (older files aren't UTF-8).
+function asBytes(b){let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return s}
 
 async function download(path,name,msg){$(msg).textContent='Downloading…';const r=await get(path,msg);if(!r||r.status===403)return;
  if(!r.ok){$(msg).textContent=r.status===413?'Backup exceeds the restore limit. Reduce the saved data and try again.':FAILED;return}

@@ -59,8 +59,8 @@ final class RadioBrowse {
 
     static final class Query {
         final String country, genre, search, language;
-        /** Only countries in prime time will be shown: more stations worldwide, so that each has some. */
-        private final boolean prime;
+        /** Only countries in prime time are shown: these, as it is now, A to Z; null without that filter. */
+        private final List<String> primeIn;
         /** Only the stations added last: they are one list, which the country and the search are applied to here. */
         private final boolean added;
         /** The directory's most listened-to stations, in its order. */
@@ -68,21 +68,28 @@ final class RadioBrowse {
         private final String normalized;
 
         Query(String country, String genre, String search, String language, boolean prime, boolean added) {
-            this(country, genre, search, language, prime, added, false);
+            this(country, genre, search, language, prime ? primeNow() : null, added, false);
+        }
+
+        /** Read on the screen's own thread, where a query is made ({@link PrimeTime} is only used there). */
+        private static List<String> primeNow() {
+            List<String> in = new ArrayList<>(PrimeTime.countries());
+            java.util.Collections.sort(in);
+            return in;
         }
 
         /** Popular worldwide's: no filters. */
         static Query popular() {
-            return new Query(null, null, "", "any", false, false, true);
+            return new Query(null, null, "", "any", null, false, true);
         }
 
-        private Query(String country, String genre, String search, String language, boolean prime, boolean added, boolean ranking) {
+        private Query(String country, String genre, String search, String language, List<String> primeIn, boolean added, boolean ranking) {
             this.ranking = ranking;
             this.country = country;
             this.genre = genre;
             this.search = search;
             this.language = language;
-            this.prime = prime;
+            this.primeIn = primeIn;
             this.added = added;
             normalized = Channel.norm(search);
         }
@@ -107,7 +114,7 @@ final class RadioBrowse {
 
         /** The same search, country and language with another genre (null: all). */
         Query withGenre(String other) {
-            return new Query(country, other, search, language, prime, added, ranking);
+            return new Query(country, other, search, language, primeIn, added, ranking);
         }
 
         private static final String EVERYTHING = "all";
@@ -115,11 +122,19 @@ final class RadioBrowse {
         /**
          * What the directory is asked for: a search within a country is applied here, and so is the genre, but for a
          * genre worldwide. That one is asked for in every language, which is applied here then: a genre has fewer
-         * stations than a large language.
+         * stations than a large language. Prime time's is every station of the countries it is prime time in (owner,
+         * 2026-12-28: until then the 2,000 most listened-to worldwide, which left most of those countries' out); the
+         * genre and the language are applied here.
          */
         String source() {
             return ranking ? "popular" : added ? "a:" : country != null ? "c:" + country : !search.isEmpty() ? "s:" + search
-                    : prime ? "p:" + language : genre != null ? "g:" + genre : language.equals("any") ? EVERYTHING : "l:" + language;
+                    : primeIn != null ? "p:" + String.join(",", primeIn) : genre != null ? "g:" + genre
+                    : language.equals("any") ? EVERYTHING : "l:" + language;
+        }
+
+        /** Whether the list is asked for in one language only: what it holds can't count the other languages. */
+        boolean inOneLanguage() {
+            return source().startsWith("l:");
         }
 
         /** Every station there is, with no filter at all: loaded in parts ({@link RadioRepository.AllStations}). */
@@ -134,7 +149,7 @@ final class RadioBrowse {
         /** {@code raw} also gets each page before the genre and name are applied, for the genre counts. */
         void load(RadioRepository radio, RadioRepository.PageListener listener,
                   java.util.function.Consumer<List<Channel>> raw) throws IOException {
-            RadioRepository.PageListener page = added -> {
+            RadioRepository.PageListener page = RadioRepository.whileWanted(listener::wanted, added -> {
                 raw.accept(added);
                 List<Channel> left = filter(added);
                 // What their names are sorted by is made here, on the thread that reads the directory: the screen's
@@ -142,12 +157,12 @@ final class RadioBrowse {
                 // something played.
                 I18n.sortKeysAhead(left);
                 return listener.onPage(left);
-            };
+            });
             if (ranking) page.onPage(radio.popular());
             else if (added) page.onPage(radio.added());
             else if (country != null) radio.byCountry(country, page);
             else if (!search.isEmpty()) radio.search(search, page);
-            else if (prime) page.onPage(radio.widely(language));
+            else if (primeIn != null) radio.inCountries(primeIn, page);
             else if (genre != null) radio.byGenre(genre, page);
             else if (everything()) radio.allStations().load(0, 1, listener); // its first part, with its sort keys made
             else radio.byLanguage(language, page);

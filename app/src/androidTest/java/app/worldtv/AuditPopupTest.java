@@ -196,7 +196,7 @@ public class AuditPopupTest {
             radioStations(scenario);
             scenario.onActivity(a -> {
                 Group country = null;
-                java.util.Map<?, ?> counted = (java.util.Map<?, ?>) Reach.field(a, "radioCounts");
+                java.util.Map<?, ?> counted = (java.util.Map<?, ?>) Reach.field(Reach.field(a, "radioCounts"), "counts");
                 for (Object o : (List<?>) Reach.field(a, "radioCountries")) {
                     Group g = (Group) o;
                     if (g.type == Group.COUNTRY && g.count > 0 && counted.keySet().stream().noneMatch(k -> k.toString().startsWith(g.id + "|"))) {

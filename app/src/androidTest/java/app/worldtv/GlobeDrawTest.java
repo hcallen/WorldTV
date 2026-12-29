@@ -135,12 +135,7 @@ public class GlobeDrawTest {
     @Before
     @After
     public void primeTimeAsItIs() {
-        Reach.resetPrimeTime();
-    }
-
-    private static void at(String utc) {
-        long time = java.time.Instant.parse(utc).toEpochMilli();
-        PrimeTime.clock = () -> time;
+        PrimeClock.reset();
     }
 
     /** The globe without the times and ranks on it, so that a country's own colour shows at its middle. */
@@ -193,7 +188,7 @@ public class GlobeDrawTest {
      */
     @Test
     public void withTheTimesItLooksLikeAMapOfTimeZones() throws Exception {
-        at("2026-12-19T23:30:00Z");
+        PrimeClock.at("2026-12-19T23:30:00Z");
         Reach.onMain(() -> {
             // All of South America in view.
             GlobeView with = southAmerica(), without = globe(new Scene("", "CO", -60, -15, 1, false));
@@ -222,7 +217,7 @@ public class GlobeDrawTest {
      */
     @Test
     public void everyCountrySaysItsTime() throws Exception {
-        at("2026-12-19T23:30:00Z"); // 20:30 in Brazil and Argentina, 19:30 in Bolivia and Venezuela, 18:30 in Colombia and Peru
+        PrimeClock.at("2026-12-19T23:30:00Z"); // 20:30 in Brazil and Argentina, 19:30 in Bolivia and Venezuela, 18:30 in Colombia and Peru
         Reach.onMain(() -> {
             List<String> all = Arrays.asList("18:30", "19:30", "20:30");
             for (int[] hours : new int[][]{{20, 23}, {19, 20}, {4, 5}}) {
@@ -241,7 +236,7 @@ public class GlobeDrawTest {
      */
     @Test
     public void withThePrimeTimeFilterOnlyItsTimesShow() throws Exception {
-        at("2026-12-19T23:30:00Z"); // 20:30 in Brazil and Argentina, 19:30 in Bolivia and Venezuela, 18:30 in Colombia and Peru
+        PrimeClock.at("2026-12-19T23:30:00Z"); // 20:30 in Brazil and Argentina, 19:30 in Bolivia and Venezuela, 18:30 in Colombia and Peru
         Reach.onMain(() -> {
             GlobeView g = southAmerica();
             g.setPrimeTimesOnly(true);
@@ -258,7 +253,7 @@ public class GlobeDrawTest {
             // In a country with several time zones too: 8 PM in New York is 7 PM in Chicago. (9 PM further east is
             // prime time as well: its time shows where it finds room, since 2026-12-25 a little aside too.)
             PrimeTime.range(20 * 60, 23 * 60);
-            at("2026-12-20T01:00:00Z");
+            PrimeClock.at("2026-12-20T01:00:00Z");
             g = globe(new Scene("", "CU", -90, 35, 1, false).withTimes());
             g.setPrimeTimesOnly(true);
             List<String> shown = times(texts(g));
@@ -293,9 +288,9 @@ public class GlobeDrawTest {
     public void countriesShowTheTimeZonesInsideThem() throws Exception {
         double[][] places = {{-78, 41}, {-93, 42}, {-107, 41}, {-118, 37}, {-112, 34}}; // Pennsylvania, Iowa, Wyoming, California, Arizona
         for (String chosen : new String[]{"US", "CU"}) {
-            at("2026-12-19T20:00:00Z");
+            PrimeClock.at("2026-12-19T20:00:00Z");
             int[] winter = Reach.onMain(() -> colours(chosen, places));
-            at("2026-07-01T20:00:00Z");
+            PrimeClock.at("2026-07-01T20:00:00Z");
             int[] summer = Reach.onMain(() -> colours(chosen, places));
             for (int[] c : new int[][]{winter, summer}) {
                 assertEquals("four colours, " + chosen + " chosen", 4, new java.util.HashSet<>(Arrays.asList(c[0], c[1], c[2], c[3])).size());
@@ -303,7 +298,7 @@ public class GlobeDrawTest {
             assertEquals("Arizona in winter", hex(winter[2]), hex(winter[4]));
             assertEquals("Arizona in summer", hex(summer[3]), hex(summer[4]));
         }
-        at("2026-12-19T20:00:00Z");
+        PrimeClock.at("2026-12-19T20:00:00Z");
         Reach.onMain(() -> {
             GlobeView us = globe(Scene.withTimes("", "US"));
             Map<String, Float> texts = texts(us);
@@ -316,7 +311,7 @@ public class GlobeDrawTest {
             }
             assertEquals("Arizona has Denver's time, told once", 1, told);
             // Another country than the chosen has its times too: 8 PM in New York, 7 PM in Chicago, 6 PM in Denver.
-            at("2026-12-20T01:00:00Z");
+            PrimeClock.at("2026-12-20T01:00:00Z");
             times = times(texts(globe(new Scene("", "CU", -90, 35, 1, false).withTimes())));
             assertTrue("the US's: " + times, times.containsAll(Arrays.asList("20:00", "19:00", "18:00")));
             return null;
@@ -353,7 +348,7 @@ public class GlobeDrawTest {
     @Test
     public void everyCountryYouGoToSaysItsTime() throws Exception {
         String now = "2026-12-19T13:37:00Z";
-        at(now);
+        PrimeClock.at(now);
         Reach.onMain(() -> {
             GlobeView g = globe(Scene.withTimes("", "FR"));
             @SuppressWarnings("unchecked")
@@ -382,7 +377,7 @@ public class GlobeDrawTest {
     @Test
     public void aCountryHasATimeWhereverInItTheTvIs() throws Exception {
         java.time.Instant now = java.time.Instant.parse("2026-12-19T13:37:00Z");
-        at(now.toString());
+        PrimeClock.at(now.toString());
         Reach.onMain(() -> {
             GlobeView g = globe(Scene.withTimes("", "FR"));
             android.view.View card = new android.view.View(g.getContext()); // where the globe's page has it
@@ -441,7 +436,7 @@ public class GlobeDrawTest {
     /** However small, the chosen country has its time on it, clear of the ring round it. */
     @Test
     public void aTinyChosenCountryHasItsTimeUnderItsRing() throws Exception {
-        at("2026-12-19T19:05:00Z");
+        PrimeClock.at("2026-12-19T19:05:00Z");
         Reach.onMain(() -> {
             GlobeView g = globe(Scene.withTimes("", "MC"));
             Map<String, Float> texts = texts(g);

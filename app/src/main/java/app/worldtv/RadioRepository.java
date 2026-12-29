@@ -54,7 +54,7 @@ final class RadioRepository {
     // stations in all. Tests look at what is kept.
     static final int MAX_COUNTRY_STATIONS = 20_000;
     final Map<String, List<Channel>> byCountry = Util.recentLists(MAX_COUNTRY_STATIONS);
-    /** Lists worldwide: a language's ("de"), its most popular ("de-widely") and a genre's ("genre-metal"). */
+    /** Lists worldwide: a language's ("de") and a genre's ("genre-metal"). */
     static final int MAX_WORLDWIDE_STATIONS = 10_000;
     final Map<String, List<Channel>> worldwide = Util.recentLists(MAX_WORLDWIDE_STATIONS);
     /** As they are noted; not "language-", under which older versions kept only a language's 200 most popular. */
@@ -194,8 +194,13 @@ final class RadioRepository {
 
     /** The countries with stations, labelled with the directory's own (English) names. */
     private List<Group> fetchCountries() throws IOException {
+        return askEach(host -> countries(ask(host + "/json/countries?hidebroken=true")));
+    }
+
+    /** One server's answer read: one that is no list of countries is of no use, and the next server is asked. */
+    private static List<Group> countries(String reply) throws IOException {
         try {
-            JSONArray a = new JSONArray(get("/json/countries?hidebroken=true"));
+            JSONArray a = new JSONArray(reply);
             List<Group> out = new ArrayList<>();
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
@@ -227,7 +232,7 @@ final class RadioRepository {
     private static final String LIST = "list-";
 
     private File file(String key) {
-        return new File(dir, (key.equals(COUNTRIES) ? key : LIST + key.replaceAll("[^A-Za-z0-9]", "_")) + ".bin");
+        return new File(dir, (key.equals(COUNTRIES) || key.equals(MARKS) ? key : LIST + key.replaceAll("[^A-Za-z0-9]", "_")) + ".bin");
     }
 
     /**
@@ -350,14 +355,49 @@ final class RadioRepository {
      */
     interface PageListener {
         boolean onPage(List<Channel> added);
+
+        /** Whether more is still wanted: asked before something more is downloaded for it, without handing anything on. */
+        default boolean wanted() {
+            return true;
+        }
+    }
+
+    /** A listener that is asked for only while {@code wanted} says so: the list it fills is still the one on screen. */
+    static PageListener whileWanted(java.util.function.BooleanSupplier wanted, PageListener pages) {
+        return new PageListener() {
+            @Override
+            public boolean onPage(List<Channel> added) {
+                return wanted.getAsBoolean() && pages.onPage(added);
+            }
+
+            @Override
+            public boolean wanted() {
+                return wanted.getAsBoolean();
+            }
+        };
     }
 
     static final int PAGE = 2000;
 
     /** Every station in a country, fetched in pages. Cached once complete. */
     List<Channel> byCountry(String code, PageListener listener) throws IOException {
-        return stationList(byCountry, "country-", code, true, listener,
-                page -> allPages("/json/stations/bycountrycodeexact/" + code + "?" + FILTER, page));
+        // Downloaded for Prime time's list a moment ago: those are its stations, as old as they are there, and they
+        // aren't asked for a second time (found in the audit of 2026-12-28; the other way round it was so already).
+        String own = COUNTRY + code, lentBy = SEVERAL + code;
+        List<Channel> lent = !fresh(own) && fresh(lentBy) ? several.get(code) : null;
+        Long at = lent == null ? null : fetched.get(lentBy);
+        if (at != null) {
+            keep(byCountry, COUNTRY, code, lent);
+            fetched.put(own, at);
+        }
+        return stationList(byCountry, COUNTRY, code, true, listener, page -> allPages(countryPath(code), page));
+    }
+
+    private static final String COUNTRY = "country-";
+
+    /** What the directory is asked for a country's stations. */
+    private static String countryPath(String code) {
+        return "/json/stations/bycountrycodeexact/" + code + "?" + FILTER;
     }
 
     List<Channel> popular() throws IOException {
@@ -377,30 +417,247 @@ final class RadioRepository {
     /** Every station worldwide in a broadcast language (ISO 639-1 code), fetched in pages. Cached once complete. */
     List<Channel> byLanguage(String iso2, PageListener listener) throws IOException {
         String key = iso2.toLowerCase(java.util.Locale.ROOT);
-        return stationList(worldwide, WORLDWIDE, key, true, listener, page -> allPages(popularIn(key), page));
+        return stationList(worldwide, WORLDWIDE, key, true, listener, page -> severalSearches(inLanguage(key), null, page));
     }
 
-    /** Many more of the popular stations worldwide ("any") or in a language: enough that few countries have none. */
-    List<Channel> widely(String iso2) throws IOException {
-        String key = iso2.toLowerCase(java.util.Locale.ROOT);
-        return stationList(worldwide, WORLDWIDE, key + "-widely", true, null, page -> stations(popularIn(key) + "&limit=" + PAGE));
+    // ------------------------------------------------------------------ several countries at once
+
+    /** How many countries are downloaded at once: each part of a large one is megabytes while it is read. */
+    static final int COUNTRIES_AT_ONCE = 3;
+    /** Stations are told this many at least at a time: a country with a handful isn't a part of its own for the screen. */
+    static final int TOLD_AT_LEAST = 1000;
+    private static final String SEVERAL = "several-";
+    /**
+     * The stations of the countries last asked for together (those in prime time), by country. Such a list is made
+     * again whenever a country comes or goes, or another filter is chosen: only the countries it lacks are downloaded
+     * then, and those no longer asked for are let go of. Not on disk: they are dozens of lists, tens of megabytes.
+     */
+    private final Map<String, List<Channel>> several = new java.util.concurrent.ConcurrentHashMap<>();
+    /** How often {@link #letGoOfSeveral} was asked: the downloads begun before stop. */
+    private final java.util.concurrent.atomic.AtomicInteger letGone = new java.util.concurrent.atomic.AtomicInteger();
+    /** The countries the last such list asked for: only theirs are kept, whenever their download ends. */
+    private volatile Set<String> severalWanted = Collections.emptySet();
+    /**
+     * The countries' downloads, and the names a letter's place is found by: each in a pool of its own, so that a jump
+     * to a letter never waits behind dozens of countries (found by the review of 2026-12-28).
+     */
+    private java.util.concurrent.ExecutorService severalPool, namesPool;
+
+    /** What a job of the pool came to; what it threw, as the IOException it was (or in one). */
+    private static <T> T result(java.util.concurrent.Future<T> job) throws IOException, InterruptedException {
+        try {
+            return job.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw e.getCause() instanceof IOException ? (IOException) e.getCause() : new IOException(e.getCause());
+        }
+    }
+
+    /** The thread that waited for the pool was told to stop. */
+    private static IOException cancelled() {
+        Thread.currentThread().interrupt();
+        return new IOException("Cancelled");
+    }
+
+    /** {@link #COUNTRIES_AT_ONCE} threads that ask the directory, there only while something is asked. */
+    private static java.util.concurrent.ExecutorService pool(String name) {
+        java.util.concurrent.ThreadPoolExecutor pool = new java.util.concurrent.ThreadPoolExecutor(COUNTRIES_AT_ONCE, COUNTRIES_AT_ONCE,
+                30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>(),
+                r -> Util.thread(r, name, Thread.NORM_PRIORITY, true));
+        pool.allowCoreThreadTimeOut(true); // no threads while nothing is loading
+        return pool;
+    }
+
+    private synchronized java.util.concurrent.ExecutorService severalPool() {
+        if (severalPool == null) severalPool = pool("radio-countries");
+        return severalPool;
+    }
+
+    private synchronized java.util.concurrent.ExecutorService namesPool() {
+        if (namesPool == null) namesPool = pool("radio-names");
+        return namesPool;
+    }
+
+    /**
+     * Hands on what several downloads find, {@link #TOLD_AT_LEAST} at a time, until the listener wants no more: it
+     * said so, it is no longer wanted (asked each time: a small country never came to a thousand stations, so dozens
+     * were still downloaded for a list that was left, found by the review of 2026-12-28), or the stations were let go of.
+     */
+    private static final class Parts {
+        private final PageListener to;
+        private final java.util.function.BooleanSupplier kept;
+        private List<Channel> waiting = new ArrayList<>();
+        private boolean stopped;
+
+        /** @param kept whether what is downloaded is still kept: not after {@link #letGoOfSeveral} */
+        Parts(PageListener to, java.util.function.BooleanSupplier kept) {
+            this.to = to;
+            this.kept = kept;
+        }
+
+        synchronized boolean add(List<Channel> stations) {
+            if (stopped()) return false;
+            waiting.addAll(stations);
+            return waiting.size() < TOLD_AT_LEAST || tell();
+        }
+
+        synchronized boolean tell() {
+            if (stopped() || waiting.isEmpty()) return !stopped;
+            List<Channel> part = waiting;
+            waiting = new ArrayList<>();
+            stopped = !to.onPage(part);
+            return !stopped;
+        }
+
+        synchronized boolean stopped() {
+            if (!stopped && !(kept.getAsBoolean() && to.wanted())) {
+                stopped = true;
+                waiting = new ArrayList<>();
+            }
+            return stopped;
+        }
+    }
+
+    /**
+     * Every station of each of these countries (Prime time's: all the countries it is prime time in), the countries
+     * with the fewest first, {@link #COUNTRIES_AT_ONCE} at a time. A country that can't be had leaves the others
+     * coming, and is told of at the end.
+     *
+     * @param codes countries the directory has no stations for are left out
+     */
+    void inCountries(java.util.Collection<String> codes, PageListener listener) throws IOException {
+        List<Group> wanted = new ArrayList<>();
+        for (Group g : countries()) if (codes.contains(g.id)) wanted.add(g);
+        Collections.sort(wanted, (x, y) -> Integer.compare(x.count, y.count));
+        Set<String> ids = new HashSet<>();
+        for (Group g : wanted) ids.add(g.id);
+        severalWanted = ids;
+        for (String had : new ArrayList<>(several.keySet())) if (!ids.contains(had)) letGoOf(had);
+        int run = letGone.get();
+        Parts parts = new Parts(listener, () -> run == letGone.get());
+        // The countries that are there come as one part, as any list that is kept does: only what is downloaded
+        // comes a thousand at a time (found in the audit of 2026-12-28: with all of them kept, a list made again for
+        // another category was put on screen a thousand stations at a time, some twenty times).
+        List<Channel> there = new ArrayList<>();
+        List<Group> missing = new ArrayList<>();
+        for (Group g : wanted) {
+            List<Channel> l = had(g.id);
+            if (l == null) {
+                missing.add(g);
+                continue;
+            }
+            keepSeveral(g.id, l);
+            there.addAll(l);
+        }
+        parts.add(there);
+        parts.tell();
+        List<java.util.concurrent.Future<?>> jobs = new ArrayList<>();
+        for (Group g : missing) {
+            jobs.add(severalPool().submit(() -> {
+                if (!parts.stopped()) download(g.id, parts);
+                return null;
+            }));
+        }
+        IOException failed = null;
+        for (java.util.concurrent.Future<?> job : jobs) {
+            try {
+                result(job);
+            } catch (IOException e) {
+                if (failed == null) failed = e;
+            } catch (InterruptedException e) {
+                for (java.util.concurrent.Future<?> rest : jobs) rest.cancel(true);
+                throw cancelled();
+            }
+        }
+        if (!parts.tell()) throw new IOException("Cancelled");
+        if (failed != null) throw failed;
+    }
+
+    /** One country's stations for {@link #inCountries} as they are there: those kept, or its own list where that was opened; null when neither is. */
+    private List<Channel> had(String code) {
+        String key = SEVERAL + code, own = COUNTRY + code;
+        List<Channel> l = fresh(key) ? several.get(code) : null;
+        if (l == null) {
+            l = fresh(own) ? byCountry.get(code) : null;
+            if (l == null) l = saved(own, RadioRepository::readStations, false);
+            Long at = l == null ? null : fetched.get(own);
+            if (at != null) fetched.put(key, at); // as old as it is there
+            else l = null;
+        }
+        return l;
+    }
+
+    /** One country's stations for {@link #inCountries}, downloaded. */
+    private void download(String code, Parts parts) throws IOException {
+        String key = SEVERAL + code;
+        int due = madeDue.get();
+        boolean[] shown = {false};
+        try {
+            List<Channel> l = allPages(countryPath(code), page -> {
+                shown[0] = true;
+                return parts.add(page);
+            });
+            if (due == madeDue.get()) fetched.put(key, clock.getAsLong()); // else Refresh, while it came: it stays due
+            keepSeveral(code, l);
+        } catch (IOException e) {
+            if (shown[0] || parts.stopped()) throw e;
+            parts.add(older(e, several.get(code), key, RadioRepository::readStations)); // the one kept, though due; none is on disk
+        }
+    }
+
+    /**
+     * A country's stations are kept for the lists to come, unless they were let go of while they came, or the list
+     * asked for since has other countries (found by the review of 2026-12-28: they came back after being let go of).
+     */
+    private void keepSeveral(String code, List<Channel> l) {
+        several.put(code, l);
+        if (!severalWanted.contains(code)) letGoOf(code); // looked at once it is kept: let go of here, or by whoever no longer wants it
+    }
+
+    private void letGoOf(String code) {
+        several.remove(code);
+        fetched.remove(SEVERAL + code);
+    }
+
+    /** Lets go of what {@link #inCountries} keeps: no list shows them any more. What is still downloading isn't kept either. */
+    void letGoOfSeveral() {
+        letGone.incrementAndGet();
+        severalWanted = Collections.emptySet();
+        for (String had : new ArrayList<>(several.keySet())) letGoOf(had);
+    }
+
+    /** How many stations {@link #inCountries} keeps; the tests look at it. */
+    int severalKept() {
+        int n = 0;
+        for (List<Channel> l : several.values()) n += l.size();
+        return n;
     }
 
     /** Every station worldwide of a genre ({@link RadioGenres}), fetched in pages. Cached once complete. */
     List<Channel> byGenre(String genre, PageListener listener) throws IOException {
-        return stationList(worldwide, WORLDWIDE, "genre-" + genre, true, listener, page -> {
-            List<Channel> out = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            Map<String, String> same = new HashMap<>();
-            for (String tag : RadioGenres.searches(genre)) {
-                allPages("/json/stations/search?tag=" + URLEncoder.encode(tag, "UTF-8") + "&" + FILTER, seen, same, found -> {
-                    found.removeIf(c -> !RadioGenres.matches(c.genreMask, genre)); // "pop" finds "popular" too
-                    out.addAll(found);
-                    return page.onPage(found);
-                });
-            }
-            return out;
-        });
+        List<String> searches = new ArrayList<>();
+        for (String tag : RadioGenres.searches(genre)) searches.add("/json/stations/search?tag=" + URLEncoder.encode(tag, "UTF-8") + "&" + FILTER);
+        // "pop" finds "popular" too
+        return stationList(worldwide, WORLDWIDE, "genre-" + genre, true, listener,
+                page -> severalSearches(searches, c -> RadioGenres.matches(c.genreMask, genre), page));
+    }
+
+    /**
+     * What several searches find, each station once, page by page.
+     *
+     * @param wanted which of them are taken, or null for all. One that isn't doesn't stand for its stream: the
+     *               directory lists some streams twice, and the other entry may be one that is wanted.
+     */
+    private List<Channel> severalSearches(List<String> paths, java.util.function.Predicate<Channel> wanted, PageListener page) throws IOException {
+        List<Channel> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Map<String, String> same = new HashMap<>();
+        for (String path : paths) {
+            allPages(path, seen, same, wanted, found -> {
+                out.addAll(found);
+                return page.onPage(found);
+            });
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ every station, in parts
@@ -413,11 +670,164 @@ final class RadioRepository {
     /** The one the lists on screen show (Search & browse and the pop-up share it); gone once neither does. */
     private java.lang.ref.WeakReference<AllStations> all = new java.lang.ref.WeakReference<>(null);
 
+    /**
+     * The directory's first names that belong under a letter here (a sign in front of them): every jump to a letter
+     * needs them, and reading the 2,000 they are among from disk takes a second each time. Kept while memory allows and
+     * they aren't due.
+     */
+    private java.lang.ref.SoftReference<List<Channel>> signLed = new java.lang.ref.SoftReference<>(null);
+    private static final String SIGN_LED = "all-sign-led";
+
     /** Every station, as far as the lists on screen have loaded them; from the start when none has, or they are due. */
     synchronized AllStations allStations() {
         AllStations now = all.get();
-        if (now == null || !Util.fresh(now.since, clock.getAsLong(), maxAgeMs)) all = new java.lang.ref.WeakReference<>(now = new AllStations());
+        if (now == null || !Util.fresh(now.since, clock.getAsLong(), maxAgeMs)) all = new java.lang.ref.WeakReference<>(now = new AllStations(0));
         return now;
+    }
+
+    /**
+     * Every station from one place in the directory on ({@link #startFor}): where a jump to a letter lands, without
+     * the tens of thousands before it. From 0 it is the list from the start.
+     */
+    AllStations allStations(int start) {
+        return start <= OVERLAP ? allStations() : new AllStations(start - OVERLAP);
+    }
+
+    /** The list a list on screen showed, to fill it again: itself while it isn't due (nothing is asked for), else anew from where it starts. */
+    AllStations again(AllStations had) {
+        return had == null || had.due() ? allStations(had == null ? 0 : had.low() + OVERLAP) : had;
+    }
+
+    private static final String MARKS = "marks";
+    private List<String> marks;
+    private final Object marking = new Object(); // one asks, the others wait for its answer
+
+    /**
+     * The name at every {@link #PAGE}th place of all the stations by name: they tell in which part the names under a
+     * letter start. One station is asked for at each place ({@link #COUNTRIES_AT_ONCE} at a time, a dozen seconds in
+     * all), once per refresh interval, and they are kept for the next starts. Older ones do when new ones can't be
+     * had: a part too early or too late is read on from ({@link AllStations#reach}).
+     */
+    List<String> marks() throws IOException {
+        synchronized (marking) {
+            List<String> had;
+            synchronized (this) {
+                had = marks;
+                if (had != null && fresh(MARKS)) return had;
+            }
+            List<String> found = saved(MARKS, RadioRepository::readNames, false);
+            if (found == null) {
+                try {
+                    List<String> asked = found = askedMarks();
+                    save(MARKS, true, out -> {
+                        out.writeInt(asked.size());
+                        for (String name : asked) out.writeUTF(name);
+                    });
+                } catch (IOException e) {
+                    found = older(e, had, MARKS, RadioRepository::readNames);
+                }
+            }
+            synchronized (this) {
+                return marks = found;
+            }
+        }
+    }
+
+    private static List<String> readNames(java.io.DataInputStream in) throws IOException {
+        List<String> names = new ArrayList<>();
+        for (int n = in.readInt(); n > 0; n--) names.add(in.readUTF());
+        return names;
+    }
+
+    private List<String> askedMarks() throws IOException {
+        List<String> names = new ArrayList<>();
+        for (int at = 0; ; at += COUNTRIES_AT_ONCE * PAGE) {
+            for (String name : namesAt(at, PAGE)) {
+                if (name == null) return names; // past the last station
+                names.add(name);
+            }
+        }
+    }
+
+    /** The names at {@link #COUNTRIES_AT_ONCE} places of all the stations by name, {@code apart} from each other, asked for at once; null past the last station. */
+    private List<String> namesAt(int first, int apart) throws IOException {
+        List<java.util.concurrent.Future<String>> jobs = new ArrayList<>();
+        for (int i = 0; i < COUNTRIES_AT_ONCE; i++) {
+            String path = ALL_PATH + "&offset=" + (first + i * apart) + "&limit=1";
+            jobs.add(namesPool().submit(() -> {
+                JSONObject o = fetchArray(path).optJSONObject(0);
+                return o == null ? null : Util.opt(o, "name");
+            }));
+        }
+        List<String> names = new ArrayList<>();
+        for (java.util.concurrent.Future<String> job : jobs) {
+            try {
+                names.add(result(job));
+            } catch (InterruptedException e) {
+                throw cancelled();
+            }
+        }
+        return names;
+    }
+
+    /** How closely a letter's start is found: a part is this many of these. */
+    static final int NEAR = PAGE / (COUNTRIES_AT_ONCE + 1);
+    /** A jump to a letter loads this many stations first: where the letter starts, and {@link #OVERLAP} either side. */
+    static final int FIRST = NEAR + 2 * OVERLAP;
+    /** Where letters start, found since the marks were last asked for. */
+    private final Map<Character, Integer> starts = new HashMap<>();
+    private List<String> startsBy;
+
+    /**
+     * Where in the directory the names under a letter start, to within {@link #NEAR} stations: the marks tell in which
+     * part, and the names at three places within that part (asked for at once, the first time a letter is jumped to)
+     * in which quarter of it. So a jump loads a few hundred stations before the list shows, not a whole part
+     * (measured 2026-12-28 on a Google TV Streamer: three seconds for a part and one to read it, half a second for 300).
+     */
+    int startFor(char letter) throws IOException {
+        if (!LetterJump.latin(letter)) return 0;
+        List<String> marks = marks();
+        synchronized (starts) {
+            if (startsBy != marks) starts.clear();
+            startsBy = marks;
+            Integer found = starts.get(letter);
+            if (found != null) return found;
+        }
+        int part = partFor(marks, letter) * PAGE;
+        List<String> within = new ArrayList<>();
+        within.add(""); // the part's own start is before the letter
+        try {
+            for (String name : namesAt(part + NEAR, NEAR)) within.add(name == null ? "" : name);
+        } catch (IOException e) {
+            return part; // read on from the part's start, and asked again the next time
+        }
+        int start = part + partFor(within, letter) * NEAR;
+        synchronized (starts) {
+            if (startsBy == marks) starts.put(letter, start);
+        }
+        return start;
+    }
+
+    /**
+     * The part in which the names under a Latin letter start: the last one whose first name the directory has under
+     * an earlier letter, or among the signs and digits it puts before them all. A name in other letters says nothing
+     * (those are at the directory's end, and the menu language may sort them elsewhere), and neither does a sign or
+     * a digit once the letters have begun: the directory has such names after Z too ("[", "~", a star or a face in
+     * front), and took every letter there with them (found by the review of 2026-12-28).
+     */
+    static int partFor(List<String> marks, char letter) {
+        int part = 0;
+        if (!LetterJump.latin(letter)) return part; // the digits are where it all starts
+        boolean letters = false; // a name under a Latin letter was seen: what comes now is no longer the start
+        for (int i = 0; i < marks.size(); i++) {
+            String name = marks.get(i);
+            if (name.isEmpty()) continue;
+            char first = Character.isLetter(name.codePointAt(0)) ? LetterJump.letter(name) : LetterJump.DIGITS;
+            boolean latin = LetterJump.latin(first);
+            if (latin ? first < letter : first == LetterJump.DIGITS && !letters) part = i;
+            letters |= latin;
+        }
+        return part;
     }
 
     /**
@@ -426,16 +836,47 @@ final class RadioRepository {
      * letter: a station that belongs further on is held back until the parts reach its place, so nothing comes in
      * above what is already listed (but for the odd one the two sort differently). Only the first part is kept on
      * disk, for the next start.
+     *
+     * One that starts at a later part (a jump to a letter) lists what lies between the ends of the parts it has read:
+     * {@link #loadBefore} reads the part before as well, down to the start.
      */
     final class AllStations {
         private final long since = clock.getAsLong();
-        /** Those listed so far, and those held back. */
+        /** Those listed so far, in the order they came, and those held back. */
         private final List<Channel> listed = new ArrayList<>();
         private List<Channel> held = new ArrayList<>();
         private final Set<String> seen = new HashSet<>();
+        /** Where in the directory the parts read start and end, and how far its end has been read from behind. */
+        private volatile int low;
         private int offset, endOffset;
+        private boolean started;
+        private final int dueThen = madeDue.get();
         /** How far the parts have come: the stations up to this one can be listed. */
         private Channel upTo;
+        /** And from which one on, while the parts don't start at the directory's start. */
+        private Channel downTo;
+        private volatile boolean before;
+
+        /** @param from where in the directory its first stations are asked for; 0 for the list from the start */
+        private AllStations(int from) {
+            low = offset = from;
+            before = from > 0;
+        }
+
+        /** Whether there are stations before the ones listed: {@link #loadBefore} brings them. */
+        boolean before() {
+            return before;
+        }
+
+        /** Refresh was asked for since, or it is older than lists are kept. */
+        private boolean due() {
+            return dueThen != madeDue.get() || !Util.fresh(since, clock.getAsLong(), maxAgeMs);
+        }
+
+        /** How many stations the directory has before the parts read: 0 for the list from the start. */
+        int low() {
+            return low;
+        }
         /** With the menu language's own letters first ({@link I18n#ownLettersFirst}): the directory's end, read early. */
         private boolean endRead;
         private String endStart;
@@ -452,63 +893,164 @@ final class RadioRepository {
          * at a time until it has {@code want} of them, or all.
          */
         synchronized void load(int told, int want, PageListener listener) throws IOException {
-            while (true) {
-                if (told < listed.size()) {
-                    List<Channel> next = new ArrayList<>(listed.subList(told, listed.size()));
-                    told = listed.size();
-                    tell(listener, next);
+            try {
+                while (true) {
+                    told = tellFrom(told, listener);
+                    if (ended || told >= want) return;
+                    if (needsEnd()) readEnd();
+                    else readPart();
+                    if (ended || !needsEnd()) list();
                 }
-                if (ended || told >= want) return;
-                if (needsEnd()) readEnd();
-                else readPart();
-                if (ended || !needsEnd()) list();
+            } finally {
+                noteBefore();
+            }
+        }
+
+        /** Whether more comes above what is listed: looked at once a read is over, however it ended. */
+        private void noteBefore() {
+            before = low > 0 || needsEnd();
+        }
+
+        /** What was read is listed, with the first part's end read first where it is needed for it. */
+        private void listWithEnd() throws IOException {
+            while (needsEnd()) readEnd();
+            list();
+        }
+
+        /** Tells the listener of those listed after the first {@code told}. @return how many it has been told of now */
+        private int tellFrom(int told, PageListener listener) throws IOException {
+            if (told >= listed.size()) return told;
+            tell(listener, new ArrayList<>(listed.subList(told, listed.size())));
+            return listed.size();
+        }
+
+        /**
+         * Reads the part before the ones read so far and tells the listener of the stations it lets be listed (after the
+         * first {@code told}, as {@link #load}): they belong above the ones listed.
+         */
+        synchronized void loadBefore(int told, PageListener listener) throws IOException {
+            try {
+                if (!started) readPart();
+                else if (low > 0) readBefore();
+                listWithEnd();
+                tellFrom(told, listener);
+            } finally {
+                noteBefore();
+            }
+        }
+
+        /**
+         * Reads on until the names under a letter start among those listed: with a name under an earlier letter above
+         * them, or nothing before them. The marks it was started by may be a day old, and names in other letters among
+         * them say nothing: a part too early or too late is read on from, a few parts at most.
+         */
+        synchronized void reach(char letter) throws IOException {
+            try {
+                for (int parts = 0; parts < 6; parts++) {
+                    boolean earlier = false, there = false;
+                    for (Channel c : listed) {
+                        if (LetterJump.before(LetterJump.letter(c.name), letter)) earlier = true;
+                        else there = true;
+                    }
+                    if (!there && !ended) readPart();
+                    else if (!earlier && low > 0) readBefore();
+                    else return;
+                    listWithEnd();
+                }
+            } finally {
+                noteBefore();
             }
         }
 
         private void readPart() throws IOException {
             List<Channel> part;
-            if (offset == 0) part = firstPart();
-            else {
-                int from = offset - OVERLAP;
-                JSONArray a = fetchArray(ALL_PATH + "&offset=" + from + "&limit=" + PAGE);
+            boolean first = !started;
+            if (offset == 0) {
+                part = unseen(firstPart());
+                offset = PAGE;
+            } else {
+                // The directory has a name with a sign in front first of all: here it belongs by its first letter.
+                if (first) hold(unseen(signLed()));
+                // After a jump to a letter only where the letter starts: the list shows sooner, and goes on from there.
+                int from = first ? low : offset - OVERLAP, many = first ? FIRST : PAGE;
+                JSONArray a = fetchArray(ALL_PATH + "&offset=" + from + "&limit=" + many);
                 part = stations(a, seen, new HashMap<>());
-                offset = from + PAGE;
-                ended = a.length() < PAGE || endStart != null && has(a, endStart);
+                offset = from + many;
+                ended = a.length() < many || endStart != null && has(a, endStart);
             }
+            started = true;
             hold(part);
             // The lowest of its last few: one that is sorted differently here mustn't let the others through early.
-            Channel last = null;
-            for (int i = part.size() - 1, n = 0; i >= 0 && n < 10; i--) {
+            Channel last = edge(part, false);
+            if (last != null && (upTo == null || I18n.compareNames(last, upTo) > 0)) upTo = last;
+            if (first && low > 0) downTo = edge(part, true);
+        }
+
+        private void readBefore() throws IOException {
+            int from = Math.max(0, low - PAGE + OVERLAP);
+            List<Channel> part = from == 0 ? unseen(firstPart())
+                    : stations(fetchArray(ALL_PATH + "&offset=" + from + "&limit=" + PAGE), seen, new HashMap<>());
+            low = from;
+            hold(part);
+            downTo = from == 0 ? null : edge(part, true);
+        }
+
+        /**
+         * Of a part's last few names the lowest, or of its first few the highest ({@code start}): the others of that end
+         * may belong to the part beyond it. Null when it has none with a letter or digit in front.
+         */
+        private Channel edge(List<Channel> part, boolean start) {
+            Channel edge = null;
+            for (int i = start ? 0 : part.size() - 1, n = 0; i >= 0 && i < part.size() && n < 10; i += start ? 1 : -1) {
                 Channel c = part.get(i);
                 if (!I18n.startsWithLetter(c.name)) continue;
                 n++;
-                if (last == null || I18n.compareNames(c, last) < 0) last = c;
+                if (edge == null || (start ? I18n.compareNames(c, edge) > 0 : I18n.compareNames(c, edge) < 0)) edge = c;
             }
-            if (last != null && (upTo == null || I18n.compareNames(last, upTo) > 0)) upTo = last;
+            return edge;
         }
 
-        /** From disk while that is fresh, and also when the directory can't be reached. */
+        /** Those of a list that aren't held yet. */
+        private List<Channel> unseen(List<Channel> part) {
+            List<Channel> fresh = new ArrayList<>();
+            for (Channel c : part) if (seen.add(c.sources.get(0).url)) fresh.add(c);
+            return fresh;
+        }
+
+        /** Those of the directory's first part that belong under a letter. */
+        private List<Channel> signLed() throws IOException {
+            List<Channel> kept = fresh(SIGN_LED) ? signLed.get() : null;
+            if (kept != null) return kept;
+            kept = new ArrayList<>();
+            for (Channel c : firstPart()) if (LetterJump.letter(c.name) != LetterJump.DIGITS) kept.add(c);
+            signLed = new java.lang.ref.SoftReference<>(kept);
+            fetched.put(SIGN_LED, clock.getAsLong());
+            return kept;
+        }
+
+        /** The directory's first part. From disk while that is fresh, and also when the directory can't be reached. */
         private List<Channel> firstPart() throws IOException {
             List<Channel> part = saved(ALL, RadioRepository::readStations, false);
             if (part == null) {
                 try {
                     JSONArray a = fetchArray(ALL_PATH + "&offset=0&limit=" + PAGE);
                     part = stations(a, new HashSet<>(), new HashMap<>());
-                    ended = a.length() < PAGE;
-                    if (!ended) saveStations(ALL, part); // else a part read back wouldn't say it is all there is
+                    if (a.length() < PAGE) ended = true;
+                    else saveStations(ALL, part); // a part read back wouldn't say that it is all there is
                 } catch (IOException e) {
                     part = older(e, null, ALL, RadioRepository::readStations);
                 }
             }
             fetched.remove(ALL); // not a list that is kept in memory
-            for (Channel c : part) seen.add(c.sources.get(0).url);
-            offset = PAGE;
             return part;
         }
 
-        /** Past the digits, where the menu language's own letters come next, and these are at the directory's end. */
+        /**
+         * Past the digits, where the menu language's own letters come next, and these are at the directory's end. Not
+         * while the parts read start further on: those letters belong before them.
+         */
         private boolean needsEnd() {
-            return !endRead && upTo != null && Character.isLetter(upTo.name.codePointAt(0)) && I18n.ownLettersFirst();
+            return !endRead && low == 0 && upTo != null && Character.isLetter(upTo.name.codePointAt(0)) && I18n.ownLettersFirst();
         }
 
         /** The directory's end, read backwards up to the Latin letters. */
@@ -530,7 +1072,10 @@ final class RadioRepository {
         /** Lists those held back whose place the parts have reached. */
         private void list() {
             List<Channel> later = new ArrayList<>();
-            for (Channel c : held) (ended || upTo != null && I18n.compareNames(c, upTo) <= 0 ? listed : later).add(c);
+            for (Channel c : held) {
+                boolean reached = (ended || upTo != null && I18n.compareNames(c, upTo) <= 0) && (downTo == null || I18n.compareNames(c, downTo) >= 0);
+                (reached ? listed : later).add(c);
+            }
             held = later;
             size = listed.size();
         }
@@ -891,8 +1436,7 @@ final class RadioRepository {
     /**
      * The directory's log of changes says which stations are new, but not all about them (nor whether they work):
      * that comes from the stations changed last, of which there are no more than there are changes.
-     */
-    /**
+     *
      * @param addedAt gets when each of them was added
      * @param current gets those kept (or dated new) that the log names, as the directory has them now: null when
      *                they don't work now, or are gone
@@ -1010,7 +1554,7 @@ final class RadioRepository {
         String from = java.util.UUID.randomUUID().toString();
         boolean judged = false;
         for (int reading = 0; reading < MAX_CHANGE_READS; reading++) {
-            JSONArray a = array(Http.getString(host + "/json/stations/changed?lastchangeuuid=" + from
+            JSONArray a = array(ask(host + "/json/stations/changed?lastchangeuuid=" + from
                     + "&fallbackseconds=" + sinceMs / 1000 + "&limit=" + MAX_CHANGES));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.optJSONObject(i);
@@ -1060,11 +1604,20 @@ final class RadioRepository {
         return at == null ? 0 : at.getTime();
     }
 
-    private static String popularIn(String language) throws IOException {
-        String english = language.equals("any") ? "" : new java.util.Locale(language).getDisplayLanguage(java.util.Locale.ENGLISH)
-                .toLowerCase(java.util.Locale.ROOT);
-        return "/json/stations/search?" + (english.isEmpty() ? "" : "language=" + URLEncoder.encode(english, "UTF-8") + "&")
-                + FILTER;
+    /**
+     * What the directory's stations call some languages besides their English name ("chinese"), by their code: a
+     * station that says only "cantonese" is Chinese too, and is asked for by that name.
+     */
+    private static final String[][] OTHER_LANGUAGE_NAMES = {{"zh", "mandarin", "cantonese"}, {"fa", "farsi"}, {"id", "indonesian"}, {"he", "hebrew"}};
+
+    /** The searches that find every station in a language, the most listened-to first. */
+    static List<String> inLanguage(String language) throws IOException {
+        Set<String> names = new java.util.LinkedHashSet<>();
+        names.add(new java.util.Locale(language).getDisplayLanguage(java.util.Locale.ENGLISH).toLowerCase(java.util.Locale.ROOT));
+        for (String[] other : OTHER_LANGUAGE_NAMES) if (other[0].equals(language)) names.addAll(java.util.Arrays.asList(other).subList(1, other.length));
+        List<String> out = new ArrayList<>();
+        for (String name : names) if (!name.isEmpty()) out.add("/json/stations/search?language=" + URLEncoder.encode(name, "UTF-8") + "&" + FILTER);
+        return out;
     }
 
     /** Every station whose name matches, fetched in pages. Kept for a while once complete (unless it is too long), in memory only. */
@@ -1100,8 +1653,13 @@ final class RadioRepository {
                 shown[0] = true;
                 return listener.onPage(added);
             });
-            if (onDisk) saveStations(key, l);
-            else if (l.size() > MAX_SEARCH_STATIONS) { // the newest always stays where lists are kept: not put there
+            if (onDisk) {
+                // In memory before it is noted as new: writing a large list takes a while, and another screen that
+                // asked for it meanwhile got the one before as the new one.
+                keep(kept, prefix, id, l);
+                saveStations(key, l);
+                return l;
+            } else if (l.size() > MAX_SEARCH_STATIONS) { // the newest always stays where lists are kept: not put there
                 kept.remove(id); // nor the one it was before
                 fetched.remove(key);
                 return l;
@@ -1136,7 +1694,7 @@ final class RadioRepository {
     /** Fetches a station query page by page until the directory runs out, reporting each page. */
     private List<Channel> allPages(String path, PageListener listener) throws IOException {
         List<Channel> out = new ArrayList<>();
-        allPages(path, new HashSet<>(), new HashMap<>(), added -> {
+        allPages(path, new HashSet<>(), new HashMap<>(), null, added -> {
             out.addAll(added);
             return listener.onPage(added);
         });
@@ -1144,10 +1702,11 @@ final class RadioRepository {
     }
 
     /** The same, reporting only: with the links and texts seen by the queries before, when a list takes several. */
-    private void allPages(String path, Set<String> seen, Map<String, String> same, PageListener listener) throws IOException {
+    private void allPages(String path, Set<String> seen, Map<String, String> same, java.util.function.Predicate<Channel> wanted,
+                          PageListener listener) throws IOException {
         for (int offset = 0; ; offset += PAGE) {
             JSONArray a = fetchArray(path + "&offset=" + offset + "&limit=" + PAGE);
-            tell(listener, stations(a, seen, same));
+            tell(listener, stations(a, seen, same, wanted));
             if (a.length() < PAGE) return;
         }
     }
@@ -1163,16 +1722,25 @@ final class RadioRepository {
      *             and share one copy of each
      */
     static List<Channel> stations(JSONArray a, Set<String> seen, Map<String, String> same) {
+        return stations(a, seen, same, null);
+    }
+
+    /** @param wanted which of them are taken (see {@link #severalSearches}), or null for all */
+    private static List<Channel> stations(JSONArray a, Set<String> seen, Map<String, String> same, java.util.function.Predicate<Channel> wanted) {
         List<Channel> out = new ArrayList<>();
         for (int i = 0; i < a.length(); i++) {
             Channel c = station(a.optJSONObject(i), same);
-            if (c != null && seen.add(c.sources.get(0).url)) out.add(c);
+            if (c != null && (wanted == null || wanted.test(c)) && seen.add(c.sources.get(0).url)) out.add(c);
         }
         return RadioNames.named(out);
     }
 
+    /**
+     * A list from the directory. Read as it comes from each server: one that answers with something else (a page that
+     * says it is being worked on) is left for the next one, and isn't the one asked first from then on.
+     */
     private JSONArray fetchArray(String path) throws IOException {
-        return array(get(path));
+        return askEach(host -> array(ask(host + path)));
     }
 
     private static JSONArray array(String reply) throws IOException {
@@ -1247,18 +1815,22 @@ final class RadioRepository {
                         .toLowerCase(java.util.Locale.ROOT);
                 if (!en.isEmpty()) m.put(en, norm);
             }
-            m.put("mandarin", "zh");
-            m.put("cantonese", "zh");
-            m.put("farsi", "fa");
-            m.put("indonesian", "id");
-            m.put("hebrew", "he");
+            for (String[] other : OTHER_LANGUAGE_NAMES) for (int i = 1; i < other.length; i++) m.put(other[i], other[0]);
             langNameMap = m;
         }
         return m.get(n);
     }
 
-    private String get(String path) throws IOException {
-        return askEach(host -> Http.getString(host + path));
+    /**
+     * How long a server of the directory may take to be reached and between the parts of its answer, and for the
+     * whole of it: one that stalls, or sends a little now and then, is left for the next one. A part of 2,000 stations
+     * is 2.4 MB: on a slow connection it takes longer than that, and is waited for as long as it keeps coming at
+     * STEADY bytes a second or more (found by the review of 2026-12-28: under 40 KB/s no large list could be loaded).
+     */
+    static int ANSWER_MS = 15_000, WHOLE_MS = 60_000, STEADY = 4_000;
+
+    private static String ask(String url) throws IOException {
+        return Http.getString(url, ANSWER_MS, WHOLE_MS, STEADY);
     }
 
     private interface Asker<T> {

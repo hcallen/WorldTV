@@ -7,7 +7,9 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.media.AudioManager;
+import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.View;
 import android.widget.TextView;
 
 import androidx.lifecycle.Lifecycle;
@@ -34,6 +36,7 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -49,6 +52,10 @@ public class PlaybackReviewDeviceTest {
     private java.util.concurrent.ExecutorService workers;
     /** Whether the server has the stream; what it was asked for. */
     private final AtomicBoolean there = new AtomicBoolean(true);
+    /** Folders the server doesn't have now: a stream at "/two/index.m3u8" is gone with "two" ({@link #stream}). */
+    private final Set<String> gone = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Part of the names of the channels whose log lines are counted on: the log may hold an earlier run's. */
+    private final String run = Long.toString(System.nanoTime(), 36);
     private final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
     private final BooleanSupplier network = MainActivity.network;
     private final long networkLookMs = MainActivity.networkLookMs;
@@ -57,10 +64,11 @@ public class PlaybackReviewDeviceTest {
     public void serve() throws IOException {
         putBack = Reach.keepPlays();
         Reach.startOnTheMenu();
+        long began = SystemClock.elapsedRealtime();
         server = PanePlayers.serve("hls/muxed", workers = Executors.newCachedThreadPool(), path -> {
             asked.add(path);
-            return there.get();
-        });
+            return there.get() && !gone.contains(folder(path));
+        }, name -> name.equals("live.m3u8") ? PanePlayers.live(SystemClock.elapsedRealtime() - began, 0, true) : null);
     }
 
     @After
@@ -70,6 +78,65 @@ public class PlaybackReviewDeviceTest {
         server.close();
         workers.shutdownNow();
         putBack.run();
+    }
+
+    private static String folder(String path) {
+        return path.substring(1, Math.max(1, path.lastIndexOf('/')));
+    }
+
+    /** Whether the server was asked for anything of this folder. */
+    private boolean askedFor(String folder) {
+        synchronized (asked) {
+            for (String path : asked) if (folder(path).equals(folder)) return true;
+        }
+        return false;
+    }
+
+    /** A channel for each of these folders of the server's, its one stream there. */
+    private List<Channel> stream(String... folders) throws IOException {
+        List<Channel> list = new ArrayList<>();
+        for (String f : folders) list.add(PanePlayers.channel(server, "review-" + f + run, "Recording " + f + " " + run, f + "/index.m3u8"));
+        return list;
+    }
+
+    /**
+     * From here on the test says whether there is a network, by what is returned, and WorldTV looks for one every half
+     * second. {@link #restore} puts both back.
+     */
+    private static AtomicBoolean networkIs(boolean there) {
+        AtomicBoolean online = new AtomicBoolean(there);
+        MainActivity.network = online::get;
+        MainActivity.networkLookMs = 500;
+        return online;
+    }
+
+    private static Object pane(MainActivity a) {
+        return Reach.call(a, "active");
+    }
+
+    /** The folder the stream playing (or tried last) is in. */
+    private static String at(MainActivity a) {
+        return folder(android.net.Uri.parse((String) Reach.call(pane(a), "address")).getPath());
+    }
+
+    private static final String NO_NETWORK = "Network issues detected.\nPlayback resumes when the network is back.";
+
+    /** The pane gives up for want of a network, says so, and does nothing more: no other stream or channel is tried. */
+    private void saysThereIsNoNetworkAndStays(ActivityScenario<MainActivity> scenario) {
+        assertTrue("it never gave up: \"" + Reach.read(scenario, PlaybackReviewDeviceTest::said) + "\"",
+                Reach.waitFor(scenario, a -> (boolean) Reach.field(pane(a), "failed"), 90_000));
+        String channel = Reach.read(scenario, PlaybackReviewDeviceTest::at);
+        assertEquals(NO_NETWORK, Reach.read(scenario, PlaybackReviewDeviceTest::said));
+        asked.clear();
+        SystemClock.sleep(3_000); // going on to another takes 0.6 s
+        assertEquals("the server was asked for something else", new ArrayList<>(), new ArrayList<>(asked));
+        assertEquals("it went on to another", channel, Reach.read(scenario, PlaybackReviewDeviceTest::at));
+        assertEquals(NO_NETWORK, Reach.read(scenario, PlaybackReviewDeviceTest::said));
+    }
+
+    private static void playsAt(ActivityScenario<MainActivity> scenario, String folder) {
+        assertTrue("it doesn't play " + folder + " but " + Reach.read(scenario, PlaybackReviewDeviceTest::at) + ": \""
+                + Reach.read(scenario, PlaybackReviewDeviceTest::said) + "\"", Reach.waitFor(scenario, a -> PanePlayers.playing(a) && at(a).equals(folder), 60_000));
     }
 
     private List<Channel> recording(String id) throws IOException {
@@ -154,6 +221,168 @@ public class PlaybackReviewDeviceTest {
     }
 
     /**
+     * A pause that was asked for stays when WorldTV comes back, also after another app had taken the sound once and
+     * playback had gone on since (found in the review of 2026-12-28: that pause was still taken for one the player
+     * made by itself, so it ended). The viewer's own, and the sleep timer's.
+     */
+    @Test
+    public void aPauseAskedForStaysAlsoAfterAnotherAppHadTheSoundOnce() throws Exception {
+        List<Channel> list = recording("review-pause-stays");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            for (boolean timer : new boolean[]{false, true}) {
+                String who = timer ? "the sleep timer's" : "the viewer's";
+                assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 60_000));
+                anotherAppTakesTheSound(scenario);
+                Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+                assertTrue("OK didn't play on", Reach.waitFor(scenario, PanePlayers::playing, 30_000));
+                scenario.onActivity(a -> {
+                    if (timer) { // it runs out now
+                        Reach.set(a, "sleepEndAt", SystemClock.elapsedRealtime() - 1);
+                        ((Runnable) Reach.field(a, "sleepTick")).run();
+                    } else Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PAUSE);
+                    assertTrue("no pause: " + who, (boolean) Reach.field(a, "paused"));
+                    assertEquals((timer ? "Sleep timer ended" : "Paused") + "  ·  Press OK or Play to resume", said(a));
+                });
+                scenario.moveToState(Lifecycle.State.CREATED);
+                scenario.moveToState(Lifecycle.State.RESUMED);
+                assertFalse(who + " pause ended by itself", Reach.waitFor(scenario, a -> PanePlayers.playing(a) || !(boolean) Reach.field(a, "paused"), 3_000));
+                scenario.onActivity(a -> Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PLAY));
+            }
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
+    /**
+     * Paused while a stream that broke off waits to be loaded again, only "Paused" shows: the spinner turned on over
+     * it for as long as the pause lasted (found in the review of 2026-12-28).
+     */
+    @Test
+    public void pausedWhileItReconnectsNoSpinnerTurnsOverTheMessage() throws Exception {
+        List<Channel> list = java.util.Collections.singletonList(PanePlayers.channel(server, "review-reconnect", "A live recording", "live.m3u8"));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 60_000));
+            there.set(false); // the stream breaks off
+            assertTrue("it never waited to be loaded again with its spinner on", Reach.waitUntil(() -> Reach.read(scenario, a -> {
+                View spinner = (View) Reach.field(pane(a), "spinner");
+                if (Reach.field(pane(a), "pendingReload") == null || spinner.getVisibility() != View.VISIBLE
+                        || PanePlayers.player(a).getPlaybackState() != Player.STATE_IDLE) return false;
+                Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PAUSE); // that very moment
+                return true;
+            }), 60_000, 100));
+            SystemClock.sleep(1_000);
+            scenario.onActivity(a -> {
+                assertEquals("Paused  ·  Press OK or Play to resume", said(a));
+                assertEquals("the spinner turns over the message", View.GONE, ((View) Reach.field(pane(a), "spinner")).getVisibility());
+                PanePlayers.stop(a);
+            });
+        }
+    }
+
+    /** Whether a stream that starts to buffer at that time would be given a lower quality for it. */
+    private static boolean lowersQuality(MainActivity a, long at) {
+        return ((StreamOptions) Reach.field(pane(a), "options")).canAdapt(at);
+    }
+
+    /** As long after the last change of tracks as it takes for buffering to count again. */
+    private static void longAfterItsTracksChanged(MainActivity a) {
+        Reach.set(Reach.field(pane(a), "options"), "ignoreBufferBefore", 0L);
+        assertTrue("buffering never counts: the test can't tell", lowersQuality(a, SystemClock.elapsedRealtime()));
+    }
+
+    /**
+     * The buffering that follows a change of tracks is no sign of a slow connection, and the quality isn't lowered for
+     * it: the audio track chosen by hand, subtitles that were left out for holding the stream up, and subtitles tried
+     * again (found in the review of 2026-12-28: none of the three said so).
+     */
+    @Test
+    public void aChangeOfTracksIsNotTakenForASlowConnection() throws Exception {
+        List<Channel> list = java.util.Collections.singletonList(PanePlayers.channel(server, "review-tracks", "Subtitles apart", "subs-apart.m3u8"));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 60_000));
+            scenario.onActivity(a -> {
+                longAfterItsTracksChanged(a);
+                Reach.call(a, "selectAudioTrack", ((List<?>) Reach.call(a, "audioOptions")).get(0));
+                assertFalse("the audio track chosen by hand", lowersQuality(a, SystemClock.elapsedRealtime() + 2_000));
+                longAfterItsTracksChanged(a);
+            });
+            // Its subtitles hold it up after 4 seconds of playing, and are left out 4 seconds later.
+            assertTrue("its subtitles were never left out", Reach.waitFor(scenario, a -> (boolean) Reach.field(pane(a), "subtitlesLeftOut"), 30_000));
+            scenario.onActivity(a -> {
+                assertFalse("the subtitles left out", lowersQuality(a, (long) Reach.field(pane(a), "subtitlesLeftOutAt") + 2_000));
+                longAfterItsTracksChanged(a);
+                Reach.set(pane(a), "captionsOn", false); // whatever the TV's own caption switch says
+                Reach.call(pane(a), "setCaptions", true); // turned on by hand
+                assertFalse("they weren't tried again", (boolean) Reach.field(pane(a), "subtitlesLeftOut"));
+                assertFalse("the subtitles tried again", lowersQuality(a, SystemClock.elapsedRealtime() + 2_000));
+                PanePlayers.stop(a);
+            });
+        }
+    }
+
+    /**
+     * The options pop-up has Switch stream right below Quality and the audio track next, before Closed captions and
+     * Groups (owner, 2026-12-28; until then Switch stream came after Closed captions and the audio track near the end).
+     */
+    @Test
+    public void switchStreamIsBelowQualityAndTheAudioTrackNext() throws Exception {
+        // The tests' stream with its sound apart, told as one in two qualities and two languages, with captions: a row for each.
+        String everyRow = "#EXTM3U\n#EXT-X-VERSION:3\n"
+                + "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,URI=\"1.m3u8\"\n"
+                + "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Deutsch\",LANGUAGE=\"de\",DEFAULT=NO,AUTOSELECT=YES,URI=\"other-sound.m3u8\"\n"
+                + "#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=\"cc\",NAME=\"English\",LANGUAGE=\"en\",INSTREAM-ID=\"CC1\"\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=79200,RESOLUTION=160x96,CODECS=\"avc1.42c00b,mp4a.40.2\",AUDIO=\"a\",CLOSED-CAPTIONS=\"cc\"\n0.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=40000,RESOLUTION=80x48,CODECS=\"avc1.42c00b,mp4a.40.2\",AUDIO=\"a\",CLOSED-CAPTIONS=\"cc\"\nsmaller.m3u8\n";
+        // The player takes two playlists at one address for one: each again under a name of its own.
+        java.util.Map<String, String> written = new java.util.HashMap<>();
+        written.put("every-row.m3u8", everyRow);
+        written.put("smaller.m3u8", PanePlayers.text("hls/separate/0.m3u8"));
+        written.put("other-sound.m3u8", PanePlayers.text("hls/separate/1.m3u8"));
+        java.util.concurrent.ExecutorService own = Executors.newCachedThreadPool();
+        try (ServerSocket rows = PanePlayers.serve("hls/separate", own, path -> true, written::get);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Channel two = PanePlayers.channel(rows, "review-order" + run, "Two streams " + run, "every-row.m3u8");
+            two.sources.add(PanePlayers.channel(rows, "other", "other", "index.m3u8").sources.get(0));
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(two), 0, true));
+            assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 60_000));
+            // Its rows for the tracks come once the player has told of them.
+            List<String> wanted = java.util.Arrays.asList("Quality", "Switch stream", "Audio track", "Closed captions", "Groups");
+            List<String> titles = new ArrayList<>();
+            boolean all = Reach.waitFor(scenario, a -> {
+                Reach.call(a, "showQuickMenu");
+                titles.clear();
+                for (String title : Reach.optionTitles(a)) titles.add(title.substring(title.indexOf("  ") + 2)); // without its icon
+                return titles.containsAll(wanted);
+            }, 30_000);
+            assertTrue("the options never had all of " + wanted + ": " + titles + " with " + Reach.read(scenario, a -> {
+                StringBuilder b = new StringBuilder();
+                for (androidx.media3.common.Tracks.Group g : PanePlayers.player(a).getCurrentTracks().getGroups()) {
+                    for (int i = 0; i < g.length; i++) b.append(g.getType()).append(':').append(androidx.media3.common.Format.toLogString(g.getTrackFormat(i))).append(" | ");
+                }
+                return b.toString();
+            }), all);
+            int quality = titles.indexOf("Quality");
+            assertEquals("right below Quality in " + titles, quality + 1, titles.indexOf("Switch stream"));
+            assertEquals("next in " + titles, quality + 2, titles.indexOf("Audio track"));
+            assertEquals("then captions in " + titles, quality + 3, titles.indexOf("Closed captions"));
+            assertEquals("then Groups in " + titles, quality + 4, titles.indexOf("Groups"));
+            assertEquals("each once: " + titles, new java.util.HashSet<>(titles).size(), titles.size());
+            scenario.onActivity(a -> {
+                Reach.call(a, "hideQuickMenu");
+                PanePlayers.stop(a);
+            });
+        } finally {
+            own.shutdownNow();
+        }
+    }
+
+    /**
      * Nothing starts playing while WorldTV is off screen: what is chosen for a pane meanwhile (a list that finished
      * loading just then picks what to play) starts when WorldTV is back (found 2026-12-26: it played behind the home
      * screen). The server is asked for nothing until then.
@@ -189,10 +418,8 @@ public class PlaybackReviewDeviceTest {
      */
     @Test
     public void aPaneThatGaveUpWithoutANetworkPlaysAgainWhenItIsBack() throws Exception {
-        List<Channel> list = recording("audit-network-back");
-        AtomicBoolean online = new AtomicBoolean(false);
-        MainActivity.network = online::get;
-        MainActivity.networkLookMs = 500;
+        List<Channel> list = stream("back");
+        AtomicBoolean online = networkIs(false);
         there.set(false);
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
@@ -201,6 +428,9 @@ public class PlaybackReviewDeviceTest {
                 Object pane = Reach.call(a, "active");
                 return (boolean) Reach.field(pane, "failed") && (boolean) Reach.field(pane, "failedOffline");
             }, 90_000));
+            assertEquals("what it says", NO_NETWORK, Reach.read(scenario, PlaybackReviewDeviceTest::said));
+            assertTrue("the log doesn't say why", Reach.waitUntil(() -> Reach.logged()
+                    .contains("No network: it plays again when there is one  [" + list.get(0).name + "]"), 5_000));
             // Still no network: it waits, and asks the server for nothing meanwhile.
             asked.clear();
             assertFalse("tried again without a network: " + asked, Reach.waitUntil(() -> !asked.isEmpty(), 2_500));
@@ -223,6 +453,119 @@ public class PlaybackReviewDeviceTest {
                 assertFalse((boolean) Reach.field(Reach.call(a, "active"), "failed"));
                 PanePlayers.stop(a);
             });
+        }
+    }
+
+    /**
+     * Without a network a channel that fails only says so (owner, 2026-12-28): its other stream isn't tried. With one,
+     * it is, as before.
+     */
+    @Test
+    public void withoutANetworkTheOtherStreamIsNotTried() throws Exception {
+        Channel two = stream("one").get(0);
+        two.sources.add(stream("two").get(0).sources.get(0));
+        AtomicBoolean online = networkIs(false);
+        gone.add("one");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(two), 0, true));
+            assertTrue("it never gave up", Reach.waitFor(scenario, a -> (boolean) Reach.field(pane(a), "failed") || askedFor("two"), 90_000));
+            assertFalse("the other stream was tried", askedFor("two"));
+            saysThereIsNoNetworkAndStays(scenario);
+            online.set(true); // back, and its first stream is still gone
+            playsAt(scenario, "two");
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
+    /** Nor is another quality: a stream that stops under a lowered one is tried without that limit only with a network. */
+    @Test
+    public void withoutANetworkNoOtherQualityIsTried() throws Exception {
+        List<Channel> list = stream("quality");
+        AtomicBoolean online = networkIs(true);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            playsAt(scenario, "quality");
+            online.set(false);
+            scenario.onActivity(a -> {
+                StreamOptions options = (StreamOptions) Reach.field(pane(a), "options");
+                options.autoLimit = 200_000; // as after buffering
+                Reach.call(pane(a), "failover");
+                assertTrue("it was loaded again without the limit", (boolean) Reach.field(pane(a), "failed"));
+                assertEquals(200_000, options.autoLimit);
+            });
+            saysThereIsNoNetworkAndStays(scenario);
+            online.set(true);
+            playsAt(scenario, "quality");
+            scenario.onActivity(a -> {
+                StreamOptions options = (StreamOptions) Reach.field(pane(a), "options");
+                options.autoLimit = 200_000;
+                Reach.call(pane(a), "failover");
+                assertFalse("with a network it isn't tried without the limit", (boolean) Reach.field(pane(a), "failed"));
+                assertEquals(Integer.MAX_VALUE, options.autoLimit);
+            });
+            playsAt(scenario, "quality");
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
+    /**
+     * Going on with CH+ without a network stays on the channel it came to, and that one plays when the network is back
+     * (found in the review of 2026-12-28: it went on through 15 channels). With one it skips what doesn't work.
+     */
+    @Test
+    public void withoutANetworkSurfingStaysOnTheChannelItCameTo() throws Exception {
+        List<Channel> list = stream("one", "two", "three");
+        AtomicBoolean online = networkIs(true);
+        gone.add("two");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            playsAt(scenario, "one");
+            online.set(false);
+            Reach.press(KeyEvent.KEYCODE_CHANNEL_UP);
+            assertEquals("two", Reach.read(scenario, PlaybackReviewDeviceTest::at));
+            saysThereIsNoNetworkAndStays(scenario);
+            assertFalse(askedFor("three"));
+            gone.clear();
+            online.set(true);
+            playsAt(scenario, "two");
+
+            gone.add("two");
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            playsAt(scenario, "one");
+            Reach.press(KeyEvent.KEYCODE_CHANNEL_UP);
+            assertEquals("two", Reach.read(scenario, PlaybackReviewDeviceTest::at));
+            playsAt(scenario, "three");
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
+    /** Random too keeps to its pick without a network; with one it goes on to the others when a pick doesn't work. */
+    @Test
+    public void withoutANetworkRandomKeepsToItsPick() throws Exception {
+        List<Channel> list = stream("one", "two", "three");
+        AtomicBoolean online = networkIs(false);
+        java.util.Collections.addAll(gone, "one", "two", "three");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "playRandom", list));
+            String pick = Reach.read(scenario, PlaybackReviewDeviceTest::at);
+            saysThereIsNoNetworkAndStays(scenario);
+            assertEquals(pick, Reach.read(scenario, PlaybackReviewDeviceTest::at));
+            gone.clear();
+            online.set(true);
+            playsAt(scenario, pick);
+
+            java.util.Collections.addAll(gone, "one", "two", "three");
+            asked.clear();
+            scenario.onActivity(a -> Reach.call(a, "playRandom", list));
+            for (Channel other : list) {
+                String folder = folder(android.net.Uri.parse(other.sources.get(0).url).getPath());
+                if (!folder.equals(pick)) assertTrue(folder + " was never tried", Reach.waitUntil(() -> askedFor(folder), 90_000));
+            }
+            scenario.onActivity(PanePlayers::stop);
         }
     }
 
@@ -263,9 +606,7 @@ public class PlaybackReviewDeviceTest {
         two.sources.add(new Channel.Source(two.sources.get(0).url.replace("index.m3u8", "keys-first.m3u8"), null, null, null, null, false));
         List<Channel> list = new ArrayList<>();
         list.add(two);
-        AtomicBoolean online = new AtomicBoolean(true);
-        MainActivity.network = online::get;
-        MainActivity.networkLookMs = 500;
+        AtomicBoolean online = networkIs(true);
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));

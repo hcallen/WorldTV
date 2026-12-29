@@ -101,13 +101,6 @@ final class Reach {
         };
     }
 
-    /** Prime time as it is without any settings: the real clock, its own hours, no country of the TV's own. */
-    static void resetPrimeTime() {
-        PrimeTime.clock = System::currentTimeMillis;
-        PrimeTime.range(PrimeTime.DEFAULT_FROM, PrimeTime.DEFAULT_TO);
-        PrimeTime.home("", "");
-    }
-
     /**
      * Forgets where WorldTV was left (a list, the Guide, what was playing) and Search & browse's filters, so it opens on
      * the browse screen with every channel, the highlight on its first row and nothing under the preview, also when a
@@ -130,6 +123,48 @@ final class Reach {
         } catch (org.json.JSONException e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** A release as GitHub tells of it, with its installer. */
+    static UpdateRelease release(String version, String notes) {
+        try {
+            org.json.JSONObject page = UpdateRelease.fromPage("https://github.com/hcallen/WorldTV/releases/tag/v" + version);
+            return UpdateRelease.parse(page.put("body", notes));
+        } catch (org.json.JSONException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** What Android tells of an install that ended this way (PackageInstaller.STATUS_…), sent in WorldTV's own name. */
+    static void installEnded(int status) {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        app.sendBroadcast(new android.content.Intent("app.worldtv.INSTALL_STATUS").setPackage(app.getPackageName())
+                .putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, status));
+    }
+
+    /**
+     * What WorldTV says in Android's own short messages while this runs. A last one is added at the end and waited
+     * for (they show one after another), so none before it is missed; it isn't among those returned.
+     */
+    static List<String> messages(ActivityScenario<MainActivity> scenario, Runnable during) {
+        String last = "That was all " + SystemClock.uptimeMillis();
+        List<String> said = java.util.Collections.synchronizedList(new ArrayList<>());
+        android.app.UiAutomation screen = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        screen.setOnAccessibilityEventListener(e -> {
+            if (e.getEventType() == android.view.accessibility.AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+                    && InstrumentationRegistry.getInstrumentation().getTargetContext().getPackageName().contentEquals(e.getPackageName() == null ? "" : e.getPackageName())) {
+                for (CharSequence t : e.getText()) said.add(t.toString());
+            }
+        });
+        try {
+            during.run();
+            scenario.onActivity(a -> call(a, "toast", last));
+            assertTrue("Android's messages can't be heard: " + said, waitUntil(() -> said.contains(last), 30_000));
+        } finally {
+            screen.setOnAccessibilityEventListener(null);
+        }
+        said.remove(last);
+        return new ArrayList<>(said);
     }
 
     // ------------------------------------------------------------------ waiting

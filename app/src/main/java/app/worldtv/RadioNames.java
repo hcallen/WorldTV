@@ -140,11 +140,8 @@ final class RadioNames {
     }
 
     private static void askAll(List<Channel> stations) {
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(AT_ONCE, stations.size()), r -> {
-            Thread t = new Thread(r, "station-names");
-            t.setDaemon(true);
-            return t;
-        });
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(AT_ONCE, stations.size()),
+                r -> Util.thread(r, "station-names", Thread.NORM_PRIORITY, true));
         List<Future<String>> answers = new ArrayList<>();
         for (Channel c : stations) answers.add(pool.submit(() -> ask(c.sources.get(0).url)));
         pool.shutdown();

@@ -57,6 +57,6 @@ final class Recents {
 
     private void save() {
         if (PrefWrites.stale(prefs, "recents")) return; // a backup was just restored: this list is the one from before
-        prefs.edit().putString("recents", Channel.listToJson(list)).apply();
+        PrefWrites.putIfChanged(prefs, "recents", Channel.listToJson(list)); // the same channel played again changes nothing
     }
 }

@@ -321,30 +321,9 @@ public class LogoLoadingTest {
         return in[0];
     }
 
-    /** A server whose replies go out 1000 bytes at a time, 50 ms apart, as a live stream's do. */
+    /** A server whose replies go out a little at a time, as a live stream's do. */
     private static ServerSocket slowServer(java.util.concurrent.atomic.AtomicInteger asked, int bytes) throws IOException {
-        ServerSocket slow = new ServerSocket(0, 8, InetAddress.getLoopbackAddress()) {
-            @Override
-            public Socket accept() throws IOException {
-                Socket s = new Socket() {
-                    @Override
-                    public java.io.OutputStream getOutputStream() throws IOException {
-                        return new java.io.FilterOutputStream(super.getOutputStream()) {
-                            @Override
-                            public void write(byte[] b, int off, int len) throws IOException {
-                                for (int at = 0; at < len; at += 1000) {
-                                    out.write(b, off + at, Math.min(1000, len - at));
-                                    TestServer.pause(50);
-                                }
-                            }
-                        };
-                    }
-                };
-                implAccept(s);
-                return s;
-            }
-        };
-        return TestServer.start(slow, r -> {
+        return TestServer.slow(r -> {
             asked.incrementAndGet();
             return TestServer.reply(200, "", new byte[bytes]);
         }, Runnable::run);

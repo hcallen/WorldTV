@@ -245,6 +245,29 @@ public class MenuTextsTest {
         assertEquals("366 天", StreamHealth.delay(366L * 86_400_000));
     }
 
+    /**
+     * What is said of a channel that can't be played ends with where a slow one can be given longer (owner,
+     * 2026-12-28), named as Settings names it; not when that is at its longest, nor with no network.
+     */
+    @Test
+    public void aChannelThatFailsTellsWhereToGiveItLonger() {
+        assertEquals("This channel isn't working right now.\nIt may be offline, blocked in your region, or taking too long to load.\n"
+                        + "To wait longer, see ⚙ Settings → Playback → Give up on a stream after",
+                MainActivity.failedText(false, false, 15, false));
+        assertEquals("This station isn't working right now.\nIt may be offline, blocked in your region, or taking too long to load.\n"
+                        + "To wait longer, see ⚙ Settings → Playback → Give up on a stream after"
+                        + "\n\nPress ▲ or ▼ for another one.",
+                MainActivity.failedText(true, false, 25, true));
+        assertEquals("at its longest there is nothing longer to choose, and it isn't said to take too long",
+                "This channel isn't working right now.\nIt may be offline or blocked in your region.\n\nPress ▲ or ▼ for another one.",
+                MainActivity.failedText(false, false, 40, true));
+        assertEquals("Network issues detected.\nPlayback resumes when the network is back.", MainActivity.failedText(false, true, 15, true));
+        I18n.set("de");
+        String german = MainActivity.failedText(false, false, 10, false);
+        assertEquals("Dieser Sender funktioniert gerade nicht.\nEr ist evtl. offline, in deiner Region gesperrt oder lädt zu lange.\n"
+                + "Um länger zu warten, siehe ⚙ Einstellungen → Wiedergabe → Stream aufgeben nach", german);
+    }
+
     /** "2 of 4 streams": Hindi names the whole first. */
     @Test
     public void hindiCountsStreamsOutOfTheMost() {

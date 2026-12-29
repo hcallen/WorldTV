@@ -81,7 +81,8 @@ final class BackupServer {
      */
     int headMs = 5_000, bodyMs = 30_000;
     /** How long a setup that was allowed on screen waits for another large upload to be done with, before it is taken. */
-    int restoreTurnMs = 15_000;
+    static final int RESTORE_TURN_MS = 15_000;
+    int restoreTurnMs = RESTORE_TURN_MS;
 
     private final BackupRestore restore;
     private final SyncHost host;
@@ -682,7 +683,6 @@ final class BackupServer {
         return "{\"result\":\"" + status + "\"}";
     }
 
-    /** The JSON sent with a request, or null after answering that it's no good. */
     /** Whether a JSON body of an allowed size is coming; answers the request itself when not. */
     private static boolean jsonComing(OutputStream out, String contentType, int contentLength, int max) throws IOException {
         if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
@@ -768,6 +768,7 @@ final class BackupServer {
         java.util.List<Channel> found = null;
         if (o.has("playlist")) {
             String text = o.getString("playlist");
+            if (o.optBoolean("bytes")) text = Customs.fileText(text); // a file's bytes, not read as text by the page
             // A stream's own list of pieces has no channels in it.
             if (!text.contains("#EXT-X-")) found = Customs.parsePlaylist(radio, name, "", text);
         } else {
@@ -1158,27 +1159,68 @@ final class BackupServer {
         }
     }
 
-    /** Returns this TV's local IPv4 address (e.g. 192.168.1.20), or null if offline. */
+    /** Every address this TV has on a network that is up, with its interface's name. */
+    private static void eachAddress(java.util.function.BiConsumer<String, InetAddress> each) throws java.net.SocketException {
+        Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+        while (ifs != null && ifs.hasMoreElements()) {
+            NetworkInterface ni = ifs.nextElement();
+            if (!ni.isUp() || ni.isLoopback()) continue;
+            Enumeration<InetAddress> addrs = ni.getInetAddresses();
+            while (addrs.hasMoreElements()) each.accept(ni.getName(), addrs.nextElement());
+        }
+    }
+
+    /** Returns this TV's local IPv4 address (e.g. 192.168.1.20), or null if it has none. */
     static String localIp() {
         try {
-            String fallback = null;
-            Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
-            while (ifs != null && ifs.hasMoreElements()) {
-                NetworkInterface ni = ifs.nextElement();
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                Enumeration<InetAddress> addrs = ni.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress addr = addrs.nextElement();
-                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
-                        String ip = addr.getHostAddress();
-                        if (ip != null && ip.startsWith("192.168.")) return ip;
-                        if (fallback == null) fallback = ip;
-                    }
+            java.util.List<String[]> found = new java.util.ArrayList<>();
+            eachAddress((name, addr) -> {
+                if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && addr.getHostAddress() != null) {
+                    found.add(new String[]{name, addr.getHostAddress()});
                 }
-            }
-            return fallback;
+            });
+            return homeAddress(found);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * Whether this TV is on a network at all: by an IPv4 address as {@link #localIp} finds one, or by an IPv6 one on
+     * a network that has only those (found by the review of 2026-12-28: there every stream that failed was told as
+     * "no network", and nothing else was tried).
+     */
+    static boolean hasNetwork() {
+        try {
+            boolean[] any = {false};
+            eachAddress((name, addr) -> any[0] |= reaches(addr));
+            return any[0];
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Whether an address is one of a network: not the TV's own loopback, nor the IPv6 one every interface gives itself. */
+    static boolean reaches(InetAddress addr) {
+        return !addr.isLoopbackAddress() && (addr instanceof Inet4Address || !addr.isLinkLocalAddress());
+    }
+
+    /**
+     * The address on the home network among a TV's {interface, address} pairs: a 192.168 one first, then any other,
+     * and only then one of a network the TV makes itself (Wi-Fi Direct, a hotspot, a tunnel), which a phone at home
+     * can't reach (found in the review of 2026-12-28: with the home network on 10.0.0.x, a Wi-Fi Direct group's
+     * 192.168.49.1 was the address shown, and TVs were looked for there).
+     */
+    static String homeAddress(java.util.List<String[]> found) {
+        String other = null, own = null;
+        for (String[] f : found) {
+            String name = f[0] == null ? "" : f[0];
+            if (name.startsWith("p2p") || name.startsWith("ap") || name.startsWith("tun") || name.startsWith("dummy")) {
+                if (own == null) own = f[1];
+            } else if (f[1].startsWith("192.168.")) {
+                return f[1];
+            } else if (other == null) other = f[1];
+        }
+        return other != null ? other : own;
     }
 }

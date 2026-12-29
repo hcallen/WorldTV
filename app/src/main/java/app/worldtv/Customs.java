@@ -169,6 +169,16 @@ final class Customs {
     }
 
     /**
+     * The text of a playlist file as the companion website sends it: its bytes, a character each, read here as a
+     * playlist from a link is (found in the review of 2026-12-28: the page read every file as UTF-8, and an older
+     * file's "Télé" was kept with its letters lost for good).
+     */
+    static String fileText(String bytes) {
+        byte[] text = bytes.getBytes(StandardCharsets.ISO_8859_1);
+        return decoded(text, text.length);
+    }
+
+    /**
      * Text in UTF-8, or in Windows' Western European letters (ISO-8859-1's too) where it isn't: older playlists are.
      * Line by line, so one line that isn't UTF-8 (a name cut through a letter, a stray byte) leaves the other lines'
      * letters as they are.

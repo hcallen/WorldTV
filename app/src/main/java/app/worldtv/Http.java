@@ -223,7 +223,7 @@ final class Http {
     }
 
     static byte[] getBytes(String url, int maxBytes) throws IOException {
-        return getBytes(url, maxBytes, true, CONNECT_MS, READ_MS, 0);
+        return getBytes(url, maxBytes, true, CONNECT_MS, READ_MS, 0, 0);
     }
 
     /** @param timeoutMs how long to wait to connect, and for each part of the reply */
@@ -233,18 +233,18 @@ final class Http {
 
     /** @param totalMs how long the whole download may take, looked at as each part arrives; 0 for as long as it takes */
     static byte[] getBytes(String url, int maxBytes, int timeoutMs, int totalMs) throws IOException {
-        return getBytes(url, maxBytes, true, timeoutMs, timeoutMs, totalMs);
+        return getBytes(url, maxBytes, true, timeoutMs, timeoutMs, totalMs, 0);
     }
 
     static byte[] getBytesHttps(String url, int maxBytes) throws IOException {
-        return getBytes(url, maxBytes, false, CONNECT_MS, READ_MS, 0);
+        return getBytes(url, maxBytes, false, CONNECT_MS, READ_MS, 0, 0);
     }
 
     private static byte[] getBytes(String url, int maxBytes, boolean allowHttp, int connectMs, int readMs,
-                                   int totalMs) throws IOException {
+                                   int totalMs, int steady) throws IOException {
         long start = System.nanoTime();
         HttpURLConnection c = open(url, allowHttp, null, connectMs, readMs);
-        try (InputStream in = totalMs > 0 ? within(c.getInputStream(), start, totalMs) : c.getInputStream()) {
+        try (InputStream in = totalMs > 0 ? within(c.getInputStream(), start, totalMs, steady) : c.getInputStream()) {
             return Util.readAll(in, maxBytes);
         } finally {
             c.disconnect();
@@ -261,31 +261,51 @@ final class Http {
         }
     }
 
-    /** The same reply, given up on ({@link TooLong}) when more of it still arrives after totalMs from start (nanoTime). */
-    private static InputStream within(InputStream reply, long start, int totalMs) {
+    /**
+     * The same reply, given up on ({@link TooLong}) when more of it still arrives after totalMs from start (nanoTime).
+     *
+     * @param steady bytes a second: a reply that has come at least that fast over all is waited for however long it
+     *               takes (a big list on a slow connection); 0 when none is, whatever its pace
+     */
+    private static InputStream within(InputStream reply, long start, int totalMs, int steady) {
         return new java.io.FilterInputStream(reply) {
+            private long came;
+
             @Override
             public int read() throws IOException {
-                return inTime(super.read());
+                int b = super.read();
+                inTime(b, 1);
+                return b;
             }
 
             @Override
             public int read(byte[] b, int off, int len) throws IOException {
-                return inTime(super.read(b, off, len));
+                int n = super.read(b, off, len);
+                inTime(n, n);
+                return n;
             }
 
             /** @param read what a read gave: -1 at the end, which is never too late */
-            private int inTime(int read) throws IOException {
-                if (read != -1 && System.nanoTime() - start > totalMs * 1_000_000L) {
-                    throw new TooLong(totalMs);
-                }
-                return read;
+            private void inTime(int read, int bytes) throws IOException {
+                if (read == -1) return;
+                came += bytes;
+                if (tooLong(System.nanoTime() - start, came, totalMs, steady)) throw new TooLong(totalMs);
             }
         };
     }
 
+    /** Whether a reply still arriving after so long (nanoseconds), with so much of it there, is given up on. */
+    static boolean tooLong(long tookNanos, long came, int totalMs, int steady) {
+        return tookNanos > totalMs * 1_000_000L && (steady <= 0 || came * 1_000_000_000L < steady * tookNanos);
+    }
+
     static String getString(String url) throws IOException {
         return new String(getBytes(url, MAX_TEXT_BYTES), StandardCharsets.UTF_8);
+    }
+
+    /** @param timeoutMs to be reached, and between the parts of the answer; totalMs for all of it, unless it comes at a steady pace ({@link #within}) */
+    static String getString(String url, int timeoutMs, int totalMs, int steady) throws IOException {
+        return new String(getBytes(url, MAX_TEXT_BYTES, true, timeoutMs, timeoutMs, totalMs, steady), StandardCharsets.UTF_8);
     }
 
     static String getStringHttps(String url) throws IOException {

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fakePage, settled} from './fake-page.mjs';
+import {fakePage, script, settled} from './fake-page.mjs';
 
 /**
  * A TV that answers as WorldTV does and refuses to change "timeout".
@@ -258,4 +258,17 @@ test('the page follows the TV after a choice, and waits only while a list is bei
     control('timeout').onblur();
     await poll();
     assert.equal(control('captions').checked, true);
+});
+
+// Found in the review of 2026-12-28: the page read every playlist file as UTF-8, so an older file's "Télé" lost its
+// letters for good. It sends the file's bytes now, a character each, and the TV reads them as it reads a link's.
+test('a playlist file is sent as its bytes, for the TV to read', () => {
+    const browser = fakePage().globals;
+    const bytes = new Uint8Array(20000);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = i % 256;
+    const sent = browser.asBytes(bytes);
+    assert.equal(sent.length, bytes.length, 'a character for each byte');
+    for (const i of [0, 9, 65, 0x80, 0x81, 0xE9, 0xFF, 8191, 8192, 19999]) assert.equal(sent.charCodeAt(i), bytes[i], 'byte ' + i);
+    assert.ok(/playlist:asBytes\(new Uint8Array\(await f\.arrayBuffer\(\)\)\),bytes:true/.test(script), 'the file is still read as text by the page');
+    assert.ok(!/playlist:await f\.text\(\)/.test(script));
 });

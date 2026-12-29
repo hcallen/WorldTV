@@ -110,7 +110,7 @@ public class SecondAuditTest {
     /**
      * WorldTV looks for a new version each time it comes to the screen, not only when it is started anew: a TV
      * keeps it in memory for days. GitHub is asked again only once its last answer is six hours old, and never over
-     * a check, a download or an update that is on offer.
+     * a check or a download.
      */
     @Test
     public void comingBackToWorldTvLooksForUpdatesAgainOnceTheLastAnswerIsOld() {
@@ -120,7 +120,8 @@ public class SecondAuditTest {
         assertFalse("up to date an hour ago", MainActivity.updateCheckDue(MainActivity.UPDATE_CURRENT, now - hour, now));
         assertTrue("it couldn't check, and never had an answer", MainActivity.updateCheckDue(MainActivity.UPDATE_CHECK_FAILED, 0, now));
         assertFalse("it couldn't check, but has an answer of an hour ago", MainActivity.updateCheckDue(MainActivity.UPDATE_CHECK_FAILED, now - hour, now));
-        for (int busy : new int[]{MainActivity.UPDATE_CHECKING, MainActivity.UPDATE_AVAILABLE, MainActivity.UPDATE_DOWNLOADING, MainActivity.UPDATE_INSTALL_FAILED}) {
+        // An update on offer is looked for again as well since the review of 2026-12-28 (ReviewFixesTest).
+        for (int busy : new int[]{MainActivity.UPDATE_CHECKING, MainActivity.UPDATE_DOWNLOADING}) {
             assertFalse("state " + busy, MainActivity.updateCheckDue(busy, 0, now));
         }
     }

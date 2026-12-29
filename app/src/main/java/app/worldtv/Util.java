@@ -158,6 +158,40 @@ final class Util {
         return t;
     }
 
+    /**
+     * Has {@code work} done by another thread (the screen's own) and waits for what it gives. Given up on after
+     * {@code startMs} only if it hasn't started by then, and then it never runs; once it runs it is waited for, up to
+     * {@code runMs} more (found in the review of 2026-12-28: the website was told "That did not work" for a long list
+     * of channels that was being added just then, and was).
+     */
+    static <T> T doneBy(java.util.concurrent.Executor thread, java.util.concurrent.Callable<T> work, long startMs, long runMs) throws IOException {
+        boolean[] state = new boolean[2]; // started, given up
+        java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(() -> {
+            synchronized (state) {
+                if (state[1]) throw new java.util.concurrent.CancellationException();
+                state[0] = true;
+            }
+            return work.call();
+        });
+        thread.execute(task);
+        try {
+            try {
+                return task.get(startMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.TimeoutException notYet) {
+                synchronized (state) {
+                    if (!state[0]) {
+                        state[1] = true;
+                        throw new IOException(notYet);
+                    }
+                }
+                return task.get(runMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+        } catch (InterruptedException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new IOException(e);
+        }
+    }
+
     /** A map that keeps the lists used most recently, {@code max} items in all; the newest list always stays. */
     static <V> Map<String, List<V>> recentLists(int max) {
         return Collections.synchronizedMap(new java.util.LinkedHashMap<String, List<V>>(16, 0.75f, true) {

@@ -37,7 +37,7 @@ public class RecentlyAddedDeviceTest {
 
     @Before
     public void keep() {
-        Reach.resetPrimeTime();
+        PrimeClock.reset();
         putBack.add(Reach.keepPlays());
         putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang", "set_hideFailed", "set_hideGeo", "set_refreshHours", "set_primeTime", "set_newDays"));
         putBack.add(Reach.keep(Reach.prefs("worldtv_state"), "last", "primeOnly", "addedOnly", "browseCountry", "browseCategory",

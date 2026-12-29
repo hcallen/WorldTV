@@ -54,6 +54,18 @@ final class PanePlayers {
         return Uri.fromFile(new File(to, playlist)).toString();
     }
 
+    /** A file of the tests' own (androidTest assets), such as "hls/muxed/s00.ts": 1 MB at most. */
+    static byte[] asset(String path) throws IOException {
+        try (InputStream in = InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(path)) {
+            return Util.readAll(in, 1024 * 1024);
+        }
+    }
+
+    /** The same for a text file, such as a playlist. */
+    static String text(String path) throws IOException {
+        return new String(asset(path), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     /**
      * A web server on this device with one folder of the tests' own files (such as "hls/muxed"): WorldTV itself
      * plays streams from the web only.
@@ -84,6 +96,25 @@ final class PanePlayers {
                 return TestServer.reply(404, "", "");
             }
         }, workers);
+    }
+
+    /**
+     * The tests' stream (hls/muxed) as a live one: its six pieces of 2 seconds over and over, four listed at a time and one more
+     * every 2 seconds, with a break (a discontinuity) before each round's first piece.
+     *
+     * @param at    how long the server has been up, in ms
+     * @param apart how many breaks more than there were this playlist says it has had
+     * @param video the picture's playlist, or else the subtitles' (the same empty piece each time)
+     */
+    static String live(long at, int apart, boolean video) {
+        long first = at / 2000;
+        StringBuilder b = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:" + first
+                + "\n#EXT-X-DISCONTINUITY-SEQUENCE:" + (first / 6 + apart) + "\n");
+        for (long i = first; i < first + 4; i++) {
+            if (i > first && i % 6 == 0) b.append("#EXT-X-DISCONTINUITY\n");
+            b.append("#EXTINF:2.000000,\n").append(video ? "s0" + i % 6 + ".ts" : "none.vtt").append('\n');
+        }
+        return b.toString();
     }
 
     /** A channel whose one stream is this file of that server's. */

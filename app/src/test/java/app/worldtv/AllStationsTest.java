@@ -202,6 +202,56 @@ public class AllStationsTest {
         return Fakes.names(out);
     }
 
+    /**
+     * A station whose name can't be read, and whose stream tells none, is in no list and never Random's pick (owner,
+     * 2026-12-29: "just dont list the stations"). The list that is kept has it, for when its stream does tell one.
+     */
+    @Test
+    public void aStationWhoseNameCantBeReadIsntListed() throws Exception {
+        RadioNames.keepIn(null);
+        String[] tells = {null};
+        java.net.ServerSocket stream = TestServer.start(r -> TestServer.reply(200, tells[0] == null ? "" : "icy-name: " + tells[0] + "\r\n", "sound"));
+        try {
+            station("marks", "????? ?? FM", "pop", "english", "en").url = "http://127.0.0.1:" + stream.getLocalPort() + "/marks";
+            station("one", "R\uFFFDdio One", "pop", "english", "en").url = base + "/tells-no-name-either";
+            station("good", "Radio Good", "pop", "english", "en");
+            station("asks", "Who? What?", "pop", "english", "en"); // question marks of its own
+            added.addAll(Arrays.asList("marks", "one", "good", "asks"));
+            Set<String> readable = new HashSet<>(Arrays.asList("good", "asks"));
+            RadioBrowse.Query[] lists = {new RadioBrowse.Query("DE", null, "", "any", false, false), RadioBrowse.Query.popular(),
+                    new RadioBrowse.Query(null, "pop", "", "any", false, false), new RadioBrowse.Query(null, null, "", "en", false, false),
+                    new RadioBrowse.Query(null, null, "", "any", false, true), new RadioBrowse.Query(null, null, "", "any", false, false)};
+            for (int i = 0; i < lists.length; i++) {
+                Set<String> ids = new HashSet<>(), counted = new HashSet<>();
+                lists[i].load(radio, page -> {
+                    for (Channel c : page) ids.add(c.id);
+                    return true;
+                }, raw -> {
+                    for (Channel c : raw) counted.add(c.id);
+                });
+                assertEquals("list " + i, readable, ids);
+                if (!lists[i].everything()) assertEquals("what list " + i + "'s numbers are counted from", readable, counted);
+            }
+            Set<String> news = new HashSet<>();
+            for (Channel c : radio.addedNow()) news.add(c.id);
+            assertEquals("what the numbers of the new ones are counted from", readable, news);
+            assertEquals("those kept are whole", 4, radio.keptNow().size());
+            for (int i = 0; i < 20; i++) for (Channel c : radio.someOfAll(4, new java.util.Random(i))) assertTrue(c.name, readable.contains(c.id));
+            assertEquals("the kept list is whole", 4, radio.byCountry("DE", page -> true).size());
+
+            // Two days later its stream tells a name: it is listed as new, without WorldTV having been opened anew.
+            tells[0] = "Marks FM";
+            RadioNames.clock = () -> System.currentTimeMillis() + 2 * 24 * 3600_000L;
+            radio.added();
+            Set<String> names = new HashSet<>(Fakes.names(radio.addedNow()));
+            assertEquals(new HashSet<>(Arrays.asList("Marks FM", "Radio Good", "Who? What?")), names);
+        } finally {
+            stream.close();
+            RadioNames.clock = System::currentTimeMillis;
+            RadioNames.keepIn(null);
+        }
+    }
+
     /** Only the parts the list was scrolled to are asked for, and each goes after what is there. */
     @Test
     public void everyStationComesAPartAtATimeInOrder() throws Exception {

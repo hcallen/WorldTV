@@ -175,8 +175,14 @@ public class ReviewFixesTest {
         assertEquals("192.168.1.20", BackupServer.homeAddress(addresses("wlan0", "192.168.1.20")));
         assertEquals("a Wi-Fi Direct group isn't the home network", "10.0.0.7", BackupServer.homeAddress(addresses("p2p-wlan0-0", "192.168.49.1", "wlan0", "10.0.0.7")));
         assertEquals("192.168.1.20", BackupServer.homeAddress(addresses("tun0", "10.8.0.2", "eth0", "192.168.1.20")));
+        for (String vpn : new String[]{"wg0", "ppp0", "tap0", "ipsec0"}) {
+            assertEquals(vpn, "10.0.0.7", BackupServer.homeAddress(addresses(vpn, "192.168.9.2", "eth0", "10.0.0.7")));
+        }
         assertEquals("192.168 first, as before", "192.168.1.20", BackupServer.homeAddress(addresses("eth0", "10.0.0.7", "wlan0", "192.168.1.20")));
         assertEquals("nothing else: better than none", "192.168.43.1", BackupServer.homeAddress(addresses("ap0", "192.168.43.1")));
+        assertEquals("the website is there on a VPN alone", "10.8.0.2", BackupServer.homeAddress(addresses("tun0", "10.8.0.2")));
+        assertNull("but no TVs are looked for there", BackupServer.homeAddress(addresses("tun0", "10.8.0.2"), false));
+        assertEquals("10.0.0.7", BackupServer.homeAddress(addresses("tun0", "192.168.9.2", "eth0", "10.0.0.7"), false));
         assertNull(BackupServer.homeAddress(addresses()));
     }
 

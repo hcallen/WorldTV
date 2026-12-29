@@ -204,7 +204,8 @@ final class RadioBrowse {
         /** {@code raw} also gets each page before the genre and name are applied, for the genre counts. */
         void load(RadioRepository radio, RadioRepository.PageListener listener,
                   java.util.function.Consumer<List<Channel>> raw) throws IOException {
-            RadioRepository.PageListener page = RadioRepository.whileWanted(listener::wanted, added -> {
+            RadioRepository.PageListener page = RadioRepository.whileWanted(listener::wanted, all -> {
+                List<Channel> added = RadioNames.listed(all);
                 raw.accept(added);
                 List<Channel> left = filter(added);
                 // What their names are sorted by is made here, on the thread that reads the directory: the screen's

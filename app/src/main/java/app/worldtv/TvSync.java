@@ -8,6 +8,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -102,6 +104,7 @@ final class TvSync {
         Result send(Peer peer, String myName, JSONObject backupToSend) {
             HttpURLConnection c = null;
             try {
+                if (!mayReach(peer.ip, peer.port)) return Result.FAILED; // a VPN was switched on since it was found
                 JSONObject body = new JSONObject().put("from", myName);
                 if (backupToSend != null) body.put("backup", backupToSend);
                 byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
@@ -205,6 +208,7 @@ final class TvSync {
         } catch (Exception e) {
             return null;
         }
+        if (!mayReach(ip, port)) return null;
         HttpURLConnection c = null;
         try {
             c = open(ip, port, HELLO, 1000, 2000);
@@ -238,6 +242,55 @@ final class TvSync {
     static boolean isIpv4(String ip) {
         if (ip == null || !ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return false;
         for (String part : ip.split("\\.")) if (Integer.parseInt(part) > 255) return false;
+        return true;
+    }
+
+    /**
+     * Whether another TV may sync with this one: only from the network this TV itself is on, never over a VPN (owner,
+     * 2026-12-29: "No vpns"), be it on this TV or on the router. A router that gives its VPN's devices addresses of
+     * the home network itself can't be told from having them at home.
+     *
+     * @param own this TV's address that the two are connected by
+     */
+    static boolean maySync(InetAddress from, InetAddress own) {
+        if (from == null || own == null) return false;
+        if (from.isLoopbackAddress()) return true;
+        try {
+            NetworkInterface at = NetworkInterface.getByInetAddress(own);
+            if (at == null) return false;
+            for (InterfaceAddress a : at.getInterfaceAddresses()) {
+                if (own.equals(a.getAddress()) && maySync(from, own, at.getName(), a.getNetworkPrefixLength())) return true;
+            }
+        } catch (IOException notTold) {
+            // can't be told: not taken
+        }
+        return false;
+    }
+
+    /** The same, with the name of the network interface that has {@code own}, and the size of its network. */
+    static boolean maySync(InetAddress from, InetAddress own, String at, int prefix) {
+        return !BackupServer.isVpn(at) && inNetwork(from, own, prefix);
+    }
+
+    /** {@link #maySync}, for what comes in and what goes out; tests put another in its place. */
+    static java.util.function.BiPredicate<InetAddress, InetAddress> allowed = TvSync::maySync;
+
+    /** Whether this TV would reach an address by the network it is on: asked of the system, nothing is sent. */
+    private static boolean mayReach(String ip, int port) {
+        try (java.net.DatagramSocket way = new java.net.DatagramSocket()) {
+            InetAddress to = InetAddress.getByName(ip);
+            way.connect(to, port);
+            return allowed.test(to, way.getLocalAddress());
+        } catch (IOException | RuntimeException noWay) {
+            return false;
+        }
+    }
+
+    /** Whether an address is in the same network as another one, whose first {@code prefix} bits are the network's. */
+    static boolean inNetwork(InetAddress a, InetAddress of, int prefix) {
+        byte[] x = a.getAddress(), y = of.getAddress();
+        if (x.length != y.length || prefix <= 0 || prefix > x.length * 8) return false;
+        for (int bit = 0; bit < prefix; bit++) if (((x[bit / 8] ^ y[bit / 8]) >> (7 - bit % 8) & 1) != 0) return false;
         return true;
     }
 

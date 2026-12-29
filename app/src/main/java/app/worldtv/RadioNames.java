@@ -23,7 +23,8 @@ import java.util.function.LongSupplier;
  * couldn't read, and it kept a "?" or the sign for "unreadable" (U+FFFD) in place of each one: nothing in such a name
  * tells which letters they were. So the station's stream is asked what it calls itself (its "icy-name"), once, when
  * the station first comes in a list, and that name is shown from then on (owner, the same day: "don't add a table to
- * get the name, just try to read it from the stream"). A stream that tells none keeps the directory's name, and is
+ * get the name, just try to read it from the stream"). A station whose stream tells none isn't listed ({@link #listed}:
+ * owner, 2026-12-29, "just dont list the stations"), but keeps the directory's name where it was saved, and is
  * asked again a day later; one that couldn't be asked (not reached, no answer in time) an hour later; and when the
  * list's loading is stopped meanwhile, nothing is noted for those that hadn't answered yet.
  */
@@ -132,6 +133,25 @@ final class RadioNames {
             out.set(i, named);
         }
         return out == null ? stations : out;
+    }
+
+    /** Whether a station is shown in the lists, and counted. */
+    static boolean listed(Channel c) {
+        return !c.radio || !unreadable(c.name);
+    }
+
+    /**
+     * Those of a list that are shown: all but the stations whose name still can't be read. The kept lists have them
+     * all, and one whose stream told its name since the list was kept is shown under that. Nothing is asked here.
+     */
+    static List<Channel> listed(List<Channel> stations) {
+        List<Channel> out = null;
+        for (int i = 0; i < stations.size(); i++) {
+            Channel c = stations.get(i), now = listed(c) ? c : c.named();
+            if (out == null && (now != c || !listed(now))) out = new ArrayList<>(stations.subList(0, i));
+            if (out != null && listed(now)) out.add(now);
+        }
+        return out == null ? stations : out; // nearly every list is whole
     }
 
     private static synchronized boolean due(Channel c) {

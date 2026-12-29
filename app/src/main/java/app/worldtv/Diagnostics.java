@@ -570,7 +570,7 @@ final class Diagnostics {
      * (Android keeps a "dummy0" up with nothing but a link-local address, also while the TV is off every network).
      */
     static String networkKind(String name, boolean reaches) {
-        return name.startsWith("wlan") ? "Wi-Fi" : name.startsWith("eth") ? "Ethernet" : name.startsWith("tun") ? "VPN"
+        return name.startsWith("wlan") ? "Wi-Fi" : name.startsWith("eth") ? "Ethernet" : BackupServer.isVpn(name) ? "VPN"
                 : reaches && !name.startsWith("dummy") ? OTHER_NETWORK : null;
     }
 

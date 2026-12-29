@@ -160,6 +160,20 @@ public class RadioNamesTest {
         assertEquals("Первое Славянское", names().get(SLAVIC));
     }
 
+    /** A list kept in memory leaves a station out until its stream tells a name, and then has it, asking nothing itself. */
+    @Test
+    public void aKeptListShowsAStationOnceItsNameIsTold() throws Exception {
+        Channel lost = new Channel(true, SLAVIC, "?????? ??????????"), good = new Channel(true, "g", "Good"), last = new Channel(true, "l", "Last");
+        lost.sources.add(new Channel.Source(base + "/slavic", null, null, null, null, false));
+        List<Channel> kept = java.util.Arrays.asList(good, lost, last);
+        assertEquals(java.util.Arrays.asList("Good", "Last"), Fakes.names(RadioNames.listed(kept)));
+        assertEquals("nothing asked: " + asked, 0, asked.size());
+        names(); // another list, whose loading asks
+        assertEquals(java.util.Arrays.asList("Good", "Первое Славянское", "Last"), Fakes.names(RadioNames.listed(kept)));
+        List<Channel> whole = java.util.Arrays.asList(good, last);
+        assertTrue("one with nothing to leave out is the same list", RadioNames.listed(whole) == whole);
+    }
+
     /** One that couldn't be reached is asked again an hour later, not a day: its server may only have been busy. */
     @Test
     public void aStreamThatCouldntBeAskedIsAskedAgainSooner() throws Exception {

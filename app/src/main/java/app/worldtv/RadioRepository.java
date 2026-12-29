@@ -1106,8 +1106,9 @@ final class RadioRepository {
         }
 
         private void hold(List<Channel> part) {
-            I18n.sortKeysAhead(part);
-            held.addAll(part);
+            List<Channel> shown = RadioNames.listed(part);
+            I18n.sortKeysAhead(shown);
+            held.addAll(shown);
         }
 
         /** Lists those held back whose place the parts have reached. */
@@ -1139,7 +1140,7 @@ final class RadioRepository {
      * @param total about how many there are: counted from either end, so a number a little low leaves none out
      */
     List<Channel> someOfAll(int total, java.util.Random random) throws IOException {
-        return stations(ALL_PATH + "&reverse=" + random.nextBoolean() + "&offset=" + random.nextInt(Math.max(1, total - SOME + 1)) + "&limit=" + SOME);
+        return RadioNames.listed(stations(ALL_PATH + "&reverse=" + random.nextBoolean() + "&offset=" + random.nextInt(Math.max(1, total - SOME + 1)) + "&limit=" + SOME));
     }
 
     /** What the log of changes is due by, as the language lists it once was one of (and an older version's file is named). */
@@ -1178,6 +1179,7 @@ final class RadioRepository {
                 if (failed != null && addedKept.isEmpty()) throw failed;
             }
             if (newForMs != keptForMs && !addedHeldBack()) keepFor(now);
+            addedKept = RadioNames.named(addedKept); // the same list unless a stream has told a name since
             return shownAdded();
         }
     }
@@ -1440,7 +1442,7 @@ final class RadioRepository {
                 long at = marks.at(c.id);
                 c.added = NewMarks.shows(at, now, forMs);
                 until = Math.min(until, NewMarks.changesAt(at, now, forMs)); // becomes, or stops being, new then
-                if (c.added) l.add(c);
+                if (c.added && RadioNames.listed(c)) l.add(c); // the numbers are counted from these too
             }
             if (!l.equals(shown)) shown = l; // the same stations: the same list, not counted again
             shownFrom = kept;

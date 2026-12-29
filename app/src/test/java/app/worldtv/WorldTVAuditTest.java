@@ -1936,6 +1936,14 @@ public class WorldTVAuditTest {
             assertTrue(sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 403"));
             String hello = sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\n\r\n");
             assertTrue(hello.startsWith("HTTP/1.1 200") && hello.contains("\"name\":\"Den\""));
+            java.util.function.BiPredicate<java.net.InetAddress, java.net.InetAddress> was = TvSync.allowed;
+            TvSync.allowed = (from, own) -> false; // a TV on another network
+            try {
+                assertTrue(sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\n" + host + "X-WorldTV-Sync: 1\r\n\r\n").startsWith("HTTP/1.1 403"));
+                assertTrue("the website isn't limited so", sendRawHttp(port, "GET /worldtv/status HTTP/1.1\r\n" + host + "\r\n").startsWith("HTTP/1.1 200"));
+            } finally {
+                TvSync.allowed = was;
+            }
             // A page whose own name was pointed at this TV sends the header from there, with that name.
             String renamed = sendRawHttp(port, "GET /worldtv/hello HTTP/1.1\r\nHost: tv.evil.example:" + port
                     + "\r\nX-WorldTV-Sync: 1\r\n\r\n");
@@ -2168,6 +2176,58 @@ public class WorldTVAuditTest {
         assertTrue(TvSync.isHomeNetwork(java.net.InetAddress.getByName("203.0.113.20"), "203.0.113.2"));
         assertFalse(TvSync.isHomeNetwork(java.net.InetAddress.getByName("203.0.114.20"), "203.0.113.2"));
         assertFalse(TvSync.isHomeNetwork(null, "203.0.113.2"));
+    }
+
+    /** The rule is asked on both sides: by a TV that is called, by one that looks for others, and before it copies. */
+    @Test
+    public void whatIsNotOnTheTvsNetworkNeitherSyncsNorIsFound() throws Exception {
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.net.ServerSocket other = TestServer.start(r -> {
+            asked.add(r.path);
+            return TestServer.reply(200, "Content-Type: application/json\r\n", "{\"app\":\"WorldTV\",\"id\":\"other\",\"name\":\"Den\",\"result\":\"declined\"}");
+        });
+        java.util.function.BiPredicate<java.net.InetAddress, java.net.InetAddress> was = TvSync.allowed;
+        try {
+            int port = other.getLocalPort();
+            assertEquals("Den", TvSync.probe("127.0.0.1", port).name);
+            assertEquals(TvSync.Result.DECLINED, new TvSync.Call().send(peer(port), "Me", null));
+            asked.clear();
+            List<String> ways = java.util.Collections.synchronizedList(new ArrayList<>());
+            TvSync.allowed = (from, own) -> !ways.add(from.getHostAddress() + " from " + own.getHostAddress());
+            assertNull(TvSync.probe("127.0.0.1", port));
+            assertEquals(TvSync.Result.FAILED, new TvSync.Call().send(peer(port), "Me", null));
+            assertEquals("nothing is sent there", java.util.Collections.emptyList(), asked);
+            assertEquals("by the address the system would use", java.util.Arrays.asList("127.0.0.1 from 127.0.0.1", "127.0.0.1 from 127.0.0.1"), ways);
+        } finally {
+            TvSync.allowed = was;
+            other.close();
+        }
+    }
+
+    /** Syncing is for the network this TV is on: never over a VPN, on this TV or on the router (owner, 2026-12-29). */
+    @Test
+    public void syncTakesOnlyTheTvsOwnNetworkAndNoVpn() throws Exception {
+        java.net.InetAddress tv = java.net.InetAddress.getByName("192.168.1.2");
+        assertTrue("next to it", TvSync.inNetwork(java.net.InetAddress.getByName("192.168.1.20"), tv, 24));
+        assertTrue("a larger home network", TvSync.inNetwork(java.net.InetAddress.getByName("192.168.3.20"), tv, 22));
+        assertFalse("one that ends before", TvSync.inNetwork(java.net.InetAddress.getByName("192.168.4.20"), tv, 22));
+        assertFalse("a device on the router's VPN", TvSync.inNetwork(java.net.InetAddress.getByName("10.8.0.6"), tv, 24));
+        assertFalse("another kind of address", TvSync.inNetwork(java.net.InetAddress.getByName("fd12::20"), tv, 24));
+        assertFalse("a network without a size", TvSync.inNetwork(java.net.InetAddress.getByName("8.8.8.8"), tv, 0));
+        for (String vpn : new String[]{"tun0", "tap0", "ppp0", "wg0", "ipsec0"}) assertTrue(vpn, BackupServer.isVpn(vpn));
+        for (String home : new String[]{"wlan0", "eth0", "ap0"}) assertFalse(home, BackupServer.isVpn(home));
+
+        java.net.InetAddress own8 = java.net.InetAddress.getByName("10.8.0.2"), next = java.net.InetAddress.getByName("10.8.0.6");
+        assertTrue("a home network with those addresses", TvSync.maySync(next, own8, "eth0", 24));
+        assertFalse("the same on this TV's VPN", TvSync.maySync(next, own8, "tun0", 24));
+        assertTrue("itself", TvSync.maySync(java.net.InetAddress.getLoopbackAddress(), java.net.InetAddress.getLoopbackAddress()));
+        assertFalse("an address that isn't this TV's", TvSync.maySync(java.net.InetAddress.getByName("203.0.113.20"), java.net.InetAddress.getByName("203.0.113.2")));
+        // This computer's own network, as the TV's would be.
+        String ip = BackupServer.syncIp();
+        org.junit.Assume.assumeNotNull(ip);
+        java.net.InetAddress own = java.net.InetAddress.getByName(ip);
+        assertTrue("its own network", TvSync.maySync(own, own));
+        assertFalse("a private address of another network, which was taken before", TvSync.maySync(java.net.InetAddress.getByName(ip.startsWith("10.") ? "192.168.77.6" : "10.77.0.6"), own));
     }
 
     @Test

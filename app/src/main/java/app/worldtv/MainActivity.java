@@ -3984,7 +3984,7 @@ public class MainActivity extends Activity {
 
         @Override public List<TvSync.Peer> findTvs() {
             List<String> recent = stringList(statePrefs.getString("syncRecent", null));
-            List<TvSync.Peer> found = TvSync.scan(BackupServer.localIp(), recent, BackupServer.DEFAULT_PORT);
+            List<TvSync.Peer> found = TvSync.scan(BackupServer.syncIp(), recent, BackupServer.DEFAULT_PORT);
             if (!found.isEmpty()) {
                 JSONArray addresses = new JSONArray();
                 for (TvSync.Peer p : found) addresses.put(p.ip);

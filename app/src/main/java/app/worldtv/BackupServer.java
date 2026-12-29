@@ -479,7 +479,7 @@ final class BackupServer {
                 // Browsers send Origin with every POST, and can't add the header to a request of their own. Another
                 // TV calls this one by its number, as the website does: a page whose name was pointed at this TV
                 // can add the header, but not that.
-                if (host == null || !fromTv || origin != null || !TvSync.isHomeNetwork(s.getInetAddress(), self)
+                if (host == null || !fromTv || origin != null || !TvSync.allowed.test(s.getInetAddress(), s.getLocalAddress())
                         || !isTvAddress(hostHeader)) {
                     writeJson(out, "403 Forbidden", "{\"ok\":false}");
                 } else {
@@ -1172,6 +1172,21 @@ final class BackupServer {
 
     /** Returns this TV's local IPv4 address (e.g. 192.168.1.20), or null if it has none. */
     static String localIp() {
+        return localIp(true);
+    }
+
+    /** The one other TVs are looked for next to: the same, but never a VPN's ({@link TvSync#maySync}). */
+    static String syncIp() {
+        return localIp(false);
+    }
+
+    /** Whether a network interface is a VPN's, by its name. */
+    static boolean isVpn(String name) {
+        for (String vpn : new String[]{"tun", "tap", "ppp", "wg", "ipsec"}) if (name.startsWith(vpn)) return true;
+        return false;
+    }
+
+    private static String localIp(boolean vpn) {
         try {
             java.util.List<String[]> found = new java.util.ArrayList<>();
             eachAddress((name, addr) -> {
@@ -1179,7 +1194,7 @@ final class BackupServer {
                     found.add(new String[]{name, addr.getHostAddress()});
                 }
             });
-            return homeAddress(found);
+            return homeAddress(found, vpn);
         } catch (Exception e) {
             return null;
         }
@@ -1212,10 +1227,16 @@ final class BackupServer {
      * 192.168.49.1 was the address shown, and TVs were looked for there).
      */
     static String homeAddress(java.util.List<String[]> found) {
+        return homeAddress(found, true);
+    }
+
+    /** @param vpn whether a VPN's address will do when there is no other */
+    static String homeAddress(java.util.List<String[]> found, boolean vpn) {
         String other = null, own = null;
         for (String[] f : found) {
             String name = f[0] == null ? "" : f[0];
-            if (name.startsWith("p2p") || name.startsWith("ap") || name.startsWith("tun") || name.startsWith("dummy")) {
+            if (!vpn && isVpn(name)) continue;
+            if (name.startsWith("p2p") || name.startsWith("ap") || isVpn(name) || name.startsWith("dummy")) {
                 if (own == null) own = f[1];
             } else if (f[1].startsWith("192.168.")) {
                 return f[1];

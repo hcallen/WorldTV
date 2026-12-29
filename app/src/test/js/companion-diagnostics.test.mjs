@@ -17,7 +17,7 @@ test('every diagnostics entry starts closed, the newest too (owner, 2026-12-26)'
     await settled();
     const entries = $('sessions').children.filter(e => e.tag === 'details');
     assert.equal(entries.length, 2, 'an entry for each session');
-    assert.match(entries[0].children[0].textContent, / · 3 events$/, 'the newest one first');
+    assert.match(entries[0].children[0].textContent, / · Events: 3$/, 'the newest one first');
     for (const e of entries) assert.ok(!e.open, 'open: ' + e.children[0].textContent);
     // The crash inside the older one is closed as well, as it always was.
     for (const e of $('sessions').all().filter(e => e.tag === 'details')) assert.ok(!e.open);

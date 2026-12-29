@@ -9,7 +9,7 @@ test('retry failed settings and channels once, then leave unchanged revisions al
         if (path === '/worldtv/status') return {ok: true, text: async () => '7 8'};
         if (calls[path] === 1) return {ok: false, status: 503};
         return {ok: true, json: async () => path.endsWith('settings.json')
-            ? {rev: 7, sections: []} : {rev: 8, tv: [], radio: []}};
+            ? {lang: 'en', rev: 7, sections: []} : {rev: 8, tv: [], radio: []}};
     }
     const {globals: browser, $} = fakePage({fetch}); // includes the initial poll
     await settled();

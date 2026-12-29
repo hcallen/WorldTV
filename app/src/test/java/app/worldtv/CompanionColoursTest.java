@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * Rewind's website's (owner, 2026-12-17). Each colour is named once.
  */
 public class CompanionColoursTest {
-    private static final String PAGE = CompanionPage.HTML,
+    private static final String PAGE = CompanionPage.html(),
             STYLES = PAGE.substring(PAGE.indexOf("<style>"), PAGE.indexOf("</style>"));
 
     /** The page's CSS variables, as its :root block sets them. */

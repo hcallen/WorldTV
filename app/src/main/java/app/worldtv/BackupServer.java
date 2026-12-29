@@ -500,7 +500,7 @@ final class BackupServer {
             if (get && (PAGE.equals(path) || (PAGE + "/").equals(path))) {
                 // Like Rewind's, it works whenever the app is on screen, for devices on the home network.
                 writeResponse(out, "200 OK", "text/html; charset=utf-8", "X-Frame-Options: DENY\r\n",
-                        CompanionPage.HTML.getBytes(StandardCharsets.UTF_8));
+                        CompanionPage.html().getBytes(StandardCharsets.UTF_8));
                 return;
             }
             if (get && ((PAGE + "/icon.png").equals(path) || "/favicon.ico".equals(path))) {

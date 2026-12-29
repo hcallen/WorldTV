@@ -1,7 +1,9 @@
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-export const page = readFileSync(new URL('../../main/java/app/worldtv/CompanionPage.java', import.meta.url), 'utf8');
+/** The page as the TV sends it in English: its texts without their brackets, and a Java string's doubled backslashes single. */
+export const page = readFileSync(new URL('../../main/java/app/worldtv/CompanionPage.java', import.meta.url), 'utf8')
+    .replace(/\{\{(.+?)\}\}/g, '$1').replaceAll('PAGE_LANG', 'en').replaceAll('\\\\', '\\');
 export const script = page.split('<script>')[1].split('</script>')[0];
 
 /** The first element of this class in e or under it. */
@@ -21,7 +23,7 @@ export async function settled() {
  * @returns the script's globals (its functions), the document, an element by its id ($) and what was scrolled (log)
  */
 export function fakePage({fetch = () => new Promise(() => {}), hash = ''} = {}) {
-    const log = {scrolledToTop: 0, broughtIntoView: 0}, byId = {};
+    const log = {scrolledToTop: 0, broughtIntoView: 0, reloaded: 0}, byId = {};
     const matches = (e, selector) => selector.startsWith('.') ? e.classList.contains(selector.slice(1))
         : selector === '[data-id]' ? 'id' in e.dataset : e.tag === selector;
     function element(tag) {
@@ -82,9 +84,10 @@ export function fakePage({fetch = () => new Promise(() => {}), hash = ''} = {}) 
     const document = {createElement: element, createElementNS: (ns, tag) => element(tag), querySelectorAll: () => [],
         querySelector: () => ({value: 'tv'}), addEventListener() {}, body, activeElement: body, hidden: false,
         getElementById: id => byId[id] ??= element('div')};
-    const globals = {document, fetch, location: {hash, reload() {}}, confirm: () => true,
+    const globals = {document, fetch, location: {hash, reload() { log.reloaded++; }}, confirm: () => true,
         window: {addEventListener() {}, scrollTo() { log.scrolledToTop++; }},
-        ICON_TABLE: {}, setInterval() {}, setTimeout, clearTimeout, AbortController};
+        MAX_BYTES: 1e6, ICON_TABLE: {'📺': ''}, // with none, every text would be cut into letters
+        setInterval(tick) { log.tick = tick; }, setTimeout, clearTimeout, AbortController};
     runInNewContext(script, globals); // includes the first poll
     return {globals, document, log, $: document.getElementById};
 }

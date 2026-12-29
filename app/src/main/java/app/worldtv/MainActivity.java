@@ -43,6 +43,7 @@ import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.ViewPropertyAnimator;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -222,6 +223,8 @@ public class MainActivity extends Activity {
     // Companion website overlay
     private FrameLayout backupOverlay;
     private TextView backupUrlText, backupCloseButton;
+    /** The page's title, what it is for, where from and how: Companion website's or GitHub's (showAddress). */
+    private TextView[] backupTexts;
     /** The address as a QR code, beside it, while there is one to show. */
     private LinearLayout backupQrBox;
     private ImageView backupQr;
@@ -302,6 +305,7 @@ public class MainActivity extends Activity {
         applySkipFailed();
         syncHiddenStreams();
         backupRestore = new BackupRestore(stores, stats);
+        prefsWatch.changed = this::prefChanged;
         prefs.registerOnSharedPreferenceChangeListener(prefsWatch);
         stores.custom.registerOnSharedPreferenceChangeListener(prefsWatch); // the website lists the own channels
         statePrefs.registerOnSharedPreferenceChangeListener(prefsWatch);
@@ -582,6 +586,8 @@ public class MainActivity extends Activity {
         prefs.unregisterOnSharedPreferenceChangeListener(prefsWatch);
         stores.custom.unregisterOnSharedPreferenceChangeListener(prefsWatch);
         statePrefs.unregisterOnSharedPreferenceChangeListener(prefsWatch);
+        prefsWatch.changed = null;
+        root.getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatch);
         ui.removeCallbacksAndMessages(null);
         bg.shutdownNow();
         guide.shutdown();
@@ -591,6 +597,13 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ UI construction
+
+    /**
+     * Follows the highlight. Taken off in onDestroy: recreate() (another menu language, a backup restored, a sync)
+     * keeps the window, and with it whatever listens there. Each time, the whole screen before stayed in memory and
+     * went on following every key press (found 2026-12-28).
+     */
+    private ViewTreeObserver.OnGlobalFocusChangeListener focusWatch;
 
     private void buildUi() {
         root = new FrameLayout(this);
@@ -747,7 +760,7 @@ public class MainActivity extends Activity {
         rightPane = right;
         right.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitPreviewProgram());
         // The menu folds to its rail of icons while browsing a list.
-        root.getViewTreeObserver().addOnGlobalFocusChangeListener((before, now) -> {
+        focusWatch = (before, now) -> {
             // When the highlight goes from a row to the page around it (Stats, scrolled on), Android names the page as
             // the view before too; and when what had it was hidden (a page closing), it names none.
             View was = before != null && before != now ? before : lastFocus != now ? lastFocus : null;
@@ -813,7 +826,8 @@ public class MainActivity extends Activity {
                 return;
             }
             showMenuKeys(now);
-        });
+        };
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatch);
 
         for (int i = 0; i < panes.length; i++) panes[i] = new Pane();
         panes[0].status(I18n.t("Select a channel"));
@@ -1724,13 +1738,11 @@ public class MainActivity extends Activity {
         }
 
         header("Sync & data");
-        subheader("Other TVs");
+        settingsModel.withSetup(); // the website's own syncing and backups (owner, 2026-12-28: one section for all)
+        subheader("Other TVs").appOnly();
         final View[] syncRow = {null};
         action("Sync with another TV", () -> I18n.t("Copy your setup to or from another TV on your home network"),
-                () -> "›", () -> {
-                    freeScreenFor(syncRow[0]);
-                    showSync(syncRow[0]);
-                }, () -> { }).onTv(() -> true);
+                () -> "›", () -> showSync(syncRow[0]), () -> { }).appOnly();
         syncRow[0] = actionRow;
         subheader("Channel lists");
         choice("refreshHours", "Refresh lists", "How often the TV and radio lists are downloaded again",
@@ -1784,6 +1796,9 @@ public class MainActivity extends Activity {
                 ON_OFF, new String[]{"On", "Off"}, "on", null);
         action("Companion website", () -> I18n.t("Change settings, add channels, back up and more with a phone or computer"),
                 () -> "›", this::showBackup, () -> { }).appOnly();
+        // Owner, 2026-12-28. A TV has no web browser: the address and its QR code there, a link on the website.
+        action("WorldTV on GitHub", () -> I18n.t("Report a problem or suggest a feature"),
+                () -> "›", this::showGitHub, () -> { }).link(REPO);
 
         // Where the lists come from, a name to each line, then what WorldTV doesn't do (owner, 2026-12-18: one long
         // title that wrapped). Here and on the website alike.
@@ -1826,9 +1841,11 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ updates
 
+    /** WorldTV's own page on GitHub. */
+    static final String REPO = "https://github.com/hcallen/WorldTV";
     /** The newest release of this app on GitHub (the same place the download link points to). */
     private static final String UPDATE_API = "https://api.github.com/repos/hcallen/WorldTV/releases/latest";
-    private static final String UPDATE_PAGE = "https://github.com/hcallen/WorldTV/releases/latest";
+    private static final String UPDATE_PAGE = REPO + "/releases/latest";
     private static final String ACTION_INSTALL_STATUS = "app.worldtv.INSTALL_STATUS";
     static final int UPDATE_IDLE = 0, UPDATE_CHECKING = 1, UPDATE_CURRENT = 2, UPDATE_AVAILABLE = 3,
             UPDATE_DOWNLOADING = 4, UPDATE_CHECK_FAILED = 5, UPDATE_INSTALL_FAILED = 6;
@@ -2649,13 +2666,14 @@ public class MainActivity extends Activity {
     }
 
     /** A small heading inside a long Settings section. */
-    private void subheader(String label) {
+    private SettingsModel.Row subheader(String label) {
         String icon = icon(OPTION_ICONS, label); // Stream health, Closed captions: as in the options pop-up
         settingsPartIcon = icon.equals(NO_ICON) ? settingsSectionIcon : icon;
-        settingsModel.heading(I18n.t(label));
+        SettingsModel.Row heading = settingsModel.heading(I18n.t(label));
         TextView t = overline(label);
         t.setPadding(dp(6), settingsSection.getChildCount() > 1 ? dp(14) : dp(2), 0, dp(6));
         settingsSection.addView(t);
+        return heading;
     }
 
     /**
@@ -3523,8 +3541,7 @@ public class MainActivity extends Activity {
 
         LinearLayout col = vbox();
         col.setPadding(0, dp(24), 0, dp(28));
-        titleBlock(col, "🌐  " + I18n.t("Companion website"),
-                I18n.t("Change settings, add channels, back up and more with a phone or computer"), false);
+        TextView[] heading = titleBlock(col, "", "", false);
 
         LinearLayout card1 = new LinearLayout(this);
         card1.setOrientation(LinearLayout.HORIZONTAL);
@@ -3534,12 +3551,11 @@ public class MainActivity extends Activity {
         LinearLayout words = vbox();
         card1.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1f));
         TextView h1 = rowTitle();
-        h1.setText(I18n.t("From a phone or computer on your home network"));
         words.addView(h1);
         TextView d1 = text(HINT_SP, MUTED, false);
-        d1.setText(I18n.t("Open this address in a web browser. It works whenever WorldTV is open on this TV:"));
         d1.setPadding(0, dp(4), 0, dp(10));
         words.addView(d1);
+        backupTexts = new TextView[]{heading[0], heading[1], h1, d1};
         backupUrlText = text(20, ACCENT, true);
         words.addView(backupUrlText);
         backupQrBox = vbox();
@@ -3605,7 +3621,21 @@ public class MainActivity extends Activity {
         startBackupServer();
         String ip = BackupServer.localIp();
         String address = backupServer.address(ip);
-        backupUrlText.setText(addressText(ip, address));
+        showAddress("Companion website", "Change settings, add channels, back up and more with a phone or computer",
+                "From a phone or computer on your home network",
+                "Open this address in a web browser. It works whenever WorldTV is open on this TV:", addressText(ip, address), address);
+    }
+
+    private void showGitHub() {
+        showAddress("WorldTV on GitHub", "Report a problem or suggest a feature",
+                "From a phone or computer", "Open this address in a web browser:", REPO.substring("https://".length()), REPO);
+    }
+
+    /** The page of an address to open on another device. @param address what the QR code opens; null for none, shown says why */
+    private void showAddress(String title, String about, String where, String how, String shown, String address) {
+        String[] texts = {"🌐  " + I18n.t(title), I18n.t(about), I18n.t(where), I18n.t(how)};
+        for (int i = 0; i < texts.length; i++) UiWrites.setIfChanged(backupTexts[i], texts[i]);
+        UiWrites.setIfChanged(backupUrlText, shown);
         backupQr.setImageBitmap(address == null ? null : Qr.bitmap(address, dp(QR_DP)));
         backupQrBox.setVisibility(address == null ? View.GONE : View.VISIBLE);
         backupOverlay.setVisibility(View.VISIBLE);
@@ -3800,13 +3830,28 @@ public class MainActivity extends Activity {
         Channel.hidden = on("hideFailed", false) ? failures::streamFailing : Channel.NONE;
     }
 
+    /**
+     * Android keeps the last write, and with it whoever listened, until the next one: a closed screen lets go of this
+     * (changed is null), so it isn't kept as well (found 2026-12-28).
+     */
+    private static final class PrefsWatch implements android.content.SharedPreferences.OnSharedPreferenceChangeListener {
+        java.util.function.Consumer<String> changed;
+
+        @Override
+        public void onSharedPreferenceChanged(android.content.SharedPreferences p, String key) {
+            if (changed != null) changed.accept(key);
+        }
+    }
+
+    private final PrefsWatch prefsWatch = new PrefsWatch();
+
     /** Called on the UI thread, whichever thread wrote. */
-    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefsWatch = (p, key) -> {
+    private void prefChanged(String key) {
         if ("set_hideFailed".equals(key) || key == null) syncHiddenStreams();
         boolean counted = "recents".equals(key) || "groups".equals(key); // only worked out when they can have changed
         site.revisions.stored(key, counted ? recentShown() : -1, counted ? channelGroups.size() : -1);
         if (key != null && key.startsWith("recentSearches")) site.revisions.searches(recentSearchCount());
-    };
+    }
 
     private final class WebSite implements BackupServer.Site {
         final BackupServer.Revisions revisions = new BackupServer.Revisions(System.currentTimeMillis());
@@ -3917,25 +3962,6 @@ public class MainActivity extends Activity {
     private void customsChanged(boolean radioList) {
         if (radioList != radioMode || currentGroup == null || currentGroup.type != Group.CUSTOM) return;
         refill(this::reopenCurrentGroup); // the same channel, also when one came before it
-    }
-
-    /** Closes what is in front and shows a Settings row, for something the website starts on the TV. */
-    private void freeScreenFor(View row) {
-        // The update pop-up too: it takes the keys before anything opened over it does.
-        if (updatePopupShowing()) hideUpdatePopup();
-        if (settingsShowing() && row.isShown()) return;
-        hideSplitPicker();
-        if (listPickerShowing()) hideListPicker();
-        if (addCustomShowing()) hideAddCustom();
-        if (backupShowing()) hideBackup();
-        if (globeShowing()) hideGlobe(); // back to Stats, when it was opened from there
-        if (statsShowing()) hideStats();
-        guideReturn = false;
-        if (guideShowing()) hideGuide();
-        if (fullscreen) exitFullscreen();
-        if (!settingsShowing()) showSettings();
-        selectSettingsSection(settingsSections.indexOf((LinearLayout) row.getParent()));
-        row.requestFocus();
     }
 
     private final BackupServer.SyncHost syncHost = new BackupServer.SyncHost() {

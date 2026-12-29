@@ -34,10 +34,17 @@ public class MenuTextsTest {
         String problem(String lang, String en, String translation);
     }
 
+    /** Every translated text: the app's, and the companion website's own (owner, 2026-12-28). */
+    private static Map<String, String[]> tables() {
+        Map<String, String[]> out = new TreeMap<>(I18n.T);
+        for (Map.Entry<String, String[]> e : I18nWebsite.T.entrySet()) assertEquals("in both tables: " + e.getKey(), null, out.put(e.getKey(), e.getValue()));
+        return out;
+    }
+
     private static List<String> problems(Check check) {
         assertTrue("the texts are loaded", I18n.T.size() > 400);
         List<String> out = new ArrayList<>();
-        for (Map.Entry<String, String[]> e : new TreeMap<>(I18n.T).entrySet()) {
+        for (Map.Entry<String, String[]> e : tables().entrySet()) {
             for (int i = 0; i < I18n.COLUMNS.length; i++) {
                 String text = e.getValue()[i];
                 String problem = text == null ? null : check.problem(I18n.COLUMNS[i], e.getKey(), text);
@@ -71,7 +78,8 @@ public class MenuTextsTest {
     @Test
     public void everyTextIsInEveryLanguage() {
         List<String> missing = new ArrayList<>();
-        for (Map.Entry<String, String[]> e : new TreeMap<>(I18n.T).entrySet()) {
+        for (Map.Entry<String, String[]> e : tables().entrySet()) {
+            assertEquals(e.getKey(), I18n.COLUMNS.length, e.getValue().length);
             for (int i = 0; i < I18n.COLUMNS.length; i++) {
                 String text = e.getValue()[i];
                 if (text == null || text.trim().isEmpty()) missing.add(I18n.COLUMNS[i] + ": " + e.getKey());
@@ -128,7 +136,7 @@ public class MenuTextsTest {
     public void everyTextTheAppTranslatesIsInTheTables() throws Exception {
         List<String> missing = new ArrayList<>();
         for (Map.Entry<String, Set<String>> e : translatedTexts().entrySet()) {
-            if (!I18n.translated(e.getKey())) missing.add(e.getKey() + " " + e.getValue());
+            if (!tables().containsKey(e.getKey())) missing.add(e.getKey() + " " + e.getValue());
         }
         assertEquals("texts without a translation into every language", "", String.join("\n", missing));
     }
@@ -136,7 +144,7 @@ public class MenuTextsTest {
     /** And nothing in the tables is left over from a text the app no longer has. */
     @Test
     public void everyTextInTheTablesIsUsed() throws Exception {
-        Set<String> left = new TreeSet<>(I18n.T.keySet());
+        Set<String> left = new TreeSet<>(tables().keySet());
         left.removeAll(translatedTexts().keySet());
         assertEquals("texts nothing shows", Collections.emptySet(), left);
     }
@@ -151,6 +159,8 @@ public class MenuTextsTest {
             assertNotNull("add to elsewhere() which texts this can be: " + e, texts);
             for (String text : texts) out.computeIfAbsent(text, t -> new TreeSet<>()).addAll(e.getValue());
         }
+        Matcher website = CompanionPage.TEXT.matcher(CompanionPage.TEMPLATE);
+        while (website.find()) out.computeIfAbsent(website.group(1), t -> new TreeSet<>()).add("CompanionPage");
         return out;
     }
 

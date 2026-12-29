@@ -47,6 +47,11 @@ final class I18n {
         VERSION.incrementAndGet();
     }
 
+    /** The menu language's place in {@link #COLUMNS}, or -1 for English. */
+    static int column() {
+        return col;
+    }
+
     static Locale locale() {
         return locale;
     }
@@ -594,6 +599,10 @@ final class I18n {
         m("%s is busy. Try again in a minute.", "%s está ocupado. Inténtalo en un minuto.", "%s est occupée. Réessayez dans une minute.", "%s ist beschäftigt. Versuche es in einer Minute erneut.", "%s está ocupada. Tente de novo em um minuto.", "%s è occupata. Riprova tra un minuto.");
         m("Couldn't sync with %s", "No se pudo sincronizar con %s", "Impossible de synchroniser avec %s", "Synchronisierung mit %s fehlgeschlagen", "Não foi possível sincronizar com %s", "Impossibile sincronizzare con %s");
         m("Open this address in a web browser. It works whenever WorldTV is open on this TV:", "Abre esta dirección en un navegador. Funciona siempre que WorldTV esté abierto en este televisor:", "Ouvrez cette adresse dans un navigateur. Elle fonctionne dès que WorldTV est ouvert sur ce téléviseur :", "Öffne diese Adresse im Browser. Sie funktioniert, sobald WorldTV auf diesem Fernseher offen ist:", "Abra este endereço em um navegador. Ele funciona sempre que o WorldTV estiver aberto nesta TV:", "Apri questo indirizzo in un browser. Funziona ogni volta che WorldTV è aperto su questa TV:");
+        m("WorldTV on GitHub", "WorldTV en GitHub", "WorldTV sur GitHub", "WorldTV auf GitHub", "WorldTV no GitHub", "WorldTV su GitHub");
+        m("Report a problem or suggest a feature", "Informa de un problema o sugiere una función", "Signalez un problème ou proposez une fonctionnalité", "Ein Problem melden oder eine Funktion vorschlagen", "Relate um problema ou sugira um recurso", "Segnala un problema o suggerisci una funzione");
+        m("From a phone or computer", "Desde un móvil u ordenador", "Depuis un téléphone ou un ordinateur", "Von einem Handy oder Computer", "De um celular ou computador", "Da un telefono o computer");
+        m("Open this address in a web browser:", "Abre esta dirección en un navegador:", "Ouvrez cette adresse dans un navigateur :", "Öffne diese Adresse im Browser:", "Abra este endereço em um navegador:", "Apri questo indirizzo in un browser:");
         m("Or scan with a phone", "O escanéalo con un teléfono", "Ou scannez avec un téléphone", "Oder mit dem Handy scannen", "Ou escaneie com um celular", "Oppure inquadra con un telefono");
         m("This TV", "Este televisor", "Ce téléviseur", "Dieser Fernseher", "Esta TV", "Questa TV");
         m("Close", "Cerrar", "Fermer", "Schließen", "Fechar", "Chiudi");

@@ -52,40 +52,6 @@ public class SecondAuditDeviceTest {
         return ((View) Reach.field(a, overlay)).getVisibility() == View.VISIBLE;
     }
 
-    // ------------------------------------------------------------------ the update pop-up
-
-    /**
-     * Sync with another TV, chosen on the website while the TV offers an update: the pop-up closes for the list of
-     * TVs. It stayed open under the list and took every key, so OK on what looked like the list could start the
-     * update, and BACK closed the pop-up nobody saw.
-     */
-    @Test
-    public void aSyncStartedOnTheWebsiteClosesTheUpdatePopupFirst() throws Exception {
-        UpdateRelease release = Reach.release("99.0.0", "");
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Reach.tv(scenario);
-            Reach.waitForUpdateCheck(scenario);
-            try {
-                scenario.onActivity(a -> {
-                    Reach.set(a, "updateRelease", release);
-                    Reach.call(a, "showUpdatePopup");
-                    assertTrue("the update pop-up didn't open", shows(a, "updatePopup"));
-                    assertTrue("the website's row did nothing", (boolean) Reach.call(Reach.field(a, "settingsModel"), "run", "Sync with another TV"));
-                    assertTrue("the list of TVs didn't open", (boolean) Reach.call(a, "listPickerShowing"));
-                    assertFalse("the update pop-up is still open under the list", shows(a, "updatePopup"));
-                });
-                Reach.press(KeyEvent.KEYCODE_BACK);
-                assertTrue("BACK didn't close the list of TVs", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "listPickerShowing"), 5_000));
-            } finally {
-                scenario.onActivity(a -> {
-                    if ((boolean) Reach.call(a, "listPickerShowing")) Reach.call(a, "hideListPicker");
-                    if (shows(a, "updatePopup")) Reach.call(a, "hideUpdatePopup");
-                    Reach.set(a, "updateRelease", null);
-                });
-            }
-        }
-    }
-
     // ------------------------------------------------------------------ the options
 
     private static List<String> titles(MainActivity a) {

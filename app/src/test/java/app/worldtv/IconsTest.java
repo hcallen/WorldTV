@@ -128,7 +128,7 @@ public class IconsTest {
     /** The website gets the TV's own pictures: for its menu, its sections (the app's Settings) and what it says about channels. */
     @Test
     public void theWebsiteHasTheSameIcons() throws Exception {
-        Matcher table = Pattern.compile("const ICONS=(\\{.*?\\})[,;]").matcher(CompanionPage.HTML);
+        Matcher table = Pattern.compile("const ICONS=(\\{.*?\\})[,;]").matcher(CompanionPage.html());
         assertTrue("the page holds its icons", table.find());
         JSONObject icons = new JSONObject(table.group(1));
         for (Iterator<String> keys = icons.keys(); keys.hasNext(); ) {
@@ -137,7 +137,7 @@ public class IconsTest {
         }
         StringBuilder shown = new StringBuilder(Channel.lockedText()).append("📁"); // another TV's number of groups, in the list of TVs to sync with
         for (String[] section : MainActivity.SETTINGS_ICONS) shown.append(section[1]);
-        shown.append(CompanionPage.HTML);
+        shown.append(CompanionPage.html());
         for (int at = 0; at < shown.length(); at += Character.charCount(Character.codePointAt(shown, at))) {
             int icon = Icons.find(shown, at);
             if (icon >= 0) assertTrue("the page has no icon for " + Icons.TABLE[icon][0], icons.has(Icons.TABLE[icon][0]));

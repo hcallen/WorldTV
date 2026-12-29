@@ -35,7 +35,7 @@ public class CompanionHeaderTest {
 
     /** The element with this id and the elements around it, outermost first, read from the page itself. */
     private static List<Element> pathTo(String id) {
-        String html = CompanionPage.HTML;
+        String html = CompanionPage.html();
         int at = html.indexOf("id='" + id + "'");
         assertTrue(id + " is on the page", at > 0);
         List<Element> open = new ArrayList<>();
@@ -80,7 +80,7 @@ public class CompanionHeaderTest {
 
     /** Every style rule's selector and body, inside @media blocks too. */
     private static List<String[]> rules() {
-        String html = CompanionPage.HTML;
+        String html = CompanionPage.html();
         String css = html.substring(html.indexOf("<style>") + 7, html.indexOf("</style>"));
         css = css.replaceAll("@media[^{]*\\{", "");
         List<String[]> out = new ArrayList<>();

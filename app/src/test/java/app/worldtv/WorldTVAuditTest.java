@@ -194,8 +194,8 @@ public class WorldTVAuditTest {
     @Test
     public void downloadsAreNamedByTheDateWhereTheBrowserIs() {
         // toISOString() is the date in UTC: tomorrow's, on an evening in the Americas.
-        assertFalse(CompanionPage.HTML.contains("toISOString"));
-        assertTrue(CompanionPage.HTML.contains("'worldtv-backup-'+day()+'.json'"));
+        assertFalse(CompanionPage.html().contains("toISOString"));
+        assertTrue(CompanionPage.html().contains("'worldtv-backup-'+day()+'.json'"));
     }
 
     @Test
@@ -582,7 +582,7 @@ public class WorldTVAuditTest {
             // Groups and Recent are no longer on the website (owner, 2026-12-26): the TV doesn't hand them out there.
             String gone = sendRawHttp(port, "GET /worldtv/library.json" + page);
             assertTrue(gone, gone.startsWith("HTTP/1.1 404"));
-            assertFalse(CompanionPage.HTML.contains("library") || CompanionPage.HTML.contains("Groups &amp; Recent"));
+            assertFalse(CompanionPage.html().contains("library") || CompanionPage.html().contains("Groups &amp; Recent"));
             assertEquals(403, post(base + "/channels/add", "{\"link\":\"https://a.example/x.m3u8\"}", false));
             assertEquals(0, added.size());
             assertEquals(200, post(base + "/channels/add", "{\"link\":\"https://a.example/x.m3u8\",\"name\":\"Mine\"}", true));
@@ -1426,9 +1426,9 @@ public class WorldTVAuditTest {
             I18n.catalogCountryNames(names);
         }
         // And the page shows what it is sent under the app's own heading.
-        assertTrue(CompanionPage.HTML.contains("card('Top countries'"));
-        assertFalse(CompanionPage.HTML.contains("Countries explored"));
-        assertFalse("names of its own", CompanionPage.HTML.contains("Intl.DisplayNames"));
+        assertTrue(CompanionPage.html().contains("card('Top countries'"));
+        assertFalse(CompanionPage.html().contains("Countries explored"));
+        assertFalse("names of its own", CompanionPage.html().contains("Intl.DisplayNames"));
     }
 
     /** A stream named as its channel, also with its quality behind it, doesn't say the name twice; another name follows it. */
@@ -3879,9 +3879,9 @@ public class WorldTVAuditTest {
         assertEquals("#0D1117", Palette.css(0xFF0D1117));
         // The app's Stats draw radio orange; the website drew it green.
         List<String> tvThenRadio = Arrays.asList(Palette.css(Palette.ACCENT), Palette.css(Palette.RADIO));
-        assertEquals("the website's day bars: TV below, radio above", tvThenRadio, colours(CompanionPage.HTML, "linear-gradient(to top,"));
-        assertEquals("the chosen day's reading: TV, then radio", tvThenRadio, colours(CompanionPage.HTML, ".reading span"));
-        java.util.regex.Matcher left = java.util.regex.Pattern.compile("[A-Z]+_COLOR").matcher(CompanionPage.HTML);
+        assertEquals("the website's day bars: TV below, radio above", tvThenRadio, colours(CompanionPage.html(), "linear-gradient(to top,"));
+        assertEquals("the chosen day's reading: TV, then radio", tvThenRadio, colours(CompanionPage.html(), ".reading span"));
+        java.util.regex.Matcher left = java.util.regex.Pattern.compile("[A-Z]+_COLOR").matcher(CompanionPage.html());
         assertFalse("no placeholder left unfilled", left.find());
     }
 

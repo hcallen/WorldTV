@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fakePage, script, settled} from './fake-page.mjs';
+import {fakePage, script, settled, page} from './fake-page.mjs';
 
 /**
  * A TV that answers as WorldTV does and refuses to change "timeout".
@@ -20,6 +20,7 @@ function tv(tv = {}) {
             was = JSON.stringify(tv);
             rev++;
         }
+        if (path === '/worldtv/restore') return tv.slow.then(() => ok({ok: true}));
         if (path === '/worldtv/status') return {ok: true, text: async () => rev + ' 1'};
         if (path === '/worldtv/channels.json') return ok({rev: 1, tv: [], radio: []});
         if (path === '/worldtv/settings/set') {
@@ -44,7 +45,7 @@ function tv(tv = {}) {
                 {type: 'choice', id: 'quality', title: 'Quality', desc: '', options: [['low', 'Low'], ['high', 'High']], now: 'auto', value: 'Auto (720p)'}]},
             // A row this page can't draw: a choice without its choices.
             {icon: '', title: 'Broken', rows: [{type: 'heading', title: 'Odd'}, choice('bass', 'Bass'), {type: 'choice', id: 'odd', title: 'Odd', desc: ''}]});
-        return ok({rev, lang: 'en', tv: {name: tv.name ?? 'Living room', model: 'TV', ip: '192.0.2.7'}, sections});
+        return ok({rev, lang: tv.lang ?? 'en', tv: {name: tv.name ?? 'Living room', model: 'TV', ip: '192.0.2.7'}, sections});
     };
 }
 
@@ -271,4 +272,149 @@ test('a playlist file is sent as its bytes, for the TV to read', () => {
     for (const i of [0, 9, 65, 0x80, 0x81, 0xE9, 0xFF, 8191, 8192, 19999]) assert.equal(sent.charCodeAt(i), bytes[i], 'byte ' + i);
     assert.ok(/playlist:asBytes\(new Uint8Array\(await f\.arrayBuffer\(\)\)\),bytes:true/.test(script), 'the file is still read as text by the page');
     assert.ok(!/playlist:await f\.text\(\)/.test(script));
+});
+
+// Owner (2026-12-28): About & updates links to WorldTV's page on GitHub. A TV shows the address; here it is a link.
+test('a row that is a link opens its page in a tab of its own, and asks nothing of the TV', () => {
+    const asked = [], {globals: browser} = fakePage({fetch: path => (asked.push(path), new Promise(() => {}))});
+    const before = asked.length;
+    const {node} = browser.rowNode({type: 'link', id: 'GitHub', title: 'WorldTV on GitHub', desc: 'See the source code',
+        url: 'https://github.com/hcallen/WorldTV'}, 0);
+    const link = node.querySelector('a');
+    assert.equal(link.href, 'https://github.com/hcallen/WorldTV');
+    assert.equal(link.textContent, 'github.com/hcallen/WorldTV');
+    assert.equal(link.target, '_blank');
+    assert.match(link.rel, /noreferrer/); // the TV's address isn't told to GitHub
+    assert.equal(link.onclick, undefined);
+    assert.equal(asked.length, before);
+    assert.match(node.textContent, /WorldTV on GitHub.*See the source code/);
+});
+
+// Owner (2026-12-28): the website is in the TV's menu language. The TV writes the page in it, so another one means the page anew.
+test('the page is loaded again when the TV has another menu language, and only then', async () => {
+    const names = {}, {globals: browser, log} = fakePage({fetch: tv(names), hash: '#settings-0'});
+    await settled();
+    names.name = 'Bedroom';
+    await browser.loadSettings();
+    assert.equal(log.reloaded, 0);
+    // Not under a file on its way to the TV.
+    names.lang = 'de';
+    names.slow = new Promise(done => names.arrived = done);
+    const upload = browser.get('/restore', 'backupMsg', {method: 'POST', body: '{}'});
+    await browser.loadSettings();
+    assert.equal(log.reloaded, 0, 'reloaded while a file was sent');
+    names.arrived();
+    await upload;
+    await browser.loadSettings();
+    assert.equal(log.reloaded, 1);
+});
+
+test('a text\'s values go where its language wants them', () => {
+    const {f} = fakePage().globals;
+    assert.equal(f('%d of %d', 2, 5), '2 of 5');
+    assert.equal(f('%2$d 次中失败 %1$d 次', 2, 5), '5 次中失败 2 次');
+    assert.equal(f('Copy from %s to %s?', '$1 TV', 'B'), 'Copy from $1 TV to B?');
+});
+
+/** What a phone's translator does to the page: each text is put in other words, inside elements of its own. */
+function translated(document, e) {
+    if (e.translate === false) return;
+    e.children = e.children.map(c => {
+        if (typeof c !== 'string') { translated(document, c); return c; }
+        const font = document.createElement('font');
+        font.appendChild('«' + c + '»');
+        font.parent = e;
+        return font;
+    });
+}
+
+// Owner (2026-12-28): "make sure a phones auto translate doesn't cause any issues".
+test('a translated page stays translated, and its settings still work', async () => {
+    const {document, $} = fakePage({fetch: tv(), hash: '#settings-0'});
+    await settled();
+    translated(document, $('setTitle'));
+    translated(document, $('setRows'));
+    const [health, timeout] = $('setRows').querySelectorAll('[data-id]');
+    health.checked = true;
+    await health.onchange();
+    await settled();
+    assert.equal($('setTitle').textContent, '«Playback»', 'the title was written again');
+    assert.equal($('setRows').querySelectorAll('[data-id]')[0].checked, true);
+    // The TV refuses this one: the choice goes back, by its value and not its words.
+    timeout.value = '10';
+    await timeout.onchange();
+    await settled();
+    assert.equal(timeout.value, '15');
+});
+
+test('a problem that was translated still goes away once the TV answers', async () => {
+    let answers = false;
+    const good = tv(), {globals: browser, document, $} = fakePage({fetch: (path, options) =>
+        path === '/worldtv/settings.json' && !answers ? Promise.resolve({ok: false, status: 500}) : good(path, options)});
+    await settled();
+    assert.equal($('setMsg').textContent, 'That did not work.');
+    translated(document, $('setMsg'));
+    answers = true;
+    await browser.poll();
+    await settled();
+    assert.equal($('setMsg').textContent, '');
+});
+
+test('names are left out of a translation', async () => {
+    const good = tv(), channels = {rev: 1, tv: [{key: 'a', name: 'Animal Planet', about: 'Animals'}], radio: []};
+    const {globals: browser, document, $} = fakePage({fetch: (path, options) => path === '/worldtv/channels.json'
+        ? Promise.resolve({ok: true, status: 200, json: async () => channels}) : good(path, options)});
+    await settled();
+    translated(document, $('mine'));
+    assert.match($('mine').textContent, /Animal Planet/);
+    assert.doesNotMatch($('mine').textContent, /«Animal Planet»/);
+    assert.match($('mine').textContent, /«Animals»/); // the rest is translated
+    const top = browser.card('Most watched channels', [['Animal Planet', '2 h']], true);
+    translated(document, top);
+    assert.match(top.textContent, /«Most watched channels»Animal Planet/);
+});
+
+// Owner (2026-12-28): "review the buttons on the website to see if any translations were missed": the browser drew these.
+test('the file buttons are the page\'s own, in its language, and name the file chosen', async () => {
+    for (const input of page.match(/<input[^>]*type='file'[^>]*>/g)) assert.match(input, / hidden /);
+    const {$} = fakePage({fetch: tv()});
+    for (const id of ['list', 'file']) {
+        let opened = 0;
+        $(id).click = () => opened++;
+        $(id + '-pick').onclick();
+        assert.equal(opened, 1, id);
+        $(id).files = [{name: 'animals.m3u'}];
+        $(id).onchange();
+        assert.equal($(id + '-name').textContent, 'animals.m3u');
+        assert.equal($(id + '-name').translate, false);
+        $(id).files = [];
+        $(id).onchange();
+        assert.equal($(id + '-name').textContent, 'No file chosen');
+        assert.equal($(id + '-name').translate, true);
+    }
+    // Added: the picker is empty again, and says so.
+    const good = tv(), added = fakePage({fetch: (path, options) => path === '/worldtv/channels/add'
+        ? Promise.resolve({ok: true, status: 200, json: async () => ({ok: true, added: 1})}) : good(path, options)}).$;
+    const input = added('list');
+    input.files = [{name: 'animals.m3u', size: 1, arrayBuffer: async () => new Uint8Array([35]).buffer}];
+    Object.defineProperty(input, 'value', {set() { this.files = []; }});
+    input.onchange();
+    await added('addFile').onclick();
+    assert.equal(added('list-name').textContent, 'No file chosen');
+});
+
+// Owner (2026-12-28): what was the page Backup & sync is in the settings' Sync & data, and nowhere else.
+test('syncing and backups are shown in Sync & data only, also from an old link', async () => {
+    const good = tv(), sections = [{icon: '', title: 'Playback', setup: false, rows: []}, {icon: '', title: 'Sync & data', setup: true, rows: []}];
+    const fetch = (path, options) => path === '/worldtv/settings.json'
+        ? Promise.resolve({ok: true, status: 200, json: async () => ({rev: 1, lang: 'en', sections})}) : good(path, options);
+    assert.doesNotMatch(page, /href='#backup'/);
+    for (const [hash, shown, title] of [['#settings-0', false, 'Playback'], ['#settings-1', true, 'Sync & data'], ['#backup', true, 'Sync & data']]) {
+        const {$} = fakePage({fetch, hash});
+        $('setup').hidden = true; // as the page says it
+        await settled();
+        assert.equal($('t_settings').hidden, false, hash);
+        assert.equal($('setTitle').textContent, title);
+        assert.equal(!$('setup').hidden, shown, hash);
+    }
 });

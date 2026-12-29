@@ -25,6 +25,7 @@ final class SettingsModel {
         private Supplier<Boolean> available = () -> true;
         private Supplier<Boolean> onTv = () -> false;
         private boolean confirm, appOnly;
+        private String link;
         private Supplier<String[]> notes; // title, text, title, text…: read as they are now
 
         private Row(String id, String title, Supplier<String> desc, boolean heading) {
@@ -56,9 +57,14 @@ final class SettingsModel {
             return this;
         }
 
-        /** Of no use on the website itself. */
+        /** Of no use on the website itself, or there already. */
         void appOnly() {
             appOnly = true;
+        }
+
+        /** A page on the internet: the TV shows its address, the website links to it. */
+        void link(String url) {
+            link = url;
         }
 
         private JSONObject json() throws JSONException {
@@ -71,6 +77,7 @@ final class SettingsModel {
             JSONObject o = new JSONObject().put("title", title);
             if (heading) return o.put("type", "heading");
             o.put("id", id).put("desc", desc.get());
+            if (link != null) return o.put("type", "link").put("url", link);
             if (value != null) o.put("value", clean(value.get()));
             if (options == null) {
                 return o.put("type", "action").put("confirm", confirm).put("onTv", onTv.get()).put("available", available.get());
@@ -88,6 +95,7 @@ final class SettingsModel {
 
     private static final class Section {
         final String icon, title;
+        boolean setup;
         final List<Row> rows = new ArrayList<>();
 
         Section(String icon, String title) {
@@ -102,8 +110,13 @@ final class SettingsModel {
         sections.add(new Section(icon, title));
     }
 
-    void heading(String title) {
-        add(new Row("", title, () -> "", true));
+    Row heading(String title) {
+        return add(new Row("", title, () -> "", true));
+    }
+
+    /** The website shows syncing and backups, which are its own, in the section just started. */
+    void withSetup() {
+        sections.get(sections.size() - 1).setup = true;
     }
 
     /** Something to read: titles with their text, as they are whenever asked (some can change: This TV's address). */
@@ -137,7 +150,7 @@ final class SettingsModel {
         for (Section s : sections) {
             JSONArray rows = new JSONArray();
             for (Row r : s.rows) if (!r.appOnly) rows.put(r.json());
-            out.put(new JSONObject().put("icon", s.icon).put("title", s.title).put("rows", rows));
+            out.put(new JSONObject().put("icon", s.icon).put("title", s.title).put("setup", s.setup).put("rows", rows));
         }
         return out;
     }
@@ -156,7 +169,7 @@ final class SettingsModel {
 
     boolean run(String id) {
         Row r = find(id);
-        if (r == null || r.run == null || r.appOnly || r.options != null || !r.available.get()) return false;
+        if (r == null || r.run == null || r.appOnly || r.link != null || r.options != null || !r.available.get()) return false;
         r.run.run();
         return true;
     }

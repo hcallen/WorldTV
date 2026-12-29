@@ -207,6 +207,10 @@ final class I18nGreek {
         g("%s is busy. Try again in a minute.", "Η «%s» είναι απασχολημένη. Δοκίμασε ξανά σε ένα λεπτό.");
         g("Couldn't sync with %s", "Ο συγχρονισμός με την «%s» απέτυχε");
         g("Open this address in a web browser. It works whenever WorldTV is open on this TV:", "Άνοιξε αυτή τη διεύθυνση σε ένα πρόγραμμα περιήγησης. Λειτουργεί όποτε το WorldTV είναι ανοιχτό σε αυτή την τηλεόραση:");
+        g("WorldTV on GitHub", "Το WorldTV στο GitHub");
+        g("Report a problem or suggest a feature", "Ανάφερε ένα πρόβλημα ή πρότεινε μια λειτουργία");
+        g("From a phone or computer", "Από κινητό ή υπολογιστή");
+        g("Open this address in a web browser:", "Άνοιξε αυτή τη διεύθυνση σε ένα πρόγραμμα περιήγησης:");
         g("Or scan with a phone", "Ή σάρωσε με το κινητό");
         g("This TV", "Αυτή η τηλεόραση");
         g("Close", "Κλείσιμο");

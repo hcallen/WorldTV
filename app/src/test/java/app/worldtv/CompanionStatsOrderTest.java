@@ -12,7 +12,7 @@ import org.junit.Test;
  */
 public class CompanionStatsOrderTest {
     private static String renderStats() {
-        String html = CompanionPage.HTML;
+        String html = CompanionPage.html();
         int from = html.indexOf("function renderStats(");
         assertTrue("the page draws Stats", from >= 0);
         return html.substring(from, html.indexOf("\nfunction ", from + 1));
@@ -35,7 +35,7 @@ public class CompanionStatsOrderTest {
     /** Owner (2026-12-17): the charts' bars are only to read, as in the app: nothing in them can be chosen. */
     @Test
     public void theChartsBarsCantBeChosen() {
-        String html = CompanionPage.HTML;
+        String html = CompanionPage.html();
         int from = html.indexOf("function chart(");
         assertTrue("the page draws charts", from >= 0);
         String js = html.substring(from, html.indexOf("\nfunction ", from + 1));
@@ -47,6 +47,6 @@ public class CompanionStatsOrderTest {
 
     @Test
     public void thePageHasNoCopyOfFormatBytes() {
-        assertFalse(CompanionPage.HTML.contains("function formatBytes"));
+        assertFalse(CompanionPage.html().contains("function formatBytes"));
     }
 }

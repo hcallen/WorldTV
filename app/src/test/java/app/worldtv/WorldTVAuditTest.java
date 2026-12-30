@@ -1049,8 +1049,8 @@ public class WorldTVAuditTest {
         SettingsModel m = new SettingsModel();
         String[] now = {"off"};
         int[] runs = {0, 0};
-        m.section("🔎", "Browsing");
-        m.heading("Lists");
+        m.section("📋", "Browsing");
+        m.heading("What to list");
         m.row("hideGeo", "Hide", () -> "About").choices(() -> java.util.Arrays.asList(new String[]{"on", "On"},
                 new String[]{"off", "Off"}), () -> now[0], v -> now[0] = v);
         m.action("Clear", "Clear", () -> "", () -> "Clear  ›", () -> runs[0]++).clears(() -> now[0].equals("on"), () -> runs[1]++);
@@ -3694,18 +3694,6 @@ public class WorldTVAuditTest {
     }
 
     @Test
-    public void holdingLeftGoesBackOneScreenOnly() {
-        int left = android.view.KeyEvent.KEYCODE_DPAD_LEFT, back = android.view.KeyEvent.KEYCODE_BACK;
-        int down = android.view.KeyEvent.ACTION_DOWN, up = android.view.KeyEvent.ACTION_UP;
-        assertTrue(MainActivity.backOneScreen(left, down, 0));
-        assertFalse(MainActivity.backOneScreen(left, down, 1)); // held: the repeats do nothing
-        assertFalse(MainActivity.backOneScreen(left, down, 5));
-        assertFalse(MainActivity.backOneScreen(left, up, 0));
-        assertTrue(MainActivity.backOneScreen(back, up, 0));
-        assertFalse(MainActivity.backOneScreen(back, down, 0));
-    }
-
-    @Test
     public void burstsOfWorkRunOncePerInterval() {
         Throttle t = new Throttle(150);
         assertEquals(0, t.request(1_000));   // first: at once
@@ -3723,13 +3711,13 @@ public class WorldTVAuditTest {
     public void languagesAreNamedInTheMenuLanguage() {
         try {
             I18n.set("en");
-            assertEquals("English", MainActivity.languageName("en"));
-            assertEquals("English", MainActivity.languageName("en-US"));
-            assertEquals("German", MainActivity.languageName("de"));
-            assertEquals("", MainActivity.languageName("und"));
-            assertEquals("", MainActivity.languageName(null));
+            assertEquals("English", I18n.languageName("en"));
+            assertEquals("English", I18n.languageName("en-US"));
+            assertEquals("German", I18n.languageName("de"));
+            assertEquals("", I18n.languageName("und"));
+            assertEquals("", I18n.languageName(null));
             I18n.set("fr");
-            assertEquals("Allemand", MainActivity.languageName("de")); // capitalised, as a menu entry
+            assertEquals("Allemand", I18n.languageName("de")); // capitalised, as a menu entry
         } finally {
             I18n.set("en");
         }
@@ -3770,10 +3758,13 @@ public class WorldTVAuditTest {
         List<String[]> items = MainActivity.countryItems(data, java.util.Arrays.asList(a, b), "DE");
         assertEquals(3, items.size());
         assertEquals("*", items.get(0)[0]);
-        assertEquals("🌍  All countries  ·  2", items.get(0)[1]);
-        assertEquals("France  ·  2", items.get(1)[1]);
+        assertEquals("🌍  All countries", items.get(0)[1]);
+        assertEquals("2", items.get(0)[3]);
+        assertEquals("France", items.get(1)[1]);
+        assertEquals("2", items.get(1)[3]);
         assertEquals("DE", items.get(2)[0]);
-        assertEquals("Germany  ·  0", items.get(2)[1]);
+        assertEquals("Germany", items.get(2)[1]);
+        assertEquals("0", items.get(2)[3]);
     }
 
     @Test
@@ -4194,38 +4185,17 @@ public class WorldTVAuditTest {
         assertEquals("Bottom", placement.labels[placement.index(null)]);
     }
 
+    /** Full screen's info: how far the program on now is, and when it says a minute less. */
     @Test
-    public void programDescriptionKeepsInfoUpLongEnoughToRead() {
-        assertEquals(0, MainActivity.readingMs(""));
-        assertEquals(0, MainActivity.readingMs(null));
-        // Title plus a typical two-sentence description: about 20 seconds.
-        String citizenRuth = "Citizen Ruth  ·  In this outrageous satire, Laura Dern is Ruth Stoops, an irresponsible, care-free drug addict "
-                + "pregnant for the fifth time, horrifying everyone around her. Soon, Ruth's at the forefront of a national debate, "
-                + "when all she wants to do is party.";
-        long ms = MainActivity.readingMs(citizenRuth);
-        assertTrue(ms > 15_000 && ms < 25_000);
-        StringBuilder longest = new StringBuilder();
-        while (longest.length() < 512) longest.append("word ");
-        assertEquals(30_000, MainActivity.readingMs(longest));
-    }
-
-    @Test
-    public void programTitleAndDescriptionAreSeparateLines() {
-        assertArrayEquals(new String[]{"Citizen Ruth", "An outrageous satire."},
-                MainActivity.programLines(new Guide.Program(0, 1, "Citizen Ruth", "An outrageous satire.")));
-        // Nothing on, or no description: neither line shows.
-        assertArrayEquals(new String[]{"", ""}, MainActivity.programLines(null));
-        assertArrayEquals(new String[]{"", ""}, MainActivity.programLines(new Guide.Program(0, 1, "News")));
-    }
-
-    /** Under the preview the program on now: its title, then its description on the line below, no icon (owner, 2026-12-20/21). */
-    @Test
-    public void thePreviewsProgramLineIsTheTitleThenTheDescription() {
-        assertEquals("Citizen Ruth\nAn outrageous satire.",
-                MainActivity.previewProgramLine(new Guide.Program(0, 1, "Citizen Ruth", "An outrageous satire.")));
-        // Nothing on, or no description: as in full screen, no line.
-        assertEquals("", MainActivity.previewProgramLine(null));
-        assertEquals("", MainActivity.previewProgramLine(new Guide.Program(0, 1, "News")));
+    public void aProgramsProgressAndItsNextMinute() {
+        Guide.Program p = new Guide.Program(1_000_000, 1_600_000, "Ten minutes");
+        assertEquals(0, MainActivity.progress(p, 900_000));
+        assertEquals(2_500, MainActivity.progress(p, 1_150_000));
+        assertEquals(10_000, MainActivity.progress(p, 1_700_000));
+        assertEquals(0, MainActivity.progress(new Guide.Program(5, 5, "No length"), 5));
+        assertEquals("a whole number of minutes left: one of them has just begun", 60_000, MainActivity.untilNextMinute(p, 1_000_000));
+        assertEquals("90 s left", 30_000, MainActivity.untilNextMinute(p, 1_510_000));
+        assertEquals(1, MainActivity.untilNextMinute(p, 1_600_000));
     }
 
     @Test
@@ -4534,8 +4504,7 @@ public class WorldTVAuditTest {
     public void theCompanionWebsiteChartsTvAndRadioInTheAppsColours() {
         assertEquals("#3B82F6", Palette.css(0xFF3B82F6));
         assertEquals("#0D1117", Palette.css(0xFF0D1117));
-        // The app's Stats draw radio orange; the website drew it green.
-        List<String> tvThenRadio = Arrays.asList(Palette.css(Palette.ACCENT), Palette.css(Palette.RADIO));
+        List<String> tvThenRadio = Arrays.asList(Palette.css(Palette.TV), Palette.css(Palette.RADIO));
         assertEquals("the website's day bars: TV below, radio above", tvThenRadio, colours(CompanionPage.html(), "linear-gradient(to top,"));
         assertEquals("the chosen day's reading: TV, then radio", tvThenRadio, colours(CompanionPage.html(), ".reading span"));
         java.util.regex.Matcher left = java.util.regex.Pattern.compile("[A-Z]+_COLOR").matcher(CompanionPage.html());
@@ -4643,20 +4612,22 @@ public class WorldTVAuditTest {
     }
 
     @Test
-    public void backClosesTheFullScreenInfoFirst() {
-        assertTrue(MainActivity.backClosesInfo(false, true));
-        assertFalse(MainActivity.backClosesInfo(false, false)); // then it goes back to the list
-        assertFalse(MainActivity.backClosesInfo(true, false));
-        assertFalse(MainActivity.backClosesInfo(true, true));
-        // The key hints say so in every menu language.
-        assertEquals("[OK or BACK]Close", KeyHintsTest.shown("OK or BACK  close"));
+    public void theFullScreenKeysAreNamedInEveryLanguage() {
+        assertEquals("[OK or BACK]Close overlay", KeyHintsTest.shown("OK or BACK  ·  close overlay"));
         try {
             for (String lang : I18n.COLUMNS) {
                 I18n.set(lang);
-                assertNotEquals(lang, "OK or BACK  close", I18n.t("OK or BACK  close"));
-                assertTrue(lang, KeyHintsTest.shown(I18n.t("OK or BACK  close")).startsWith("[OK "));
-                assertNotEquals(lang, "◀  navigate to the list", I18n.t("◀  navigate to the list"));
-                assertTrue(lang, KeyHintsTest.shown(I18n.t("◀  navigate to the list")).startsWith("[◀]"));
+                assertNotEquals(lang, "OK or BACK  ·  close overlay", I18n.t("OK or BACK  ·  close overlay"));
+                assertTrue(lang, KeyHintsTest.shown(I18n.t("OK or BACK  ·  close overlay")).startsWith("[OK "));
+                assertNotEquals(lang, "BACK  ·  close overlay", I18n.t("BACK  ·  close overlay"));
+                // One name for BACK, wherever it is told of.
+                String key = KeyHintsTest.shown(I18n.t("BACK  ·  close menu")).split("]")[0];
+                for (String does : new String[]{"close overlay", "exit full screen", "cancel move"}) {
+                    assertEquals(lang, key, KeyHintsTest.shown(I18n.t("BACK  ·  " + does)).split("]")[0]);
+                }
+                // Twice leaves WorldTV (owner, 2026-12-29): the same name, and more than it alone.
+                String twice = KeyHintsTest.shown(I18n.t("BACK 2x  ·  exit WorldTV")).split("]")[0], name = key.substring(1);
+                assertTrue(lang + ": " + twice, twice.contains(name) && twice.length() > key.length());
             }
         } finally {
             I18n.set("en");

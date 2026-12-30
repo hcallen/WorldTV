@@ -53,6 +53,113 @@ final class LogoShade {
         return right < 0 ? new int[]{0, 0, width, height} : new int[]{left, top, right - left + 1, bottom - top + 1};
     }
 
+    /** How far a colour may be from another, in its red, green or blue, and still be the same ground (a JPEG's isn't even). */
+    private static final int SAME = 24;
+    /** The share of a picture's rim that is of one colour when the picture has a ground of its own. */
+    private static final double RIM = 0.85;
+    /** What stays of a ground around the drawing, in pixels. */
+    private static final int KEPT_RIM = 2;
+
+    /**
+     * The colour of the ground a logo brings with it, such as the red of a red card or the white of a scan; 0 when it has
+     * none, being see-through or a photo. Its tile takes that colour, so that no logo is a box within a box (owner,
+     * 2026-12-30: matching tiles).
+     */
+    static int ground(int[] argb, int width, int height) {
+        if (width < 3 || height < 3) return 0;
+        int ground = argb[0], rim = 2 * (width + height) - 4, same = 0;
+        for (int corner : new int[]{0, width - 1, (height - 1) * width, height * width - 1}) if (!near(argb[corner], ground)) return 0;
+        for (int x = 0; x < width; x++) same += (near(argb[x], ground) ? 1 : 0) + (near(argb[(height - 1) * width + x], ground) ? 1 : 0);
+        for (int y = 1; y < height - 1; y++) same += (near(argb[y * width], ground) ? 1 : 0) + (near(argb[y * width + width - 1], ground) ? 1 : 0);
+        return same >= RIM * rim ? 0xFF000000 | ground : 0;
+    }
+
+    private static boolean near(int a, int ground) {
+        return a >>> 24 > 249 && ground >>> 24 > 249 && Math.abs((a >> 16 & 255) - (ground >> 16 & 255)) <= SAME
+                && Math.abs((a >> 8 & 255) - (ground >> 8 & 255)) <= SAME && Math.abs((a & 255) - (ground & 255)) <= SAME;
+    }
+
+    /** Where the drawing is on a ground of its own, with a thin rim of that ground; the whole picture when there is nothing else in it. */
+    static int[] drawing(int[] argb, int width, int height, int ground) {
+        int left = width, top = height, right = -1, bottom = -1;
+        for (int y = 0, i = 0; y < height; y++) {
+            for (int x = 0; x < width; x++, i++) {
+                if (near(argb[i], ground)) continue;
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = y;
+            }
+        }
+        if (right < 0) return new int[]{0, 0, width, height};
+        left = Math.max(0, left - KEPT_RIM);
+        top = Math.max(0, top - KEPT_RIM);
+        return new int[]{left, top, Math.min(width, right + 1 + KEPT_RIM) - left, Math.min(height, bottom + 1 + KEPT_RIM) - top};
+    }
+
+    /** Whether a ground is white, or as good as: such a logo goes on the light tile as the see-through ones do ({@link #onLight}). */
+    static boolean white(int ground) {
+        return (ground >> 16 & 255) >= WHITE && (ground >> 8 & 255) >= WHITE && (ground & 255) >= WHITE;
+    }
+
+    private static final int WHITE = 236;
+
+    /** A picture on a white ground as it looks on the light tile: its ground is the tile's own shade, a slightly grey one too, and every light tile is alike. */
+    static void onLight(int[] argb, int ground) {
+        for (int i = 0; i < argb.length; i++) {
+            int c = argb[i], out = c & 0xFF000000;
+            for (int shift = 16; shift >= 0; shift -= 8) {
+                int tile = Palette.LOGO_BG >> shift & 255;
+                out |= Math.min(tile, (c >> shift & 255) * tile / (ground >> shift & 255)) << shift;
+            }
+            argb[i] = out;
+        }
+    }
+
+    /**
+     * What stands for a channel without a logo: the first letters of its first two words, its number, or a short name in
+     * capitals whole ("Disney Channel" DC, "50 Cent Action" 50, "GSTV"); empty for a name without letters or digits.
+     */
+    static String initials(String name) { // for every row that is filled: no patterns
+        StringBuilder out = new StringBuilder();
+        int from = -1, letters = 0;
+        for (int i = 0, step; i <= name.length(); i += step) {
+            int c = i < name.length() ? name.codePointAt(i) : '(';
+            step = Character.charCount(c);
+            if (ofAWord(c) || from >= 0 && (c == '\'' || c == '\u2019')) { // "Women's" is one word
+                if (from < 0) from = i;
+                continue;
+            }
+            if (from >= 0) {
+                String word = name.substring(from, i);
+                from = -1;
+                if (letters == 0 && saysItself(word)) return word;
+                out.appendCodePoint(Character.toUpperCase(word.codePointAt(0)));
+                if (++letters == 2) break;
+            }
+            if (c == '(' || c == '[') break; // what is in brackets isn't its name
+        }
+        return out.toString();
+    }
+
+    private static boolean ofAWord(int c) {
+        int type = Character.getType(c);
+        return Character.isLetterOrDigit(c) || type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK || type == Character.ENCLOSING_MARK;
+    }
+
+    /** A number of up to three digits, or two to four letters in capitals. */
+    private static boolean saysItself(String word) {
+        if (word.length() > 4) return false;
+        boolean digits = word.length() <= 3, capital = false;
+        for (int i = 0; i < word.length(); i++) {
+            char c = word.charAt(i);
+            digits &= Character.isDigit(c);
+            if (Character.isLowerCase(c)) return false;
+            capital |= Character.isUpperCase(c);
+        }
+        return digits || capital && word.length() > 1;
+    }
+
     /** A picture this close to square, either way, is a cover rather than a banner. */
     private static final double SQUARE = 1.1;
 
@@ -70,6 +177,54 @@ final class LogoShade {
                     || pixelAt.applyAsInt(0, y) >>> 24 < 255 || pixelAt.applyAsInt(width - 1, y) >>> 24 < 255) return false;
         }
         return true;
+    }
+
+    /** A pixel whose red, green and blue are closer than this is grey, black or white; the hues are looked at in this many parts. */
+    private static final int COLOURFUL = 40, HUES = 24;
+    /** The share of the picture that must be colourful for it to have a colour of its own. */
+    private static final double ENOUGH = 0.04;
+    /** The strongest of a glow's red, green and blue: seen behind a picture, and dark enough for white words. */
+    private static final int GLOW_LEAST = 110, GLOW_MOST = 165;
+
+    /**
+     * The colour a picture glows in on the radio page (owner, 2026-12-29): that of its most colourful hue, not its
+     * average, which white letters or a black edge would turn to grey.
+     * @param pixelAt the picture's colour at (x, y), as ARGB
+     * @return an opaque colour, or 0 for a picture in black, white and grey
+     */
+    static int glow(int width, int height, java.util.function.IntBinaryOperator pixelAt) {
+        double[] weight = new double[HUES], red = new double[HUES], green = new double[HUES], blue = new double[HUES];
+        int across = Math.min(width, SIDE), down = Math.min(height, SIDE), seen = 0, colourful = 0;
+        for (int y = 0; y < down; y++) {
+            for (int x = 0; x < across; x++) {
+                int p = pixelAt.applyAsInt((int) ((long) x * width / across), (int) ((long) y * height / down));
+                if (p >>> 24 < DRAWN) continue;
+                seen++;
+                int r = p >> 16 & 0xFF, g = p >> 8 & 0xFF, b = p & 0xFF;
+                int most = Math.max(r, Math.max(g, b)), chroma = most - Math.min(r, Math.min(g, b));
+                if (chroma < COLOURFUL) continue;
+                colourful++;
+                double hue = most == r ? (double) (g - b) / chroma : most == g ? 2 + (double) (b - r) / chroma : 4 + (double) (r - g) / chroma;
+                int part = (int) Math.floor((hue + 6) % 6 * HUES / 6) % HUES;
+                weight[part] += chroma;
+                red[part] += (double) r * chroma;
+                green[part] += (double) g * chroma;
+                blue[part] += (double) b * chroma;
+            }
+        }
+        if (seen == 0 || colourful < ENOUGH * seen) return 0;
+        int best = 0;
+        double bestWeight = 0;
+        for (int i = 0; i < HUES; i++) { // with its neighbours: a hue on the line between two parts counts whole
+            double w = weight[(i + HUES - 1) % HUES] / 2 + weight[i] + weight[(i + 1) % HUES] / 2;
+            if (w > bestWeight && weight[i] > 0) {
+                bestWeight = w;
+                best = i;
+            }
+        }
+        double r = red[best] / weight[best], g = green[best] / weight[best], b = blue[best] / weight[best];
+        double strongest = Math.max(r, Math.max(g, b)), scale = Math.max(GLOW_LEAST, Math.min(GLOW_MOST, strongest)) / strongest;
+        return 0xFF000000 | (int) Math.round(r * scale) << 16 | (int) Math.round(g * scale) << 8 | (int) Math.round(b * scale);
     }
 
     /**

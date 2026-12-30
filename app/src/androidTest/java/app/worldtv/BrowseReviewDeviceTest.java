@@ -20,6 +20,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -64,7 +65,7 @@ public class BrowseReviewDeviceTest {
                 assertTrue("Settings didn't open", (boolean) Reach.call(a, "settingsShowing"));
                 theListComesForRandom(a);
                 assertFalse("Random went full screen behind Settings", (boolean) Reach.field(a, "fullscreen"));
-                Reach.call(a, "hideSettings");
+                Reach.closeSettings(a);
                 theListComesForRandom(a);
                 assertTrue("with nothing in front, Random should have played", (boolean) Reach.field(a, "fullscreen"));
             });
@@ -287,7 +288,7 @@ public class BrowseReviewDeviceTest {
                     updateCheckEnds(a);
                     assertEquals("times the open Settings were brought up to date", 1, refreshed[0]);
                     assertFalse("the website was told of a row that says the same, with Settings open", website.get());
-                    Reach.call(a, "hideSettings");
+                    Reach.closeSettings(a);
                 } finally {
                     refreshers.remove(count);
                     Reach.set(a, "updateState", was);
@@ -331,24 +332,24 @@ public class BrowseReviewDeviceTest {
 
     /**
      * Radio's countries that come late are radio's: with TV's page up by then (the mode was switched meanwhile), they
-     * are kept and its title stays its own (found by the review of this change: it turned into radio's until the
-     * list was filled again).
+     * are kept and its filters stay its own (found by a review: they turned into radio's until the list was filled
+     * again).
      */
     @Test
-    public void radiosCountriesComingLateLeaveTvsTitleAlone() {
+    public void radiosCountriesComingLateLeaveTvsFiltersAlone() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             browse(scenario);
             scenario.onActivity(a -> {
-                Object title = Reach.field(a, "resultsTitle");
+                List<String> filters = Reach.texts((View) Reach.field(a, "browseBar"));
                 Object before = Reach.field(a, "radioCountries"), radio = Reach.field(a, "radioBrowse");
                 Object chosen = Reach.call(radio, "country");
                 List<Group> late = new ArrayList<>();
                 late.add(new Group(Group.COUNTRY, "FR", "France", 7));
                 try {
-                    Reach.call(radio, "country", "FR"); // radio's own filter: its title would name France
+                    Reach.call(radio, "country", "FR"); // radio's own filter: its filter would name France
                     Reach.call(a, "radioCountriesCameLate", late);
                     assertEquals("they weren't kept for radio", late, Reach.field(a, "radioCountries"));
-                    assertEquals("TV's title", title, Reach.field(a, "resultsTitle"));
+                    assertEquals("TV's filters", filters, Reach.texts((View) Reach.field(a, "browseBar")));
                 } finally {
                     Reach.call(radio, "country", new Object[]{chosen});
                     Reach.set(a, "radioCountries", before);
@@ -390,6 +391,94 @@ public class BrowseReviewDeviceTest {
             assertTrue("the second request never ended", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "askingRadioCountries"), 60_000));
             Reach.tv(scenario);
         }
+    }
+
+    /**
+     * Owner (2026-12-30): "update the counts next to the filter entries to look like the counts that are next to the titles
+     * and make right justified". In every filter's list and the list of groups: a badge in the title's letters at the row's
+     * right end, its number no longer in the name; and none in a list without counts.
+     */
+    @Test
+    public void aFiltersCountsAreBadgesAtTheRightEnd() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            browse(scenario);
+            for (String tag : new String[]{"country", "category", "lang"}) {
+                scenario.onActivity(a -> Reach.chip(a, "browseCountryRow", tag).performClick());
+                int[] counted = countsAtTheEnd(scenario, tag);
+                assertTrue(tag + ": rows with a count: " + counted[0], counted[0] >= 3);
+            }
+            Runnable groups = Reach.keep(Reach.prefs("worldtv"), "groups");
+            try {
+                scenario.onActivity(a -> {
+                    ((ChannelGroups) Reach.field(a, "channelGroups")).add("Counted", false);
+                    Reach.call(a, "addToGroup", "Counted", Reach.singleStreamChannels(a, 1).get(0), -1);
+                    Reach.call(a, "showGroups", Reach.field(a, "middleTitle"), null, false);
+                });
+                assertTrue("no group has its count", countsAtTheEnd(scenario, "groups")[0] >= 1);
+            } finally {
+                groups.run();
+            }
+            scenario.onActivity(a -> Reach.call(a, "showListPicker", "Uncounted", new ArrayList<>(java.util.Arrays.asList(new String[]{"a", "A", ""}, new String[]{"b", "B", ""})), 0, "a",
+                    (java.util.function.Consumer<String>) v -> { }, Reach.field(a, "middleTitle")));
+            assertEquals("a count in a list without any", 0, countsAtTheEnd(scenario, "uncounted")[0]);
+        }
+    }
+
+    /** Looks at the rows of the open list of choices, then closes it; returns how many have a count. */
+    private static int[] countsAtTheEnd(ActivityScenario<MainActivity> scenario, String what) {
+        assertTrue(what + ": no list", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "listPickerShowing")
+                && !((View) Reach.field(a, "listPickerList")).isLayoutRequested() && ((ListView) Reach.field(a, "listPickerList")).getChildCount() > 1));
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        int[] counted = {0};
+        scenario.onActivity(a -> {
+            ListView list = (ListView) Reach.field(a, "listPickerList");
+            for (int i = 0; i < list.getChildCount(); i++) {
+                ViewGroup row = (ViewGroup) list.getChildAt(i);
+                String[] item = Reach.choices(a).get(list.getFirstVisiblePosition() + i);
+                TextView name = (TextView) row.getChildAt(0), count = (TextView) row.getChildAt(row.getChildCount() - 1);
+                String said = item.length > 3 ? item[3] : "";
+                assertFalse(what + ": the number is still in the name: " + name.getText(), name.getText().toString().matches("(?s).*·\\s*\\d+\\s*")); // "Device language · English" has a dot of its own
+                assertEquals(what + ": " + item[1], said.isEmpty() ? View.GONE : View.VISIBLE, count.getVisibility());
+                if (said.isEmpty()) continue;
+                counted[0]++;
+                assertTrue(what + ": not a number: " + said, said.matches("\\d+"));
+                assertEquals(said, count.getText().toString());
+                assertEquals(what + ": not at the right end: " + item[1], row.getWidth() - row.getPaddingRight(), count.getRight());
+                assertTrue("over the name", name.getRight() <= count.getLeft());
+                TextView title = (TextView) Reach.field(a, "middleCount");
+                assertEquals("not as large as beside a title", title.getTextSize(), count.getTextSize(), 0f);
+                assertEquals("not its letters", title.getTypeface(), count.getTypeface());
+                assertTrue("no outline", count.getBackground() != null);
+            }
+            Reach.call(a, "hideListPicker");
+        });
+        return counted;
+    }
+
+    /** OK let go on a list of choices that opened while it was down chooses nothing there (found in review, 2026-12-30: it did when the list before had closed by itself). */
+    @Test
+    public void okHeldFromAnotherListChoosesNothing() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            browse(scenario);
+            List<String> chosen = new ArrayList<>();
+            scenario.onActivity(a -> open(a, "first", chosen));
+            assertTrue(Reach.waitFor(scenario, a -> ((View) Reach.field(a, "listPickerList")).hasFocus() && ((ListView) Reach.field(a, "listPickerList")).getSelectedView() != null));
+            scenario.onActivity(a -> {
+                a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER));
+                Reach.call(a, "hideListPicker");
+                open(a, "second", chosen);
+            });
+            assertTrue(Reach.waitFor(scenario, a -> ((View) Reach.field(a, "listPickerList")).hasFocus() && ((ListView) Reach.field(a, "listPickerList")).getSelectedView() != null));
+            scenario.onActivity(a -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)));
+            assertEquals("letting go chose", Collections.emptyList(), chosen);
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertEquals("a press there does", Collections.singletonList("second"), chosen);
+        }
+    }
+
+    private static void open(MainActivity a, String name, List<String> chosen) {
+        Reach.call(a, "showListPicker", name, new ArrayList<>(java.util.Arrays.asList(new String[]{name, name, ""}, new String[]{"other", "other", ""})), 0, name,
+                (java.util.function.Consumer<String>) chosen::add, Reach.channelList(a));
     }
 
     private static void openRadioCountries(MainActivity a) {

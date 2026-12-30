@@ -62,38 +62,62 @@ public class IconLookTest {
         return r;
     }
 
-    /** The mark of a channel in a group is as white as every other icon, as it is in full screen. */
+    /**
+     * An icon's lines are worked out once for its size and not again for each frame (found 2026-12-30: a quarter of the drawing
+     * thread's work while going through a list), whatever its colour; a large one, drawn once, isn't kept.
+     */
     @Test
-    public void theGroupMarkInTheListIsInTheTextsColour() {
-        try (androidx.test.core.app.ActivityScenario<MainActivity> scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity.class)) {
-            Reach.tv(scenario);
-            assertTrue("no channels listed", Reach.waitFor(scenario, a -> Reach.channelList(a).getChildCount() > 2));
-            scenario.onActivity(a -> {
-                Object row = Reach.channelList(a).getChildAt(1).getTag();
-                assertEquals(Palette.TEXT, ((TextView) Reach.field(row, "star")).getCurrentTextColor());
-            });
-        }
+    public void anIconsLinesAreWorkedOutOnlyOnce() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            int[] paths = {0}, stamps = {0};
+            Canvas counting = new Canvas(Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888)) {
+                @Override
+                public void drawPath(android.graphics.Path path, android.graphics.Paint paint) {
+                    paths[0]++;
+                }
+
+                @Override
+                public void drawBitmap(Bitmap b, float left, float top, android.graphics.Paint paint) {
+                    assertEquals("on whole pixels", 0, (left - (int) left) + (top - (int) top), 0);
+                    stamps[0]++;
+                }
+            };
+            android.graphics.Paint paint = new android.graphics.Paint();
+            for (int icon = 0; icon < Icons.TABLE.length; icon++) {
+                paint.setColor(icon % 2 == 0 ? Palette.TEXT : Palette.MUTED);
+                Icons.draw(counting, paint, icon, 100.3f, 100.7f, 51.25f);
+            }
+            assertEquals("drawn from their lines", 0, paths[0]);
+            assertTrue("pictures: " + stamps[0], stamps[0] > Icons.TABLE.length);
+            Icons.draw(counting, paint, Icons.find("📺", 0), 150, 150, 200);
+            assertEquals("a large one: its lines and its detail", 2, paths[0]);
+        });
     }
 
-    /** Every solid pixel of the label, icon included, has the text's colour; a new colour recolours the icon too. */
+    /** Every solid pixel of an icon has the text's colour, its detail's or, where they meet, one between; a new colour recolours it. */
     @Test
-    public void everyIconIsDrawnInTheTextsColour() {
+    public void everyIconIsDrawnInTheTextsColourWithItsDetail() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             for (String[] icon : Icons.TABLE) {
                 TextView t = label(icon[0], Color.RED);
                 for (int color : new int[]{Color.RED, 0xFF3B82F6}) {
                     t.setTextColor(color);
                     Bitmap b = draw(t);
-                    int solid = 0;
+                    int solid = 0, blue = 0, detail = Icons.detail(color);
                     for (int x = 0; x < b.getWidth(); x++) {
                         for (int y = 0; y < b.getHeight(); y++) {
                             int p = b.getPixel(x, y);
                             if (Color.alpha(p) < 255) continue;
                             solid++;
-                            if (p != color) assertEquals(icon[0] + " at " + x + "," + y, Integer.toHexString(color), Integer.toHexString(p));
+                            if (p == detail) blue++;
+                            for (int shift = 0; shift < 24; shift += 8) {
+                                int one = color >> shift & 0xFF, other = detail >> shift & 0xFF, is = p >> shift & 0xFF;
+                                assertTrue(icon[0] + " at " + x + "," + y + ": " + Integer.toHexString(p), is >= Math.min(one, other) - 2 && is <= Math.max(one, other) + 2);
+                            }
                         }
                     }
-                    assertTrue(icon[0] + " is drawn: " + solid + " solid pixels", solid > 200);
+                    assertTrue(icon[0] + " is drawn: " + solid + " solid pixels", solid > 100);
+                    assertEquals(icon[0] + " has its detail: " + blue, !icon[2].isEmpty(), blue > 5);
                 }
             }
         });

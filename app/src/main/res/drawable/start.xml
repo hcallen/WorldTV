@@ -1,0 +1,5 @@
+<!-- The window until WorldTV's first picture is there (values/themes.xml): in place of Android's grey (owner, 2026-12-29). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/start" />
+    <item android:drawable="@drawable/start_logo" android:gravity="center" android:width="96dp" android:height="96dp" />
+</layer-list>

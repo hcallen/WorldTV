@@ -143,4 +143,50 @@ public class RadioTrackTest {
         RadioTrack fromMeta = RadioTrack.from(meta);
         assertEquals("Some Artist — Fallback Title", fromMeta.title);
     }
+
+    /** Found 2026-12-30 on two stations: "- Beyoncé Halo" for a song without its artist, and a station's own name for a song. */
+    @Test
+    public void aLooseDashAndTheStationsOwnNameAreNoPartOfASong() {
+        assertEquals("Beyoncé Halo", RadioTrack.parse(" - Beyoncé Halo", null, null).title);
+        assertEquals("Halo", RadioTrack.parse("Halo – ", null, null).title);
+        assertEquals("a dash that belongs to a word stays", "-ish", RadioTrack.parse("-ish", null, null).title);
+        RadioTrack named = RadioTrack.parse("RADIO MARIA TOGO", null, "https://cdn.example/art.jpg").besides("Radio Maria Togo ");
+        assertNull(named.title);
+        assertEquals("its picture stays", "https://cdn.example/art.jpg", named.artwork);
+        assertEquals("a song that only has the name in it stays", "Radio Maria Togo - Ave Maria",
+                RadioTrack.parse("Radio Maria Togo - Ave Maria", null, null).besides("Radio Maria Togo").title);
+    }
+
+    /** The radio page has the song on one line and its artist on the next (owner, 2026-12-29), however the station parts them. */
+    @Test
+    public void aTitleIsPartedIntoItsSongAndItsArtist() {
+        org.junit.Assert.assertArrayEquals(new String[]{"The Chamber", "Lenny Kravitz"}, RadioTrack.songAndArtist("Lenny Kravitz - The Chamber"));
+        org.junit.Assert.assertArrayEquals(new String[]{"Housewife", "Tate Mcrae"}, RadioTrack.songAndArtist("Tate Mcrae — Housewife"));
+        org.junit.Assert.assertArrayEquals("a hyphen in a name parts nothing", new String[]{"Hyper-Ballad", "Jay-Z"}, RadioTrack.songAndArtist("Jay-Z - Hyper-Ballad"));
+        org.junit.Assert.assertArrayEquals("the first one parts them", new String[]{"One - Live", "U2"}, RadioTrack.songAndArtist("U2 - One - Live"));
+        org.junit.Assert.assertArrayEquals("no artist", new String[]{"Morning news", null}, RadioTrack.songAndArtist("Morning news"));
+        org.junit.Assert.assertArrayEquals("nothing before it", new String[]{" - News", null}, RadioTrack.songAndArtist(" - News"));
+        org.junit.Assert.assertArrayEquals("nothing after it", new String[]{"News - ", null}, RadioTrack.songAndArtist("News - "));
+    }
+
+    /** Review of 2026-12-30: "Artist — Ensemble" with "The Song" was shown as the song "Ensemble — The Song" by "Artist". */
+    @Test
+    public void whatTheStationTellsApartStaysApart() {
+        assertSong("The Song", "Artist — Ensemble", RadioTrack.parse("The Song", "Artist — Ensemble", null));
+        assertSong("One - Live", "U2", RadioTrack.parse("One - Live", "U2", null));
+        assertSong("Track - Live", "The A - Team", RadioTrack.parse("title=\"Track - Live\",artist=\"The A - Team\",url=\"song_spot=\"M\" MediaBaseId=\"5\"\"", null, null));
+        assertSong("the title that repeats the artist is parted", "Midnight Sun", "Zara Larsson", RadioTrack.parse("Zara Larsson - Midnight Sun", "Zara Larsson", null));
+        assertSong("with a guest", "Midnight Sun", "Zara Larsson & Guest", RadioTrack.parse("Zara Larsson & Guest - Midnight Sun", "Zara Larsson", null));
+        assertSong("one text", "Get Lucky", "Daft Punk", RadioTrack.parse("Daft Punk - Get Lucky", null, null));
+        assertSong("not twice", "Halo", null, RadioTrack.parse("Halo", "Halo", null));
+        assertNull("no title, no song", RadioTrack.parse(null, null, "https://cdn.example/art.jpg").song);
+    }
+
+    private static void assertSong(String song, String artist, RadioTrack track) {
+        assertSong(track.title, song, artist, track);
+    }
+
+    private static void assertSong(String says, String song, String artist, RadioTrack track) {
+        org.junit.Assert.assertArrayEquals(says, new String[]{song, artist}, track.song);
+    }
 }

@@ -503,6 +503,41 @@ final class Guide {
         return file != null && hasListings(file.get(ref.id), now);
     }
 
+    /** Whether it has come and has a program on now. */
+    boolean on(Ref ref, long now) {
+        Map<String, Program[]> file = schedules.get(ref.file);
+        return file != null && now(file.get(ref.id), now) != null;
+    }
+
+    /**
+     * Of a feed's guides that have come: the first with a program on now, as the info about what plays takes it, else the
+     * first that lists something later. Its row was empty beside a program full screen named (found 2026-12-30).
+     */
+    Ref showing(List<Ref> refs, String feed, long now) {
+        Ref later = null;
+        for (Ref r : refs) {
+            Map<String, Program[]> file = r.feed.equals(feed) ? schedules.get(r.file) : null;
+            Program[] listed = file != null ? file.get(r.id) : null;
+            if (!hasListings(listed, now)) continue;
+            if (now(listed, now) != null) return r;
+            if (later == null) later = r;
+        }
+        return later;
+    }
+
+    /**
+     * The first of a feed's guides to be downloaded, up to one with a program on now: one that lists only what comes later
+     * leaves room for another that has what is on (review of 2026-12-30: that one was never asked for).
+     */
+    Ref toCheck(List<Ref> refs, String feed, long now) {
+        for (Ref r : refs) {
+            if (!r.feed.equals(feed)) continue;
+            if (needsCheck(r, now)) return r;
+            if (on(r, now)) return null;
+        }
+        return null;
+    }
+
     boolean fileNeedsCheck(String file, long now) {
         return stale(file, now) && !failed(file);
     }

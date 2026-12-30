@@ -5,9 +5,9 @@ import java.util.function.IntFunction;
 
 /**
  * Jumping through a list by first letter, as the Roku build does: holding ▲ or ▼ moves row by row for a moment,
- * then one letter at a time until the key is let go, stopping at the ends. ◀ ▶ in a list of choices take the
- * same steps. Only lists sorted A to Z offer it (MainActivity.jumpsByLetter, lettersFrom); each step goes to the
- * first row with the next letter.
+ * then one letter at a time until the key is let go, stopping at the ends. A press of ◀ or ▶ takes one such step
+ * (MainActivity.letterArrow). Only lists sorted A to Z offer it (MainActivity.jumpsByLetter, lettersFrom); each step
+ * goes to the first row with the next letter.
  */
 final class LetterJump {
     /** How long a key is held before it steps by letter, and the time between steps. */

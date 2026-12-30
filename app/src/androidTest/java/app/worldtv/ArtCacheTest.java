@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
@@ -200,5 +201,66 @@ public class ArtCacheTest {
         if (in != null) for (File each : in) delete(each);
         //noinspection ResultOfMethodCallIgnored
         f.delete();
+    }
+
+    /** A logo with a ground of its own has its tile in that colour, a white one the light tile, and the same when read again from the small copy (2026-12-30). */
+    @Test
+    public void aLogosTileTakesItsGround() throws IOException {
+        Map<String, byte[]> pictures = new HashMap<>();
+        pictures.put("/red.png", onGround(0xFFC8102E));
+        pictures.put("/white.png", onGround(0xFFFFFFFF));
+        pictures.put("/large.png", noisy(0xFFFFFFFF, 100, 100)); // over what is kept whole: read again from its small copy
+        assertTrue("not a large one", pictures.get("/large.png").length > 600 * 1024);
+        // Its drawing goes from edge to edge: cut to it, little of its red was left at the rim, and it had no ground (review of 2026-12-30).
+        pictures.put("/wide.png", noisy(0xFFC8102E, 0, 260));
+        assertTrue("not a large one", pictures.get("/wide.png").length > 600 * 1024);
+        try (ServerSocket server = TestServer.start(r -> TestServer.reply(200, "Content-Type: image/png\r\n", pictures.get(r.path)), Executors.newCachedThreadPool())) {
+            String host = server.getInetAddress().getHostAddress();
+            for (String path : new String[]{"/red.png", "/white.png", "/wide.png", "/large.png"}) {
+                String url = new URL("http", host, server.getLocalPort(), path).toString();
+                for (int time = 0; time < 2; time++) {
+                    ImageLoader loader = time == 0 ? images : Reach.onMain(() -> new ImageLoader(folder)); // a new start: only the folder is left
+                    ImageView iv = view();
+                    Reach.onMain(() -> {
+                        loader.load(url, iv, ImageLoader.TILE_PX, "📺");
+                        return null;
+                    });
+                    assertTrue(path + " never showed", Reach.waitUntil(() -> showing(iv, url, ImageLoader.TILE_PX), 20_000));
+                    Bitmap shown = Reach.onMain(() -> ((BitmapDrawable) iv.getDrawable()).getBitmap());
+                    Integer tile = (Integer) ((Map<?, ?>) Reach.field(loader, "tiles")).get(ImageLoader.key(url, ImageLoader.TILE_PX));
+                    if (path.equals("/red.png") || path.equals("/wide.png")) {
+                        assertEquals(path + ", time " + time, Integer.valueOf(0xFFC8102E), tile);
+                        assertEquals("its rim", 0xFFC8102E, shown.getPixel(0, 0));
+                    } else {
+                        assertNull("the light tile, time " + time, tile);
+                        assertEquals("its white is the tile's shade, time " + time, Palette.LOGO_BG, shown.getPixel(0, 0));
+                    }
+                }
+            }
+        }
+    }
+
+    /** A drawing of a thousand colours on a ground of one, with these margins, as a PNG file of over 600 KB. */
+    private static byte[] noisy(int ground, int sides, int over) {
+        java.util.Random random = new java.util.Random(7);
+        int[] px = new int[1200 * 800];
+        for (int i = 0; i < px.length; i++) {
+            int x = i % 1200, y = i / 1200;
+            px[i] = x < sides || x >= 1200 - sides || y < over || y >= 800 - over ? ground : 0xFF000000 | random.nextInt(0x808080);
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertTrue(Bitmap.createBitmap(px, 1200, 800, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out));
+        return out.toByteArray();
+    }
+
+    /** A blue drawing on a ground of one colour, as a PNG file. */
+    private static byte[] onGround(int ground) {
+        Bitmap b = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888);
+        b.eraseColor(ground);
+        for (int y = 150; y < 250; y++) for (int x = 200; x < 400; x++) b.setPixel(x, y, 0xFF102060);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, out));
+        b.recycle();
+        return out.toByteArray();
     }
 }

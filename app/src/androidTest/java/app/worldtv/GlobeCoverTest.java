@@ -6,7 +6,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.graphics.Rect;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -30,6 +32,16 @@ public class GlobeCoverTest {
     @Before
     public void startOnTheMenu() {
         Reach.startOnTheMenu();
+        zones = Reach.keep(Reach.prefs("worldtv_state"), "globeZones");
+        Reach.prefs("worldtv_state").edit().remove("globeZones").commit(); // off: each test that needs them turns them on
+    }
+
+    private Runnable zones;
+
+    @org.junit.After
+    public void putTimeZonesBack() {
+        PrimeTime.clock = System::currentTimeMillis; // set by some of the tests
+        zones.run();
     }
 
     @Test
@@ -57,6 +69,74 @@ public class GlobeCoverTest {
                 scenario.onActivity(a -> Reach.call(a, "hideGlobe"));
             }
         }
+    }
+
+    /** Owner (2026-12-29): the card "stays the same size when moving through all the filters", and on the way there from the globe. */
+    @Test
+    public void theCardKeepsItsSizeAlongTheFilters() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "FI"));
+            assertTrue("the globe never came", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 60_000));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            android.graphics.Rect on = Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "globeCard")));
+            int filters = Reach.read(scenario, a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildCount());
+            assertTrue("country, category, language, prime time, clear and time zones at least: " + filters, filters >= 6);
+            java.util.Set<Integer> widths = new java.util.HashSet<>();
+            for (int i = 0; i < filters; i++) {
+                final int at = i;
+                scenario.onActivity(a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(at).requestFocus());
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                widths.add(Reach.read(scenario, a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(at).getWidth()));
+                assertEquals("on filter " + at, on, Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "globeCard"))));
+            }
+            assertTrue("the highlighted ones open with names of other lengths: " + widths, widths.size() > 1);
+        }
+    }
+
+    /** Owner (2026-12-29): "▲ ▼ Go to globe" didn't work and shouldn't be so: only ▼ goes there, from every filter, with it on or off, a country chosen or none, TV and Radio. */
+    @Test
+    public void downAloneGoesFromEveryFilterToTheGlobe() {
+        Runnable putBack = Reach.keep(Reach.prefs("worldtv_state"), "primeOnly", "addedOnly", "globeZones", "browseCountry", "radioCountry", "last");
+        StringBuilder wrong = new StringBuilder();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            for (boolean radio : new boolean[]{false, true}) {
+                scenario.onActivity(a -> Reach.call(a, "switchMode", radio));
+                if (radio) assertTrue("no countries with stations", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(a, "radioCountries")).isEmpty(), 60_000));
+                scenario.onActivity(a -> Reach.call(a, "showGlobe", "FI"));
+                assertTrue("the globe never came, radio " + radio, Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 60_000));
+                for (boolean none : new boolean[]{false, true}) {
+                    if (none) scenario.onActivity(a -> Reach.call(a, "clearGlobeFilters"));
+                    List<String> tags = Reach.read(scenario, a -> Reach.chipTags((ViewGroup) Reach.field(a, "globeFilterRow")));
+                    for (String tag : tags) {
+                        for (boolean ok : new boolean[]{false, true}) {
+                            if (ok && !Arrays.asList("added", "prime", "zones").contains(tag)) continue;
+                            for (int key : new int[]{KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN}) {
+                                String step = (radio ? "radio" : "tv") + (none ? ", all countries, " : ", Finland, ") + tag + (ok ? " after OK, " : ", ") + (key == KeyEvent.KEYCODE_DPAD_UP ? "up" : "down");
+                                if (Reach.read(scenario, a -> Reach.chip(a, "globeFilterRow", tag) == null)) continue;
+                                scenario.onActivity(a -> Reach.chip(a, "globeFilterRow", tag).requestFocus());
+                                if (ok) Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+                                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                                String says = globeKeys(scenario);
+                                Reach.press(key);
+                                boolean goes = key == KeyEvent.KEYCODE_DPAD_DOWN, there = goes ? Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 1_500)
+                                        : !Reach.read(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus());
+                                String then = globeKeys(scenario);
+                                if (!there || !says.contains("▼ Go to globe") || then.contains("Go to globe") == goes) {
+                                    wrong.append("\n").append(step).append(there ? "" : goes ? ": not on the globe" : ": on the globe").append("; said ").append(says).append("; then ").append(then);
+                                }
+                            }
+                        }
+                    }
+                }
+                scenario.onActivity(a -> Reach.call(a, "hideGlobe"));
+            }
+            Reach.tv(scenario);
+        } finally {
+            putBack.run();
+        }
+        assertEquals("", wrong.toString());
     }
 
     /**
@@ -113,6 +193,11 @@ public class GlobeCoverTest {
     public void holdingOkZoomsInAndOut() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "FR"));
+            assertTrue("the globe never showed", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing")
+                    && ((GlobeView) Reach.field(a, "globe")).selected() != null, 60_000));
+            double franceUsual = settledZoom(scenario);
+            scenario.onActivity(a -> Reach.call(a, "hideGlobe"));
             scenario.onActivity(a -> Reach.call(a, "showGlobe", "DE"));
             assertTrue("the globe never turned to Germany", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing")
                     && ((GlobeView) Reach.field(a, "globe")).selected() != null
@@ -136,7 +221,8 @@ public class GlobeCoverTest {
             settledZoom(scenario);
             Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
             double franceFar = settledZoom(scenario);
-            assertEquals("France was close up as well", franceFar * 3, franceClose, 0.01);
+            // Close up as well, but as near as Germany was, without zooming for it (owner, 2026-12-30).
+            assertTrue("France was close up as well: " + franceClose + ", far " + franceFar, franceClose > 2 * franceFar && franceClose < 6.1 * franceFar);
             assertTrue(globeKeys(scenario), globeKeys(scenario).contains("Zoom in"));
             // Close up again, then closed and opened: the usual distance.
             Reach.hold(android.view.KeyEvent.KEYCODE_DPAD_CENTER);
@@ -144,7 +230,7 @@ public class GlobeCoverTest {
             scenario.onActivity(a -> Reach.call(a, "hideGlobe"));
             scenario.onActivity(a -> Reach.call(a, "showGlobe", "FR"));
             assertTrue("the globe never opened again", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 60_000));
-            assertEquals("opened close up", franceFar, settledZoom(scenario), 0.01);
+            assertEquals("not opened at the usual distance", franceUsual, settledZoom(scenario), 0.01);
             // All countries: nothing to zoom to, no key for it, and holding OK does nothing.
             scenario.onActivity(a -> {
                 ((View) Reach.field(a, "globe")).requestFocus();
@@ -162,9 +248,10 @@ public class GlobeCoverTest {
     }
 
     /**
-     * With time zones on, no other country's time covers the chosen country, and its own sits centred on it when it
-     * fits there without covering a border; where it would, it goes right beside the country instead (owner,
-     * 2026-12-21). Countries of one time zone, small to large, at the usual distance and close up, so both happen.
+     * With time zones on, no other country's time covers the chosen country. Its own sits on its middle, where it was
+     * before it was chosen (owner, 2026-12-30: "I don't like that the timezone for the country I select moves"); only one too
+     * small for a time has it right beside it, and keeps it there close up. Countries of one time zone, small to large, at the
+     * usual distance and close up, so both happen.
      * Real countries and times.
      */
     @Test
@@ -183,7 +270,7 @@ public class GlobeCoverTest {
                 assertTrue("no times", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(Reach.field(a, "globe"), "timeLabels")).isEmpty(), 10_000));
                 int[] centred = {0}, beside = {0};
                 for (boolean close : new boolean[]{false, true}) {
-                    for (String code : new String[]{"DE", "FR", "GB", "LU", "ZA"}) {
+                    for (String code : new String[]{"DE", "FR", "GB", "LU", "ZA", "IR", "IQ"}) {
                         scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode(code, false));
                         settledZoom(scenario);
                         android.os.SystemClock.sleep(500); // drawn at least once there
@@ -213,17 +300,17 @@ public class GlobeCoverTest {
                                 assertFalse(where + ": another's time over the country at " + placed[o] + "," + placed[o + 1],
                                         box(placed[o], placed[o + 1], placed[o + 4], placed[o + 5], 0).op(country, android.graphics.Region.Op.INTERSECT));
                             }
-                            // Its own comes first: on the country's middle when that box is clear of every border by the
-                            // white outline's width, else right beside the country and off it.
-                            float density = a.getResources().getDisplayMetrics().density, border = 2 * density;
+                            // Its own comes first: on the country's middle, for Luxembourg beside the country and off it. Close
+                            // up Luxembourg comes from another country, so it is large enough from the start.
+                            float density = a.getResources().getDisplayMetrics().density;
                             float[] middle = globe.selectedOnScreen();
                             float x = placed[0], y = placed[1], halfW = placed[4], halfH = placed[5];
-                            boolean fits = !box(middle[0], middle[1], halfW, halfH, border).op(country, android.graphics.Region.Op.DIFFERENCE);
+                            boolean fits = !code.equals("LU") || close;
                             if (Math.abs(x - middle[0]) < 1 && Math.abs(y - middle[1]) < 1) {
-                                assertTrue(where + ": its own time is on the country but over a border", fits);
+                                assertTrue(where + ": its own time is over the country, which is too small for it", fits);
                                 centred[0]++;
                             } else {
-                                assertFalse(where + ": its own time went beside the country though it fits on it", fits);
+                                assertFalse(where + ": its own time moved off the country", fits);
                                 assertFalse(where + ": its own time is beside the country but over it",
                                         box(x, y, halfW, halfH, 0).op(country, android.graphics.Region.Op.INTERSECT));
                                 float gapX = Math.max(Math.max(bounds.left - x, x - bounds.right), 0), gapY = Math.max(Math.max(bounds.top - y, y - bounds.bottom), 0);
@@ -244,6 +331,75 @@ public class GlobeCoverTest {
                 });
             }
         }
+    }
+
+    /**
+     * Owner (2026-12-30): "I don't like that the timezone for the country I select moves". Iran's time is on Iran while
+     * Iraq is chosen, and at every moment of the turn to Iran and after it; it used to jump under the country. Luxembourg,
+     * too small for one, has it beside it at every moment of coming close up too.
+     */
+    @Test
+    public void theChosenCountrysTimeStaysWhereItWas() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "IQ"));
+            assertTrue("the globe never showed", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing")
+                    && ((GlobeView) Reach.field(a, "globe")).selected() != null, 60_000));
+            scenario.onActivity(a -> {
+                ((View) Reach.field(a, "globe")).requestFocus();
+                android.view.ViewGroup row = (android.view.ViewGroup) Reach.field(a, "globeFilterRow");
+                Reach.call(a, "toggleGlobeZones", row.getChildAt(row.getChildCount() - 1)); // Time zones on
+            });
+            try {
+                assertTrue("no times", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(Reach.field(a, "globe"), "timeLabels")).isEmpty(), 10_000));
+                settledZoom(scenario);
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                // Always the same moment, 9:27 PM in Iraq and 9:57 PM in Iran: from 10 PM in Iraq on, its own time is so wide
+                // that Iran's has no room beside it (found 2026-12-30, as this test passed at 10:25 and failed at 11:20).
+                long evening = java.time.Instant.parse("2026-12-30T18:27:00Z").toEpochMilli();
+                scenario.onActivity(a -> {
+                    PrimeTime.clock = () -> evening;
+                    ((GlobeView) Reach.field(a, "globe")).setTimes(new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US));
+                });
+                assertTrue("Iran has no time before it is chosen", Reach.read(scenario, a -> timeOn((GlobeView) Reach.field(a, "globe"), "IR")));
+                scenario.onActivity(a -> {
+                    GlobeView globe = (GlobeView) Reach.field(a, "globe");
+                    globe.selectCode("IR", true);
+                    timeOn(globe, "IR"); // its first frame starts its time
+                    for (int ms = 0; ms < GlobeView.TURN_MS; ms += 20) { // each step of the turn, however slow the TV draws
+                        Reach.set(globe, "turnStart", android.view.animation.AnimationUtils.currentAnimationTimeMillis() - ms);
+                        assertTrue("it isn't turning", globe.turning());
+                        assertTrue("Iran's time moved off it on the way, after " + ms + " ms", timeOn(globe, "IR"));
+                    }
+                });
+                settledZoom(scenario);
+                assertTrue("Iran's time moved off it once there", Reach.read(scenario, a -> timeOn((GlobeView) Reach.field(a, "globe"), "IR")));
+
+                scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode("LU", false));
+                settledZoom(scenario);
+                assertFalse("Luxembourg is too small for a time", Reach.read(scenario, a -> timeOn((GlobeView) Reach.field(a, "globe"), "LU")));
+                scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).toggleCloseUp());
+                for (int i = 0; i < 40; i++) {
+                    assertFalse("Luxembourg's time jumped onto it", Reach.read(scenario, a -> timeOn((GlobeView) Reach.field(a, "globe"), "LU")));
+                }
+            } finally {
+                scenario.onActivity(a -> {
+                    android.view.ViewGroup row = (android.view.ViewGroup) Reach.field(a, "globeFilterRow");
+                    Reach.call(a, "toggleGlobeZones", row.getChildAt(row.getChildCount() - 1)); // off again, as it was
+                });
+            }
+        }
+    }
+
+    /** Whether a time lies on this country's middle in a frame drawn now. */
+    private static boolean timeOn(GlobeView globe, String code) {
+        globe.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)));
+        float[] at = globe.onScreenNow(((java.util.Map<String, GlobeView.Country>) Reach.field(globe, "byCode")).get(code));
+        float[] placed = (float[]) Reach.field(globe, "placed");
+        for (int o = 0; o < (int) Reach.field(globe, "placedCount"); o += 6) {
+            if (Math.hypot(placed[o] - at[0], placed[o + 1] - at[1]) < 20) return true;
+        }
+        return false;
     }
 
     /**
@@ -340,7 +496,7 @@ public class GlobeCoverTest {
     /** Turns to Finland, Lithuania and the United States, and checks each is drawn clear of panelField. */
     private static void checkBeside(ActivityScenario<MainActivity> scenario, String panelField) {
         for (String code : new String[]{"FI", "LT", "US"}) {
-            scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode(code, true));
+            scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode(code, !code.equals("US"))); // at once: at its own zoom, not the one before's
             // Settled: the turn has ended and the panel (whose chips follow the country) has been laid out.
             String settled = Reach.waitForQuiet(() -> Reach.read(scenario, a -> {
                 GlobeView globe = (GlobeView) Reach.field(a, "globe");
@@ -369,12 +525,58 @@ public class GlobeCoverTest {
                 float dx = Math.max(Math.max(covered.left - x, 0), x - covered.right);
                 float dy = Math.max(Math.max(covered.top - y, 0), y - covered.bottom);
                 assertTrue(where + ": the country reaches under the panel", Math.hypot(dx, dy) >= fit);
-                if (code.equals("US")) { // zoomed out all the way: the globe itself stays beside the panel, on screen
+                if (code.equals("US")) { // chosen by itself, zoomed out all the way: the globe itself stays beside the panel, on screen
                     float cx = at[4], r = at[6];
                     assertTrue(where + ": the globe runs off the screen or under the panel",
                             cx + r <= globe.getWidth() + 1 && cx - r >= covered.right - 1);
                 }
             });
+        }
+    }
+
+    /** Close up, going on to a country alike zooms no more than it does from farther away (review of 2026-12-30: 1.7 times closer at the first hop after a large country). */
+    @Test
+    public void theFirstHopCloseUpIsSteadyToo() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "RU"));
+            assertTrue("the globe never showed", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing")
+                    && ((GlobeView) Reach.field(a, "globe")).selected() != null, 60_000));
+            settledZoom(scenario);
+            scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode("DE", true));
+            settledZoom(scenario);
+            scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).toggleCloseUp());
+            double germany = settledZoom(scenario);
+            scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode("PL", true));
+            assertEquals("Poland is as large", germany, settledZoom(scenario), 0.25 * germany);
+            // From a small one, which comes closer, to an ordinary one: nothing zooms.
+            scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode("LU", true));
+            double luxembourg = settledZoom(scenario);
+            assertTrue("Luxembourg comes closer: " + luxembourg, luxembourg > 1.3 * germany);
+            scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode("DE", true));
+            assertEquals("Germany after it", luxembourg, settledZoom(scenario), 0.01);
+            scenario.onActivity(a -> Reach.call(a, "hideGlobe"));
+        }
+    }
+
+    /** Hold OK comes three times as close as the globe was, and Hold OK again goes back to just there (review of 2026-12-30), also at a zoom kept from the country before. */
+    @Test
+    public void theCloseUpGoesBackToWhereItWas() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "CH"));
+            assertTrue("the globe never showed", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing")
+                    && ((GlobeView) Reach.field(a, "globe")).selected() != null, 60_000));
+            settledZoom(scenario);
+            for (String code : new String[]{"FR", "ES"}) {
+                scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).selectCode(code, true));
+                double far = settledZoom(scenario);
+                scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).toggleCloseUp());
+                assertEquals(code + " close up", 3 * far, settledZoom(scenario), 0.01);
+                scenario.onActivity(a -> ((GlobeView) Reach.field(a, "globe")).toggleCloseUp());
+                assertEquals(code + " out again", far, settledZoom(scenario), 0.001);
+            }
+            scenario.onActivity(a -> Reach.call(a, "hideGlobe"));
         }
     }
 }

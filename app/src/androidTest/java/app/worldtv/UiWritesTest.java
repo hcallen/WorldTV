@@ -310,7 +310,7 @@ public class UiWritesTest {
                 Reach.call(a, "showSettings");
                 assertEquals("the browse screen under Settings is still drawn", View.INVISIBLE, browse.getVisibility());
                 assertTrue("Settings should have the highlight", ((View) Reach.field(a, "settingsOverlay")).hasFocus());
-                Reach.call(a, "hideSettings");
+                Reach.closeSettings(a);
                 assertEquals("closing Settings should bring the browse screen back", View.VISIBLE, browse.getVisibility());
                 assertSame("closing Settings should bring the highlight back to the menu", menu, a.getCurrentFocus());
                 assertEquals("on the same row", row, menu.getSelectedItemPosition());
@@ -348,7 +348,7 @@ public class UiWritesTest {
             scenario.onActivity(a -> {
                 logos.putAll(logos(a));
                 for (Object h : Reach.channelHolders(a).values()) {
-                    for (String f : new String[]{"number", "name", "meta", "star"}) {
+                    for (String f : new String[]{"name", "meta", "badge"}) {
                         AtomicInteger n = countWrites((TextView) Reach.field(h, f), undo);
                         undo.add(() -> writes.addAndGet(n.get()));
                     }

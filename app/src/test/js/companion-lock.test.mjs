@@ -144,7 +144,7 @@ test('a change that failed is not left on the screen, and the settings are asked
     await select().onchange();
     await settled();
     assert.equal(select().value, '5', 'it looks turned off');
-    assert.match($('setMsg').textContent, /did not work/);
+    assert.match($('setMsg').textContent, /didn.t work/);
     asked = 0;
     await globals.poll();
     assert.equal(asked, 1, 'it is not asked for again');

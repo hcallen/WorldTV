@@ -66,7 +66,7 @@ public class RefreshTimeDeviceTest {
     }
 
     private static String hints(MainActivity a) {
-        return ((TextView) Reach.field(a, "hintsView")).getText().toString();
+        return Reach.words(a, "hintsView");
     }
 
     /** The menu's Refresh row. */
@@ -97,7 +97,7 @@ public class RefreshTimeDeviceTest {
     }
 
     @Test
-    public void refreshAndSettingsSayWhenTheChannelListWasLastUpdated() {
+    public void refreshSaysWhenTheChannelListWasLastUpdated() {
         Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
         // 9:05 this morning, or yesterday's when it isn't that late yet: a time the menu writes with "9:05" in it.
         Calendar when = Calendar.getInstance();
@@ -169,9 +169,6 @@ public class RefreshTimeDeviceTest {
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             scenario.onActivity(a -> assertEquals("still there out of the menu", View.GONE, Reach.menuNote(refreshRow(a)).getVisibility()));
 
-            String row = Reach.read(scenario, a -> (String) Reach.call(a, "listsUpdated"));
-            assertTrue("Settings' Refresh lists now: " + row, row.startsWith("Last updated (TV ") && row.contains("9:05"));
-
             // Radio's, also with nothing in memory: as at a new start, or once Refresh lists now has made them due.
             long radioAt = Reach.read(scenario, a -> {
                 RadioRepository radio = (RadioRepository) Reach.field(a, "radio");
@@ -181,14 +178,11 @@ public class RefreshTimeDeviceTest {
                 return radio.updatedAt();
             });
             assertTrue("Radio's from the saved countries: " + radioAt, radioAt > 0 && radioAt <= System.currentTimeMillis());
-            row = Reach.read(scenario, a -> (String) Reach.call(a, "listsUpdated"));
-            assertTrue("Settings has Radio's too: " + row, row.contains(I18n.t("Radio") + " "));
-
             // Found unchanged on the server a minute ago: that is an update too.
             if (!checked.exists()) return;
             assertTrue(checked.setLastModified(System.currentTimeMillis() - 60_000));
-            row = Reach.read(scenario, a -> (String) Reach.call(a, "listsUpdated"));
-            assertFalse("still the older time: " + row, row.contains("9:05"));
+            String line = Reach.read(scenario, a -> (String) Reach.call(a, "updatedLine", false));
+            assertFalse("still the older time: " + line, line.contains("9:05"));
         }
     }
 
@@ -226,23 +220,15 @@ public class RefreshTimeDeviceTest {
         }
     }
 
-    /** Pressed in Settings, it leaves Settings open with the highlight on its row, which then says the new time (owner, 2026-12-29). */
+    /** Pressed in Settings, it leaves Settings open with the highlight on its row, which says what it does and not when the lists were updated (owner, 2026-12-29). */
     @Test
     public void refreshListsNowLeavesSettingsOpen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             assertTrue("still loading", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && !(boolean) Reach.field(a, "tvLoading"), 120_000));
             assertTrue(Reach.waitFor(scenario, RefreshTimeDeviceTest::quiet, 120_000));
-            // Both of an hour ago: the time the row says then is another one.
-            long hourAgo = System.currentTimeMillis() - 3_600_000;
-            File streams = new File(InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(), "streams.json"), checked = new File(streams + ".etag");
-            dated(streams, hourAgo);
-            if (checked.exists()) dated(checked, hourAgo);
-            String[] was = new String[1];
             View[] row = new View[1];
             scenario.onActivity(a -> {
-                Reach.set(Reach.field(a, "radio"), "updatedAt", new java.util.concurrent.atomic.AtomicLong(hourAgo));
-                was[0] = (String) Reach.call(a, "listsUpdated");
                 Reach.call(a, "showSettings");
                 ArrayList<View> found = new ArrayList<>();
                 for (Object section : (List<?>) Reach.field(a, "settingsNavItems")) { // each is made when it opens
@@ -272,9 +258,8 @@ public class RefreshTimeDeviceTest {
             scenario.onActivity(a -> {
                 assertFalse("Settings closed, or the highlight left the row", left[0] || a.getCurrentFocus() != row[0]);
                 ArrayList<View> says = new ArrayList<>();
-                row[0].findViewsWithText(says, (String) Reach.call(a, "listsUpdated"), View.FIND_VIEWS_WITH_TEXT);
-                assertEquals("the row says another time", 1, says.size());
-                assertFalse("no newer time: " + was[0], was[0].equals(Reach.call(a, "listsUpdated")));
+                row[0].findViewsWithText(says, "Downloads the latest TV channels and radio stations", View.FIND_VIEWS_WITH_TEXT);
+                assertEquals("the row doesn't say what it does: " + Reach.texts(row[0]), 1, says.size());
                 assertEquals("the note isn't seen", View.VISIBLE, ((View) Reach.field(a, "busy")).getVisibility());
             });
         }
@@ -324,7 +309,7 @@ public class RefreshTimeDeviceTest {
             scenario.onActivity(a -> {
                 assertTrue("Settings closed", (boolean) Reach.call(a, "settingsShowing"));
                 assertFalse((boolean) Reach.field(a, "radioRefreshing"));
-                Reach.call(a, "hideSettings");
+                Reach.closeSettings(a);
                 Reach.call(a, "switchMode", false);
             });
         }
@@ -403,22 +388,18 @@ public class RefreshTimeDeviceTest {
         }
     }
 
-    /** Only the row that says when the lists were updated is read again for it, and the website is told once of a new time (review, 2026-12-29). */
+    /** The lists being updated changes no setting: the website isn't told to load its settings again (review, 2026-12-29). */
     @Test
-    public void anUpdateTellsTheWebsiteOnlyOfANewTime() {
+    public void anUpdateDoesntHaveTheWebsiteLoadItsSettingsAgain() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             assertTrue("still loading", Reach.waitFor(scenario, RefreshTimeDeviceTest::quiet, 120_000));
             scenario.onActivity(a -> {
-                Object dirty = Reach.field(Reach.field(Reach.field(a, "site"), "revisions"), "settingsDirty");
-                java.util.concurrent.atomic.AtomicBoolean told = (java.util.concurrent.atomic.AtomicBoolean) dirty;
-                Reach.call(a, "tellRefreshed", false, "It came");
+                java.util.concurrent.atomic.AtomicBoolean told = (java.util.concurrent.atomic.AtomicBoolean)
+                        Reach.field(Reach.field(Reach.field(a, "site"), "revisions"), "settingsDirty");
                 told.set(false);
                 Reach.call(a, "tellRefreshed", false, "It came");
-                assertFalse("the page fetches the settings for the same time", told.get());
-                Reach.set(a, "listsShown", "Last updated: before");
-                Reach.call(a, "tellRefreshed", false, "It came");
-                assertTrue("the page keeps the old time", told.get());
+                assertFalse("the page fetches settings that are the same", told.get());
             });
         }
     }

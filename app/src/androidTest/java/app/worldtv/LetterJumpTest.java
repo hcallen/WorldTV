@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.SharedPreferences;
@@ -78,6 +79,65 @@ public class LetterJumpTest {
         }
     }
 
+    /** Owner (2026-12-29): ◀ ▶ go through the letters of a list from A to Z, as in the filters' lists; not of any other. */
+    @Test
+    public void leftAndRightGoLetterByLetterInAListFromAToZ() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Keys.open(scenario, Group.SEARCH);
+            assertTrue("the TV channels never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 500));
+            focusTop(scenario);
+            assertTrue("it doesn't jump by letter", Reach.read(scenario, a -> (boolean) Reach.call(a, "jumpsByLetter", Reach.channelList(a))));
+            List<String> names = names(scenario);
+            int start = folders(scenario);
+            scenario.onActivity(a -> Reach.channelList(a).setSelection(start));
+            char last = LetterJump.letter(names.get(start));
+            int[] at = new int[4];
+            at[0] = start;
+            for (int i = 1; i < at.length; i++) {
+                Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+                int before = at[i - 1];
+                assertTrue("▶ didn't move on from " + names.get(before), Reach.waitFor(scenario, a -> Reach.channelList(a).getSelectedItemPosition() > before));
+                at[i] = Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition());
+                char now = LetterJump.letter(names.get(at[i]));
+                assertTrue("▶ should come to a later letter: " + last + " " + now, LetterJump.before(last, now));
+                assertEquals("on its first channel", last, LetterJump.letter(names.get(at[i] - 1)));
+                last = now;
+            }
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ should go back a letter, to " + names.get(at[2]), Reach.waitFor(scenario, a -> Reach.channelList(a).getSelectedItemPosition() == at[2]));
+
+            // ◀ held, to the filters, and no further along them; ▼ comes back to the same channel. ▶ held is kept free (owner, 2026-12-30).
+            assertTrue("the keys: " + hints(scenario), hints(scenario).contains("Hold ◀ Jump to filters"));
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP); // from the middle of a letter
+            int from = Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition());
+            Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, 12);
+            scenario.onActivity(a -> {
+                assertTrue("▶ held left the list", Reach.channelList(a).hasFocus());
+                assertEquals("▶ held moved the list", from, Reach.channelList(a).getSelectedItemPosition());
+            });
+            View[] first = new View[1];
+            scenario.onActivity(a -> first[0] = (View) Reach.call(a, "browseFilterTarget"));
+            assertEquals("which one has the highlight", (from + 1 - start) + " of " + (names.size() - start), count(scenario));
+            Reach.hold(KeyEvent.KEYCODE_DPAD_LEFT, 12);
+            assertEquals("only how many there are, not which (owner, 2026-12-30)", String.valueOf(names.size() - start), count(scenario));
+            scenario.onActivity(a -> {
+                assertSame("the hold should stop where ▲ from the first row goes", first[0], a.getCurrentFocus());
+                assertEquals("the list moved", from, Reach.channelList(a).getSelectedItemPosition());
+            });
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            scenario.onActivity(a -> {
+                assertTrue("▼ should go back to the list", Reach.channelList(a).hasFocus());
+                assertEquals("on the same channel", from, Reach.channelList(a).getSelectedItemPosition());
+            });
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("after a hold a press is a letter again", Reach.waitFor(scenario, a -> Reach.channelList(a).getSelectedItemPosition() > from));
+
+            Keys.open(scenario, Group.RECENT);
+            assertFalse("Recent isn't from A to Z: " + hints(scenario), hints(scenario).contains("letter"));
+        }
+    }
+
     /** Owner (2026-12-17): lists are always A to Z, which the letters need, also on a TV once set to most played first. */
     @Test
     public void listsStayAToZWhateverIsPlayedMost() {
@@ -109,7 +169,7 @@ public class LetterJumpTest {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
             assertTrue("the radio stations never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 100));
             focusTop(scenario);
-            assertTrue("other radio lists should offer letter jumps: " + hints(scenario), hints(scenario).contains("Jump by letter"));
+            assertTrue("other radio lists should offer letter jumps", Reach.read(scenario, a -> (boolean) Reach.call(a, "jumpsByLetter", Reach.channelList(a))));
 
             scenario.onActivity(a -> {
                 ListView m = Reach.leftMenu(a);
@@ -296,10 +356,13 @@ public class LetterJumpTest {
         return t.get();
     }
 
+    /** What stands beside the page's title. */
+    private static String count(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> ((TextView) Reach.field(a, "middleCount")).getText().toString());
+    }
+
     private static String hints(ActivityScenario<MainActivity> scenario) {
-        AtomicReference<String> t = new AtomicReference<>();
-        scenario.onActivity(a -> t.set(String.valueOf(((TextView) Reach.field(a, "hintsView")).getText())));
-        return t.get();
+        return Reach.read(scenario, a -> Reach.words(a, "hintsView"));
     }
 
     /**

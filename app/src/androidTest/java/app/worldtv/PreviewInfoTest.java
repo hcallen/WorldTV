@@ -2,6 +2,7 @@ package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.text.TextUtils;
@@ -11,6 +12,7 @@ import android.widget.TextView;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Before;
@@ -27,16 +29,19 @@ import java.util.List;
  */
 @RunWith(AndroidJUnit4.class)
 public class PreviewInfoTest {
-    private Runnable putBack;
+    private Runnable putBack, setting;
 
     @Before
     public void keep() {
         putBack = Reach.keepPlays();
+        setting = Reach.keep(Reach.prefs("worldtv"), "set_showWatched");
+        Reach.prefs("worldtv").edit().putString("set_showWatched", "on").commit(); // off until chosen
         Reach.startOnTheMenu(); // the browse screen, with the preview: not full screen, where a test before may have left it
     }
 
     @After
     public void restore() {
+        setting.run();
         putBack.run();
     }
 
@@ -51,7 +56,7 @@ public class PreviewInfoTest {
     }
 
     private static boolean settled(MainActivity a) {
-        return !((View) Reach.field(a, "hintsView")).isLayoutRequested() && ((View) Reach.field(a, "nowMeta")).getHeight() > 0;
+        return !((View) Reach.field(a, "hintsView")).isLayoutRequested() && !((View) Reach.field(a, "rightPane")).isLayoutRequested() && ((View) Reach.field(a, "nowName")).getHeight() > 0;
     }
 
     @Test
@@ -97,6 +102,23 @@ public class PreviewInfoTest {
             assertTrue(Reach.waitFor(scenario, PreviewInfoTest::settled));
             scenario.onActivity(a -> assertEquals("the lines under the preview moved when the line had something to say", before[0], places(a)));
 
+            // Time watched off, as it is until chosen (owner, 2026-12-29: "have it off by default"): no line and no place kept, here and in full screen; on again brings it back.
+            scenario.onActivity(a -> {
+                TextView line = (TextView) Reach.field(a, "nowWatched"), over = (TextView) Reach.field(a, "infoWatched");
+                Reach.call(a, "showInfoProgram", null, System.currentTimeMillis());
+                assertEquals("🕘  Watched 2 h 10 min  ·  3 times", over.getText().toString());
+                assertEquals(View.VISIBLE, over.getVisibility());
+                Reach.prefs("worldtv").edit().remove("set_showWatched").commit();
+                Reach.call(a, "showWatched");
+                Reach.call(a, "showInfoProgram", null, System.currentTimeMillis());
+                assertEquals("still under the preview", View.GONE, line.getVisibility());
+                assertEquals("still in full screen's info", View.GONE, over.getVisibility());
+                Reach.prefs("worldtv").edit().putString("set_showWatched", "on").commit();
+                Reach.call(a, "showWatched");
+                assertEquals("not back under the preview", View.VISIBLE, line.getVisibility());
+                assertEquals("🕘  Watched 2 h 10 min  ·  3 times", line.getText().toString());
+            });
+
             // Settings over the browse screen: the line, out of sight, is left alone until the screen shows again.
             scenario.onActivity(a -> Reach.call(a, "showSettings"));
             assertTrue("Settings never covered the browse screen", Reach.waitFor(scenario, a -> !((View) Reach.field(a, "nowName")).isShown()));
@@ -108,7 +130,7 @@ public class PreviewInfoTest {
                 Reach.call(a, "recordPlayTime");
                 assertEquals("written to while it was out of sight", "🕘  Watched 2 h 10 min  ·  3 times", ((TextView) Reach.field(a, "nowWatched")).getText().toString());
                 // At once, not with the next half-minute note.
-                Reach.call(a, "hideSettings");
+                Reach.closeSettings(a);
                 assertTrue("the browse screen isn't back", ((View) Reach.field(a, "nowName")).isShown());
                 assertEquals("the line wasn't brought up to date when the browse screen showed again",
                         "🕘  Watched 2 h 30 min  ·  4 times", ((TextView) Reach.field(a, "nowWatched")).getText().toString());
@@ -131,7 +153,10 @@ public class PreviewInfoTest {
         if (keys.getLayout() == null || keys.getText().length() == 0) return "no keys";
         int wanted = keys.getLayout().getHeight() + keys.getCompoundPaddingTop() + keys.getCompoundPaddingBottom();
         if (keys.getHeight() < wanted) return "the keys have " + keys.getHeight() + " of the " + wanted + " they need";
-        return keys.getBottom() > column.getHeight() - column.getPaddingBottom() ? "the keys end below the column" : null;
+        TextView program = (TextView) Reach.field(a, "nowProgram");
+        int end = column.getHeight() - column.getPaddingBottom();
+        return keys.getBottom() > end ? "the keys end " + (keys.getBottom() - end) + " px below the column, under a program of " + program.getHeight()
+                + " px for " + program.getMaxLines() + " lines of " + program.getLineHeight() : null;
     }
 
     /**
@@ -287,11 +312,270 @@ public class PreviewInfoTest {
         }
     }
 
+    /** A channel's name, country and a badge with its category and quality (owner, 2026-12-30); what it hasn't takes no room. */
+    @Test
+    public void whatPlaysHasItsNameAndWhatItIsAndNothingEmpty() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Channel all = new Channel(false, "preview-info-test", "Preview info test");
+            all.country = "US";
+            all.countryName = "United States";
+            all.tags = "News, Nature";
+            all.sources.add(new Channel.Source("http://127.0.0.1:9/one.m3u8", null, null, "1080p", "West", true));
+            Channel bare = new Channel(false, "preview-info-bare", "A name alone");
+            bare.sources.add(new Channel.Source("http://127.0.0.1:9/three.m3u8", null, null, null, null, false));
+            scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(all), 0, false));
+            assertTrue("it never showed", Reach.waitFor(scenario, a -> "Preview info test".contentEquals(((TextView) Reach.field(a, "nowName")).getText()) && settled(a)));
+            int[] high = new int[1];
+            scenario.onActivity(a -> {
+                // Owner (2026-12-30): "just have the title, country, category, quality", the last two in a badge as a row's.
+                assertTrue(tag(a, "nowMeta"), tag(a, "nowMeta").endsWith("United States"));
+                TextView badge = (TextView) Reach.field(Reach.field(a, "nowHead"), "badge");
+                assertEquals("News / Nature  │  1080p", badge.getText().toString());
+                assertTrue("the badge is cut", badge.getLayout().getEllipsisCount(0) == 0);
+                TextView name = (TextView) Reach.field(a, "nowName");
+                assertTrue("the badge is beside the name, whose line is its own", Reach.place(badge).top >= Reach.place(name).bottom);
+                assertEquals("not beside the country", Reach.place((View) Reach.field(a, "nowMeta")).centerY(), Reach.place(badge).centerY(), 2);
+                assertEquals("a channel's name is in the middle", android.view.Gravity.START, ((TextView) Reach.field(a, "nowName")).getGravity() & android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK);
+                high[0] = ((View) Reach.field(a, "nowPanel")).getHeight();
+                Reach.call(a, "play", Collections.singletonList(bare), 0, false);
+            });
+            assertTrue("the next one never showed", Reach.waitFor(scenario, a -> "A name alone".contentEquals(((TextView) Reach.field(a, "nowName")).getText()) && settled(a)));
+            scenario.onActivity(a -> {
+                for (String name : new String[]{"nowMeta", "nowRule", "nowTitle", "nowWhen", "nowProgram", "nowTrack", "nowArtist"}) assertEquals(name, "none", tag(a, name));
+                assertTrue("an empty badge", !((View) Reach.field(Reach.field(a, "nowHead"), "badge")).isShown());
+                assertTrue("as high as with all of it", ((View) Reach.field(a, "nowPanel")).getHeight() < high[0]);
+            });
+        }
+    }
+
+    /**
+     * Owner (2026-12-30): "think of some stuff to add to the badge", then "do your recommendation": which of its
+     * streams is on, and whether it is in a group, as each comes or goes; its country is told by its flag alone
+     * where the name has no room, and nothing is cut.
+     */
+    @Test
+    public void theBadgeTellsWhatTheStreamHas() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Channel c = new Channel(false, "preview-badge-test", "Preview badge test");
+            c.country = "US";
+            c.countryName = "United States";
+            c.tags = "Documentary, Nature";
+            for (String quality : new String[]{"1080p", "720p"}) c.sources.add(new Channel.Source("http://127.0.0.1:9/" + quality + ".m3u8", null, null, quality, null, false));
+            scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(c), 0, false));
+            assertTrue("it never showed", Reach.waitFor(scenario, a -> "Preview badge test".contentEquals(((TextView) Reach.field(a, "nowName")).getText()) && settled(a)));
+            ChannelGroups groups = Reach.read(scenario, a -> (ChannelGroups) Reach.field(a, "channelGroups"));
+            try {
+                scenario.onActivity(a -> {
+                    String said = badge(a), on = (int) Reach.field(Reach.call(a, "active"), "sourceIndex") + 1 + " / 2";
+                    assertTrue("which stream is on: " + said, said.endsWith("p  │  📡 " + on));
+                    Reach.set(Reach.call(a, "active"), "cuesSeen", true);
+                    Reach.call(a, "tracksChanged");
+                    assertEquals("captions are told of (owner, the same day: \"remove cc and speaker icon\")", said, badge(a));
+                    groups.add("Badge test", false);
+                    groups.toggle("Badge test", c, 0);
+                    Reach.call(a, "groupsChanged");
+                    assertTrue(badge(a), badge(a).endsWith("p  │  📡 " + on + "  📁"));
+                });
+                assertTrue(Reach.waitFor(scenario, a -> !((View) Reach.field(a, "nowPanel")).isLayoutRequested()));
+                scenario.onActivity(a -> {
+                    TextView badge = (TextView) Reach.field(Reach.field(a, "nowHead"), "badge"), meta = (TextView) Reach.field(a, "nowMeta");
+                    assertEquals("the badge is cut", 0, badge.getLayout().getEllipsisCount(0));
+                    assertTrue("the country is cut: " + meta.getText(), meta.getLayout().getLineWidth(0) <= meta.getWidth());
+                    assertTrue("no flag: " + meta.getText(), meta.getText().toString().startsWith(Util.flag("US")));
+                });
+            } finally {
+                scenario.onActivity(a -> {
+                    groups.delete("Badge test", false);
+                    Reach.call(a, "groupsChanged");
+                });
+            }
+            scenario.onActivity(a -> assertFalse(badge(a), badge(a).contains("📁")));
+        }
+    }
+
+    /**
+     * The panel's country keeps its name as long as it fits beside the badge (found in review, 2026-12-30: without a category
+     * the badge was measured with one), and the fullest badge there can be is whole.
+     */
+    @Test
+    public void theCountryGivesWayOnlyWhereItMust() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("no panel", Reach.waitFor(scenario, a -> ((View) Reach.field(Reach.field(a, "nowHead"), "box")).getWidth() > 0, 30_000));
+            scenario.onActivity(a -> {
+                Object head = Reach.field(a, "nowHead");
+                TextView badge = (TextView) Reach.field(head, "badge"), meta = (TextView) Reach.field(a, "nowMeta");
+                float dp = a.getResources().getDisplayMetrics().density, box = ((View) Reach.field(head, "box")).getWidth();
+                int whole = 0, flag = 0;
+                StringBuilder name = new StringBuilder("I");
+                for (int i = 0; i < 90; i++) {
+                    Channel c = new Channel(false, "fit-test", "Fit test");
+                    c.country = "QZ"; // no country's, so that it goes by the name given here
+                    c.countryName = name.append('i').toString();
+                    c.sources.add(new Channel.Source("http://127.0.0.1:9/a.m3u8", null, null, "1080p", null, false));
+                    Reach.call(head, "show", c, 0, "");
+                    String place = Util.flag("QZ") + " " + name;
+                    float needs = meta.getPaint().measureText(place) + 12 * dp
+                            + badge.getPaint().measureText(badge.getText().toString()) + badge.getPaddingLeft() + badge.getPaddingRight();
+                    boolean named = meta.getText().toString().contains(name);
+                    if (named) whole++; else flag++;
+                    if (needs + 3 * dp < box) assertTrue(needs + " of " + box + " and only the flag, for " + name.length() + " letters", named);
+                    if (needs - 3 * dp > box) assertFalse("no room for " + name.length() + " letters", named);
+                }
+                assertTrue("both were seen: " + whole + ", " + flag, whole > 0 && flag > 0);
+                Channel full = new Channel(false, "full-test", "Full test");
+                full.country = "GB";
+                full.countryName = "United Kingdom";
+                full.tags = "Documentary, Entertainment";
+                full.sources.add(new Channel.Source("http://127.0.0.1:9/a.m3u8", null, null, "1080p", null, false));
+                Reach.call(head, "show", full, 0, "📡 12 / 24  📁");
+                badge.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); // as drawn, with its icons: the emoji they are written as are wider
+                float wide = badge.getMeasuredWidth()
+                        + meta.getPaint().measureText(meta.getText().toString()) + 12 * dp;
+                assertTrue("the fullest badge is " + wide + " wide with its flag, of " + box + ": " + badge.getText(), wide <= box);
+                Reach.call(a, "showHead");
+            });
+        }
+    }
+
+    /**
+     * Owner (2026-12-30), going between a channel with a category and a quality and one with neither: "the panels size just
+     * twitches". The panel is as high without a badge, and no empty outline shows.
+     */
+    @Test
+    public void thePanelIsAsHighWithoutABadge() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            int[] high = new int[2];
+            for (int i = 0; i < 2; i++) {
+                Channel c = new Channel(false, "preview-info-badge-" + i, "Badge " + i);
+                c.country = "JP";
+                c.countryName = "Japan";
+                if (i == 1) c.tags = "Shop";
+                c.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
+                scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(c), 0, false));
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertTrue(Reach.waitFor(scenario, PreviewInfoTest::settled, 5_000));
+                String says = Reach.read(scenario, PreviewInfoTest::badge);
+                assertEquals("its badge: " + says, i == 1, !says.isEmpty());
+                assertEquals("an empty badge's outline shows", i == 1, Reach.read(scenario, a -> ((View) Reach.field(Reach.field(a, "nowHead"), "badge")).isShown()));
+                high[i] = Reach.read(scenario, a -> ((View) Reach.field(a, "nowPanel")).getHeight());
+            }
+            assertEquals("the panel's height", high[1], high[0]);
+        }
+    }
+
+    /**
+     * A name in Japanese, or in any other letters, leaves everything where it is (owner, 2026-12-30: "when you select a channel that
+     * has japanese characters, the channel info pane moves"), and none of its letters is cut off. The same for a program's title.
+     */
+    @Test
+    public void namesInOtherLettersMoveNothing() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            String latin = placesNamed(scenario, "Nature Égypte");
+            StringBuilder cuts = new StringBuilder();
+            for (String name : new String[]{"日本の自然", "動物の世界チャンネル", "자연 다큐멘터리", "自然頻道", "ธรรมชาติและสัตว์ป่า", "प्रकृति और वन्यजीव", "الطبيعة والحيوانات", "Природа Й", "Thiên nhiên Ễ"}) {
+                assertEquals(name, latin, placesNamed(scenario, name));
+                for (String line : new String[]{"nowName", "nowTitle", "nowMeta"}) {
+                    String cut = Reach.read(scenario, a -> {
+                        TextView t = (TextView) Reach.field(a, line);
+                        android.graphics.Rect ink = new android.graphics.Rect();
+                        t.getPaint().getTextBounds(name, 0, name.length(), ink);
+                        int top = t.getBaseline() + ink.top, bottom = t.getBaseline() + ink.bottom;
+                        return top >= 0 && bottom <= t.getHeight() ? "" : top + " to " + bottom + " of " + t.getHeight();
+                    });
+                    if (!cut.isEmpty()) cuts.append(name).append(" in ").append(line).append(": ").append(cut).append("; ");
+                }
+            }
+            assertEquals("cut off", "", cuts.toString());
+        }
+    }
+
+    /** Where the lines are, and their letters, once the panel has this for the channel, its country and its program. */
+    private static String placesNamed(ActivityScenario<MainActivity> scenario, String name) {
+        scenario.onActivity(a -> {
+            for (String line : new String[]{"nowName", "nowTitle", "nowMeta"}) ((TextView) Reach.field(a, line)).setText(name);
+            ((View) ((View) Reach.field(a, "nowMeta")).getParent()).setVisibility(View.VISIBLE);
+            ((View) ((View) Reach.field(a, "nowTitle")).getParent()).setVisibility(View.VISIBLE);
+        });
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        assertTrue(Reach.waitFor(scenario, PreviewInfoTest::settled, 5_000));
+        return Reach.read(scenario, a -> {
+            StringBuilder out = new StringBuilder();
+            for (String line : new String[]{"nowName", "nowMeta", "nowTitle", "nowPanel"}) {
+                View v = (View) Reach.field(a, line);
+                int[] at = new int[2];
+                v.getLocationInWindow(at);
+                out.append(line).append(' ').append(at[1]).append('+').append(v.getHeight()).append(" letters at ").append(v.getBaseline()).append("; ");
+            }
+            return out.toString();
+        });
+    }
+
+    private static String badge(MainActivity a) {
+        return ((TextView) Reach.field(Reach.field(a, "nowHead"), "badge")).getText().toString();
+    }
+
+    private static String tag(MainActivity a, String view) {
+        View v = (View) Reach.field(a, view);
+        return !v.isShown() ? "none" : v instanceof TextView ? ((TextView) v).getText().toString() : "shown";
+    }
+
+    /** Every key's words fit on one line of the keys' box, in every menu language: a row breaks only between keys. */
+    @Test
+    public void everyKeyFitsOnALineOfItsBoxInEveryLanguage() {
+        Runnable language = Reach.keep(Reach.prefs("worldtv"), "set_lang");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            assertTrue(Reach.waitFor(scenario, PreviewInfoTest::settled));
+            scenario.onActivity(a -> {
+                TextView keys = (TextView) Reach.field(a, "hintsView");
+                int room = keys.getWidth() - keys.getPaddingLeft() - keys.getPaddingRight();
+                StringBuilder wide = new StringBuilder();
+                try {
+                    for (String lang : I18n.CODES) {
+                        if (lang.equals("auto")) continue;
+                        I18n.set(lang);
+                        for (String key : new String[]{"Hold OK  ·  add or remove from group",
+                                "◀ ▶ or Hold ▲ ▼  jump by letter", "Hold ◀  ·  jump to filters", "Hold ◀  ·  jump to group menu", "▲ at the top  ·  go to TV/Radio switch",
+                                "BACK  ·  close menu", "BACK 2x  ·  exit WorldTV", "▼  go to channels", "▼  go to stations"}) {
+                            String said = I18n.t(key);
+                            if (!lang.equals("en") && said.equals(key)) wide.append("\n").append(lang).append(" has no words for ").append(key);
+                            float is = android.text.Layout.getDesiredWidth(KeyHints.row(said), keys.getPaint());
+                            // After another key, in a line that has no room for all of it: whole on the next one, not cut at "TV/".
+                            String filler = "OK  ·  X";
+                            while (android.text.Layout.getDesiredWidth(KeyHints.row(filler), keys.getPaint()) <= room - is) filler += "x";
+                            CharSequence two = KeyHints.row(filler, said);
+                            android.text.Layout lines = new android.text.StaticLayout(two, keys.getPaint(), room, android.text.Layout.Alignment.ALIGN_NORMAL, 1, 0, false);
+                            String last = two.subSequence(lines.getLineStart(lines.getLineCount() - 1), two.length()).toString().trim();
+                            if (lines.getLineCount() != 2 || !last.equals(KeyHints.row(said).toString().trim())) wide.append("\n").append(lang).append(" isn't whole on a line: ").append(last);
+                            if (is > room) wide.append("\n").append(lang).append(" ").append(Math.round(is)).append(" of ").append(room).append(": ").append(said);
+                        }
+                    }
+                } finally {
+                    I18n.set("en");
+                }
+                assertEquals("too wide for one line", "", wide.toString());
+            });
+        } finally {
+            language.run();
+        }
+    }
+
     @Test
     public void detailsTooLongForTheirLineScrollByThreeTimesAndTakeNoMoreLines() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             assertTrue("the browse screen isn't showing", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "fullscreen") && settled(a)));
+            Channel from = new Channel(false, "preview-info-test", "Preview info test");
+            from.country = "US";
+            from.countryName = "United States";
+            from.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
+            scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(from), 0, false));
+            assertTrue("where it is from never showed", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "nowMeta")).getWidth() > 0 && settled(a)
+                    && ((TextView) Reach.field(a, "nowMeta")).getText().toString().endsWith("United States")));
             CharSequence[] was = new CharSequence[1];
             scenario.onActivity(a -> {
                 TextView meta = (TextView) Reach.field(a, "nowMeta");

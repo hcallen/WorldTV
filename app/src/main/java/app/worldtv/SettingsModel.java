@@ -21,12 +21,14 @@ final class SettingsModel {
         private Supplier<List<String[]>> options; // {value, label}
         private Supplier<String> get, value;
         private Consumer<String> set;
+        private java.util.function.Predicate<String> each;
+        private java.util.function.BiConsumer<String, String> put;
         private Runnable run;
         private Supplier<Boolean> available = () -> true;
         private Supplier<Boolean> work;
         private Supplier<Boolean> onTv = () -> false;
         private Supplier<Boolean> shown = () -> true;
-        private boolean confirm, appOnly;
+        private boolean confirm, appOnly, beside, ordered;
         private String link, page;
         private Supplier<String[]> notes; // title, text, title, text…: read as they are now
 
@@ -42,6 +44,25 @@ final class SettingsModel {
             this.options = options;
             this.get = get;
             this.set = set;
+            return this;
+        }
+
+        /** Several switches in one setting. Each one's id is the setting's, a dot and its own. */
+        Row each(Supplier<List<String[]>> options, java.util.function.Predicate<String> on, java.util.function.BiConsumer<String, String> put) {
+            this.options = options;
+            this.each = on;
+            this.put = put;
+            return this;
+        }
+
+        /** They have an order that can be changed: one is put "up" or "down" as it is put "on" or "off". */
+        void ordered() {
+            ordered = true;
+        }
+
+        /** Few and short choices: shown beside each other rather than in a list. */
+        Row beside() {
+            beside = true;
             return this;
         }
 
@@ -103,7 +124,12 @@ final class SettingsModel {
                 return o.put("type", "action").put("confirm", confirm).put("onTv", onTv.get()).put("available", available.get());
             }
             JSONArray a = new JSONArray();
+            if (each != null) {
+                for (String[] i : options.get()) a.put(new JSONArray().put(id + "." + i[0]).put(i[1]).put(each.test(i[0])));
+                return o.put("type", "switches").put("ordered", ordered).put("options", a);
+            }
             for (String[] i : options.get()) a.put(new JSONArray().put(i[0]).put(i[1]));
+            if (beside) o.put("beside", true);
             return o.put("type", "choice").put("options", a).put("now", get.get());
         }
 
@@ -178,11 +204,25 @@ final class SettingsModel {
 
     /** @return false for a setting or value that isn't offered */
     boolean set(String id, String value) {
+        int dot = id.indexOf('.');
+        if (dot > 0) return turn(find(id.substring(0, dot)), id.substring(dot + 1), value);
         Row r = find(id);
-        if (r == null || r.appOnly || r.options == null || !r.shown.get()) return false; // as json() lists them
+        if (r == null || r.appOnly || r.options == null || r.each != null || !r.shown.get()) return false; // as json() lists them
         for (String[] o : r.options.get()) {
             if (!o[0].equals(value)) continue;
             if (!value.equals(r.get.get())) r.set.accept(value);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean turn(Row r, String option, String value) {
+        if (r == null || r.appOnly || r.each == null || !r.shown.get()) return false;
+        boolean move = r.ordered && (value.equals("up") || value.equals("down"));
+        if (!move && !value.equals("on") && !value.equals("off")) return false;
+        for (String[] o : r.options.get()) {
+            if (!o[0].equals(option)) continue;
+            if (move || value.equals("on") != r.each.test(option)) r.put.accept(option, value);
             return true;
         }
         return false;

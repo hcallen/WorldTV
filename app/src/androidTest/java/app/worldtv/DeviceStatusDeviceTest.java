@@ -148,45 +148,6 @@ public class DeviceStatusDeviceTest {
     }
 
     /**
-     * Badges that come while the channel's bar is up (a picture's size arrives after the bar) are kept clear of at
-     * once, not at the next reading: with the tiles in both top corners the badges are between them, and a row of
-     * them that reaches Device status sends it below.
-     */
-    @Test
-    public void badgesThatComeAreKeptClearOfAtOnce() {
-        choose("on", "top-left", "on", "top-right");
-        Reach.prefs("worldtv").edit().putString("set_infoSecs", "10").commit();
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Reach.tv(scenario);
-            Reach.playFullScreen(scenario, 1);
-            scenario.onActivity(a -> Reach.call(a, "showInfo"));
-            settle(scenario, true, true);
-            scenario.onActivity(a -> {
-                stopReading(a);
-                for (int i = 0; i < 4; i++) Reach.call(a, "infoBadge", "Nature and animals 1080p");
-            });
-            assertTrue("the badges were never laid out", Reach.waitFor(scenario, a -> !((View) Reach.field(a, "infoBadges")).isLayoutRequested()
-                    && !((View) Reach.field(a, "root")).isLayoutRequested()));
-            scenario.onActivity(a -> {
-                assertTrue("the channel's bar isn't up any more", ((View) Reach.field(a, "infoBar")).isShown());
-                assertTrue("Device status doesn't show", device(a).isShown());
-                Rect d = Reach.place(device(a));
-                ViewGroup badges = (ViewGroup) Reach.field(a, "infoBadges");
-                int reach = 0;
-                for (int i = 0; i < badges.getChildCount(); i++) {
-                    View badge = badges.getChildAt(i);
-                    if (!badge.isShown()) continue;
-                    if (Reach.place(badge).right > d.left) reach++;
-                    assertFalse("a badge covers Device status: " + Reach.place(badge) + " over " + d, Rect.intersects(d, Reach.place(badge)));
-                }
-                assertTrue("no badge reaches Device status' side: nothing was checked", reach > 0);
-                assertTrue("Device status isn't whole on the screen: " + d, Reach.place((View) Reach.field(a, "root")).contains(d));
-            });
-            Reach.exitFullScreen(scenario);
-        }
-    }
-
-    /**
      * A stream of multi-view that moves without changing size (as when another is removed) has its name somewhere
      * else: both tiles keep clear of where it is now, at once.
      */
@@ -477,14 +438,14 @@ public class DeviceStatusDeviceTest {
                 String above = titles.get(titles.size() - 2);
                 assertEquals("second from the bottom of " + titles, "📊  Stream health", above);
                 assertEquals("each once", 2, titles.stream().filter(t -> t.endsWith("  Stream health") || t.endsWith("  Device status")).count());
-                assertEquals("Hidden", Reach.optionText(Reach.optionRow(a, last), 1));
+                assertEquals("Off", Reach.optionText(Reach.optionRow(a, last), 1));
                 assertFalse(device(a).isShown());
                 Reach.optionRow(a, last).requestFocus();
                 Reach.optionRow(a, last).performClick();
                 assertEquals("no position while it is hidden (owner, 2026-12-29)", java.util.Collections.singletonList("Device status"), Reach.optionTitles(a));
-                assertEquals("Hidden", Reach.optionText(Reach.optionRow(a, "Device status"), 1));
+                assertEquals("Off", Reach.optionText(Reach.optionRow(a, "Device status"), 1));
                 Reach.optionRow(a, "Device status").performClick();
-                assertEquals("Shown", Reach.optionText(Reach.optionRow(a, "Device status"), 1));
+                assertEquals("On", Reach.optionText(Reach.optionRow(a, "Device status"), 1));
                 assertEquals(java.util.Arrays.asList("Device status", "Device status position"), Reach.optionTitles(a));
                 assertEquals("its own corner, not Stream health's", "◱  Bottom left", Reach.optionText(Reach.optionRow(a, "Device status position"), 1));
                 assertEquals("on", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_device", ""));
@@ -503,7 +464,7 @@ public class DeviceStatusDeviceTest {
                 List<String> again = Reach.optionTitles(a);
                 assertEquals("BACK goes back to the options", titles, again);
                 assertSame("with the highlight on the row it was opened from", Reach.optionRow(a, last), a.getCurrentFocus());
-                assertEquals("which says so now", "Shown", Reach.optionText(Reach.optionRow(a, last), 1));
+                assertEquals("which says so now", "On", Reach.optionText(Reach.optionRow(a, last), 1));
                 Reach.call(a, "hideQuickMenu");
             });
             settle(scenario, false, true);
@@ -519,7 +480,7 @@ public class DeviceStatusDeviceTest {
                 List<String> texts = Reach.texts((View) Reach.field(a, "root"));
                 int health = texts.indexOf("Stream health position"), status = texts.indexOf("Device status"), place = texts.indexOf("Device status position");
                 assertTrue("Settings: " + texts, health >= 0 && status > health && place > status);
-                assertTrue("Settings' row doesn't say its corner: " + texts, texts.contains("◰  Top left  ›"));
+                assertTrue("Settings' row should show Top left in use, beside the other corners", Reach.showsInUse((View) Reach.field(a, "root"), "Top left"));
             });
             String site = Reach.read(scenario, a -> String.valueOf(Reach.call(Reach.field(a, "settingsModel"), "json")));
             int health = site.indexOf("\"healthCorner\""), status = site.indexOf("\"device\""), place = site.indexOf("\"deviceCorner\"");

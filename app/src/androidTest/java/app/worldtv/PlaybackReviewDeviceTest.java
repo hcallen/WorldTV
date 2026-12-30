@@ -530,23 +530,10 @@ public class PlaybackReviewDeviceTest {
      */
     @Test
     public void switchStreamIsBelowQualityAndTheAudioTrackNext() throws Exception {
-        // The tests' stream with its sound apart, told as one in two qualities and two languages, with captions: a row for each.
-        String everyRow = "#EXTM3U\n#EXT-X-VERSION:3\n"
-                + "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,URI=\"1.m3u8\"\n"
-                + "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Deutsch\",LANGUAGE=\"de\",DEFAULT=NO,AUTOSELECT=YES,URI=\"other-sound.m3u8\"\n"
-                + "#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=\"cc\",NAME=\"English\",LANGUAGE=\"en\",INSTREAM-ID=\"CC1\"\n"
-                + "#EXT-X-STREAM-INF:BANDWIDTH=79200,RESOLUTION=160x96,CODECS=\"avc1.42c00b,mp4a.40.2\",AUDIO=\"a\",CLOSED-CAPTIONS=\"cc\"\n0.m3u8\n"
-                + "#EXT-X-STREAM-INF:BANDWIDTH=40000,RESOLUTION=80x48,CODECS=\"avc1.42c00b,mp4a.40.2\",AUDIO=\"a\",CLOSED-CAPTIONS=\"cc\"\nsmaller.m3u8\n";
-        // The player takes two playlists at one address for one: each again under a name of its own.
-        java.util.Map<String, String> written = new java.util.HashMap<>();
-        written.put("every-row.m3u8", everyRow);
-        written.put("smaller.m3u8", PanePlayers.text("hls/separate/0.m3u8"));
-        written.put("other-sound.m3u8", PanePlayers.text("hls/separate/1.m3u8"));
         java.util.concurrent.ExecutorService own = Executors.newCachedThreadPool();
-        try (ServerSocket rows = PanePlayers.serve("hls/separate", own, path -> true, written::get);
+        try (ServerSocket rows = PanePlayers.serveEveryRow(own);
              ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Channel two = PanePlayers.channel(rows, "review-order" + run, "Two streams " + run, "every-row.m3u8");
-            two.sources.add(PanePlayers.channel(rows, "other", "other", "index.m3u8").sources.get(0));
+            Channel two = PanePlayers.everyRow(rows, "review-order" + run, "Two streams " + run);
             Reach.tv(scenario);
             scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(two), 0, true));
             assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 60_000));

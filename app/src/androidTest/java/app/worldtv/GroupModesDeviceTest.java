@@ -43,12 +43,16 @@ public class GroupModesDeviceTest {
     public void eachModesGroupsPageShowsOnlyItsOwnGroups() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
+            Keys.open(scenario, Group.GROUPS);
             scenario.onActivity(a -> {
                 ChannelGroups groups = (ChannelGroups) Reach.field(a, "channelGroups");
                 assertTrue(groups.add(TV_GROUP, false));
                 assertTrue(groups.add(RADIO_GROUP, true));
                 Reach.call(a, "chooseGroup", TV_GROUP, false); // the TV group is the one open last
                 assertTrue("TV's page doesn't show TV's group", groupPill(a).contains(TV_GROUP));
+                java.util.List<String> page = Reach.texts((android.view.View) Reach.field(a, "midPane"));
+                assertTrue("the page's title is the menu's name for it, its first button names the group: " + page, page.contains("📁  " + I18n.t("Groups")));
+                assertFalse("something repeats the group's name: " + page, page.contains("📁  " + TV_GROUP));
             });
             scenario.onActivity(a -> {
                 Reach.call(a, "switchMode", true);
@@ -78,5 +82,38 @@ public class GroupModesDeviceTest {
             if ("group".equals(v.getTag())) return ((TextView) v).getText().toString();
         }
         return null;
+    }
+
+    /** Owner (2026-12-29): the folder at the end of a row says nothing where every row is in a group; elsewhere it stays. */
+    @Test
+    public void aGroupsOwnRowsHaveNoFolder() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            String name = Reach.read(scenario, a -> {
+                Channel c = Reach.shown(a).get(0);
+                ChannelGroups groups = (ChannelGroups) Reach.field(a, "channelGroups");
+                groups.add(TV_GROUP, false);
+                groups.toggle(TV_GROUP, c, -1);
+                Reach.call(a, "groupsChanged");
+                return c.name;
+            });
+            assertTrue("the folder in the list of channels", Reach.waitFor(scenario, a -> firstRow(a).contains(name) && folder(a), 5_000));
+            scenario.onActivity(a -> {
+                for (Object g : (java.util.List<?>) Reach.field(a, "groups")) if (((Group) g).type == Group.GROUPS) Reach.call(a, "openGroup", g);
+                Reach.call(a, "chooseGroup", TV_GROUP, false);
+            });
+            assertTrue("the group's own row: " + Reach.read(scenario, GroupModesDeviceTest::firstRow),
+                    Reach.waitFor(scenario, a -> firstRow(a).contains(name) && !folder(a) && (boolean) Reach.call(a, "onGroupPage"), 5_000));
+        }
+    }
+
+    /** Whether the first row has a folder, alone or among what else its badge tells. */
+    private static boolean folder(MainActivity a) {
+        return android.text.TextUtils.join("\n", firstRow(a)).contains("📁");
+    }
+
+    private static java.util.List<String> firstRow(MainActivity a) {
+        android.widget.ListView list = (android.widget.ListView) Reach.field(a, "channelList");
+        return list.getChildCount() == 0 ? java.util.Collections.emptyList() : Reach.texts(list.getChildAt(0));
     }
 }

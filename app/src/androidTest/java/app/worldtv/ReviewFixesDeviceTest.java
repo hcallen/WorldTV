@@ -279,7 +279,8 @@ public class ReviewFixesDeviceTest {
     @Test
     public void onlyTheChannelBeforePlayedFromEveryStation() throws Exception {
         threeParts();
-        Channel other = PanePlayers.channel(streams, "review-other", "Another one", "index.m3u8");
+        Channel other = new Channel(true, "review-other", "Another one"); // a station too: Previous stays in Radio
+        other.sources.addAll(PanePlayers.channel(streams, "review-other", "Another one", "index.m3u8").sources);
         AllStationsDeviceTest.inRadio(radio(), scenario -> {
             loadAll(scenario);
             scenario.onActivity(a -> {
@@ -470,7 +471,7 @@ public class ReviewFixesDeviceTest {
                     ListView rows = (ListView) Reach.field(a, "listPickerList");
                     String[] row = Reach.choices(a).stream().filter(r -> r[0].equals(Reach.field(a, "guideCategory"))).findFirst().orElse(null);
                     assertTrue(pick[1] + " isn't in the list", row != null);
-                    assertTrue(row[1], row[1].endsWith(Channel.KINDS + 0));
+                    assertEquals(row[1], "0", row[3]);
                     assertEquals("the highlight", Reach.choices(a).indexOf(row), rows.getSelectedItemPosition());
                     Reach.call(a, "hideListPicker");
                 } finally {
@@ -1005,7 +1006,7 @@ public class ReviewFixesDeviceTest {
         return Reach.read(scenario, a -> {
             Object stations = Reach.call(a, "radioStations", null, null, "", "any", Reach.field(a, "browseRadioBase"));
             java.util.Map<String, String> counts = new java.util.TreeMap<>();
-            for (String[] item : (List<String[]>) Reach.call(a, "radioGenreItems", null, stations)) counts.put(item[0], item[1].replaceAll(".*\\D", ""));
+            for (String[] item : (List<String[]>) Reach.call(a, "radioGenreItems", null, stations)) counts.put(item[0], item[3]);
             return counts.toString();
         });
     }

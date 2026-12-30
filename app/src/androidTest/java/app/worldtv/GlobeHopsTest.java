@@ -38,6 +38,47 @@ public class GlobeHopsTest {
         Reach.startOnTheMenu();
     }
 
+    /**
+     * From country to country the globe hardly zooms (owner, 2026-12-30: "constantly zooming in and out quickly"): over long ways
+     * across the map, at most a third of what it would if each country had the zoom it has when it is chosen by itself.
+     */
+    @Test
+    public void hopsHardlyZoom() throws Exception {
+        List<String> codes = codesOnTheMap();
+        String told = Reach.onMain(() -> {
+            GlobeView globe = globe(codes);
+            double zoomed = 0, own = 0;
+            int hops = 0;
+            for (String from : new String[]{"PT", "NO", "MA", "TR", "MX"}) {
+                List<String> way = new ArrayList<>();
+                globe.selectCode(from, false);
+                double at = (double) Reach.field(globe, "zoom");
+                for (int dir : new int[]{1, 1, 0, 1, 2, 1, 1, 2, 2, 3, 3, 0}) {
+                    if (!globe.move(dir)) continue;
+                    double now = (double) Reach.field(globe, "zoom");
+                    zoomed += Math.abs(Math.log(now / at));
+                    at = now;
+                    way.add(globe.selected().code);
+                    hops++;
+                    globe.selectCode(globe.selected().code, false); // after a filter or a new list
+                    assertEquals("the same country again zooms", at, (double) Reach.field(globe, "zoom"), 1e-6);
+                }
+                globe.selectCode(from, false);
+                at = (double) Reach.field(globe, "zoom");
+                for (String code : way) {
+                    globe.selectCode(code, false);
+                    double now = (double) Reach.field(globe, "zoom");
+                    own += Math.abs(Math.log(now / at));
+                    at = now;
+                }
+            }
+            String sum = hops + " hops, zoomed " + zoomed + ", by themselves " + own;
+            android.util.Log.i("GlobeZoom", sum);
+            return hops > 40 && own > 5 && zoomed <= own / 3 ? "" : sum;
+        }, 60);
+        assertEquals("", told);
+    }
+
     /** From every country, the opposite arrow undoes a hop, and undoes a longer way back step by step. */
     @Test
     public void theOppositeArrowGoesBack() throws Exception {
@@ -195,7 +236,7 @@ public class GlobeHopsTest {
             scenario.onActivity(a -> {
                 assertTrue("Settings stays in front", (boolean) Reach.call(a, "settingsShowing") && !(boolean) Reach.call(a, "globeShowing"));
                 assertEquals(false, Reach.field(a, "globeFromStats"));
-                Reach.call(a, "hideSettings");
+                Reach.closeSettings(a);
 
                 // The map gone again: Stats' globe is asked for, then the menu's, then Stats' once more.
                 Reach.set(Reach.field(a, "globe"), "loaded", false);

@@ -5,9 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.text.Layout;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 
 import androidx.test.core.app.ActivityScenario;
@@ -77,52 +79,103 @@ public class PopupWordsTest {
     }
 
     /**
-     * The pop-up's tabs show only their icons unless open; the highlighted tab's name shows in the keys above them,
-     * in place of the list's letter jumps, so the keys keep their lines.
+     * Owner (2026-12-29): the pop-up's open tab names itself, so its hints don't repeat the name, and they tell how to
+     * get to the tabs, to the search and filters and back to the list. Followed with the keys they name.
      */
     @Test
-    public void changeChannelsHighlightedTabShowsItsName() {
+    public void changeChannelsHintsLeadToItsTabsAndFilters() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Reach.playFullScreen(scenario, 2);
-            String groups = I18n.t("Groups");
-            AtomicReference<String> onList = new AtomicReference<>(), onTab = new AtomicReference<>(), tabShows = new AtomicReference<>();
-            AtomicReference<int[]> heights = new AtomicReference<>(new int[2]), tops = new AtomicReference<>(new int[2]);
             try {
                 scenario.onActivity(a -> {
                     Reach.call(a, "showSplitPicker", false);
-                    // The open tab is Search & browse; Groups is closed, its icon alone.
                     ((ViewGroup) Reach.field(a, "splitPickerList")).requestFocus();
+                    ((ListView) Reach.field(a, "splitPickerList")).setSelection(0);
                 });
-                assertTrue("the pop-up's keys never laid out", Reach.waitFor(scenario, a -> keys(a).getLayout() != null && !keys(a).isLayoutRequested()));
+                assertTrue("the pop-up's list never laid out", Reach.waitFor(scenario, a -> ((ListView) Reach.field(a, "splitPickerList")).getChildCount() > 0
+                        && keys(a).getHeight() > 0 && !keys(a).isLayoutRequested()));
+                int[] was = new int[2];
                 scenario.onActivity(a -> {
-                    onList.set(keys(a).getText().toString());
-                    heights.get()[0] = keys(a).getHeight();
-                    View tab = ((ViewGroup) Reach.field(a, "splitPickerTabs")).getChildAt(1);
-                    tops.get()[0] = Reach.place((View) tab.getParent()).top; // the row: a highlighted tab is drawn larger
-                    tab.requestFocus();
-                    tabShows.set(((TextView) tab).getText().toString());
+                    was[0] = keys(a).getHeight();
+                    was[1] = Reach.place((View) Reach.field(a, "splitPickerTabs")).top;
+                    says(a, "Hold ◀  ·  jump to filters");
+                    press(a, KeyEvent.KEYCODE_DPAD_UP);
+                    assertTrue("▲ should go to the search and filters", ((View) Reach.field(a, "splitPickerSearchRow")).hasFocus());
+                    says(a, "▼  ·  go to channels"); // owner, 2026-12-30: "add a hint to use down"
+                    press(a, KeyEvent.KEYCODE_DPAD_UP);
+                    onOpenTab(a, 0);
+                    saysNothing(a);
+                    press(a, KeyEvent.KEYCODE_DPAD_RIGHT);
+                    onOpenTab(a, 1);
+                    saysNothing(a);
+                    press(a, KeyEvent.KEYCODE_DPAD_RIGHT);
+                    onOpenTab(a, 2);
                 });
-                assertTrue("the keys never changed for the tab", Reach.waitFor(scenario,
-                        a -> !keys(a).getText().toString().equals(onList.get()) && keys(a).getLayout() != null && !keys(a).isLayoutRequested()));
+                assertTrue("the keys never laid out on the tabs", Reach.waitFor(scenario, a -> !keys(a).isLayoutRequested()));
                 scenario.onActivity(a -> {
-                    onTab.set(keys(a).getText().toString().replace('\u00A0', ' '));
-                    heights.get()[1] = keys(a).getHeight();
-                    tops.get()[1] = Reach.place((View) Reach.field(a, "splitPickerTabs")).top;
-                    Reach.call(a, "hideSplitPicker");
+                    assertEquals("the keys' room changed", was[0], keys(a).getHeight());
+                    assertEquals("the tabs moved", was[1], Reach.place((View) Reach.field(a, "splitPickerTabs")).top);
+                });
+            } finally {
+                scenario.onActivity(a -> Reach.call(a, "hideSplitPicker"));
+                Reach.exitFullScreen(scenario);
+            }
+        }
+    }
+
+    /** BACK from what a row of the options opens goes back to them, and from them closes the pop-up; no hint says what one expects (owner, 2026-12-29). */
+    @Test
+    public void backGoesFromAChoiceToTheOptionsAndOut() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Reach.playFullScreen(scenario, 1);
+            try {
+                scenario.onActivity(a -> {
+                    Reach.call(a, "showQuickMenu");
+                    String options = optionsTitle(a);
+                    Reach.call(a, "chooseSleepTimer");
+                    assertFalse("the choices have the options' title: " + options, options.equals(optionsTitle(a)));
+                    Reach.call(a, "backFromQuickMenu");
+                    assertTrue("it closed", (boolean) Reach.call(a, "quickMenuShowing"));
+                    assertEquals("back to the options", options, optionsTitle(a));
+                    Reach.call(a, "backFromQuickMenu");
+                    assertFalse("it should have closed", (boolean) Reach.call(a, "quickMenuShowing"));
                 });
             } finally {
                 Reach.exitFullScreen(scenario);
             }
-            assertFalse("the closed tab should show its icon alone: " + tabShows.get(), tabShows.get().contains(groups));
-            assertFalse("no tab is named while the list has the highlight: " + onList.get(), onList.get().replace('\u00A0', ' ').contains(groups));
-            assertTrue("the highlighted tab's name should show: " + onTab.get(), onTab.get().contains(groups));
-            // The tab's keys can be a line shorter than the list's (in English since their capitals, 2026-12-26, as
-            // in most languages before): they keep the room they had, so nothing under them moves.
-            assertTrue("the keys were never laid out", heights.get()[0] > 0);
-            assertEquals("the keys' room changed", heights.get()[0], heights.get()[1]);
-            assertEquals("the tabs moved", tops.get()[0], tops.get()[1]);
         }
+    }
+
+    private static String optionsTitle(MainActivity a) {
+        return ((TextView) Reach.field(a, "quickMenuTitle")).getText().toString();
+    }
+
+    private static void press(MainActivity a, int code) {
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
+    /** Where the arrows go where one expects there is no hint, and no empty box (owner, 2026-12-29). */
+    private static void saysNothing(MainActivity a) {
+        assertEquals("", keys(a).getText().toString());
+        assertEquals("an empty box", View.INVISIBLE, keys(a).getVisibility());
+    }
+
+    private static void says(MainActivity a, String hint) {
+        assertTrue("\"" + hint + "\" isn't in: " + keys(a).getText(), keys(a).getText().toString().contains(KeyHints.row(I18n.t(hint)).toString()));
+    }
+
+    /** The tab with the highlight is the open one and names itself; the hints leave the name out. */
+    private static void onOpenTab(MainActivity a, int tab) {
+        TextView v = (TextView) ((ViewGroup) Reach.field(a, "splitPickerTabs")).getChildAt(tab);
+        String name = v.getContentDescription().toString();
+        assertTrue("tab " + tab + " should have the highlight and be open", v.isFocused() && v.isSelected());
+        assertEquals("the open tab should name itself", name, v.getText().toString());
+        assertFalse("OK has nothing to do on the open tab (owner, 2026-12-29): " + keys(a).getText(), keys(a).getText().toString().contains(KeyHints.row("OK  select").toString()));
+        name = name.substring(name.indexOf(' ')).trim().replace('\u00A0', ' ');
+        assertFalse("the hints repeat " + name + ": " + keys(a).getText(), keys(a).getText().toString().replace('\u00A0', ' ').contains(name));
     }
 
     /**
@@ -179,7 +232,7 @@ public class PopupWordsTest {
                     ((ViewGroup) Reach.field(a, "quickMenuRows")).getChildAt(1).performClick(); // Size
                     return ((TextView) Reach.field(a, "quickMenuTitle")).getText().toString();
                 });
-                assertStartsWithIcon("a caption setting", "Closed captions", "Size", size);
+                assertStartsWithIcon("a caption setting", "Closed captions", "Caption size", size);
                 scenario.onActivity(a -> Reach.call(a, "hideQuickMenu"));
             } finally {
                 Reach.exitFullScreen(scenario);
@@ -250,6 +303,25 @@ public class PopupWordsTest {
         }
     }
 
+    /** What is left of the sleep timer is told in hours from an hour on, in full screen as in the options (found in review, 2026-12-30: "🌙 90 min"). */
+    @Test
+    public void theSleepBadgeCountsInHoursToo() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                long was = (long) Reach.field(a, "sleepEndAt");
+                try {
+                    Reach.set(a, "sleepEndAt", android.os.SystemClock.elapsedRealtime() + 90 * 60_000L);
+                    assertEquals("🌙 " + I18n.f("%d h %d min", 1, 30), Reach.call(a, "sleepBadge"));
+                    Reach.set(a, "sleepEndAt", android.os.SystemClock.elapsedRealtime() + 45 * 60_000L);
+                    assertEquals("🌙 " + I18n.f("%d min", 45), Reach.call(a, "sleepBadge"));
+                } finally {
+                    Reach.set(a, "sleepEndAt", was);
+                }
+            });
+        }
+    }
+
     /** The sleep timer is the exception: its ticked time chosen again starts the time left over, as Settings' list does. */
     @Test
     public void choosingTheRunningSleepTimeAgainStartsItOver() {
@@ -317,28 +389,33 @@ public class PopupWordsTest {
         return (TextView) Reach.field(a, "splitPickerKeys");
     }
 
+    /** The Guide's five rows are whole over its keys, in a language with short words and in one with long ones (owner, 2026-12-29: "make more room"). */
     @Test
-    public void theGuidesNoteUnderItsKeysIsNeverBrokenMidSentence() {
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Reach.tv(scenario);
-            scenario.onActivity(a -> Reach.call(a, "showGuide"));
-            String note = MainActivity.guideNote();
-            AtomicReference<int[]> lines = new AtomicReference<>();
-            assertTrue("the Guide's hints never laid out", Reach.waitFor(scenario, a -> {
-                LinearLayout page = (LinearLayout) Reach.field(a, "guidePage");
-                TextView hint = (TextView) page.getChildAt(page.getChildCount() - 1);
-                Layout layout = hint.getLayout();
-                if (hint.getVisibility() != View.VISIBLE || layout == null || hint.getWidth() == 0) return false;
-                String shown = hint.getText().toString().replace('\u00A0', ' ');
-                int start = shown.indexOf(note);
-                if (start < 0) return false;
-                int end = start + note.length() - 1;
-                lines.set(new int[]{layout.getLineForOffset(start), layout.getLineForOffset(end), layout.getLineCount()});
-                return true;
-            }));
-            scenario.onActivity(a -> Reach.call(a, "hideGuide"));
-            int[] l = lines.get();
-            assertEquals("the note is broken across lines " + l[0] + " and " + l[1] + " of " + l[2], l[0], l[1]);
+    public void fiveWholeRowsFitInTheGuide() {
+        Runnable language = Reach.keep(Reach.prefs("worldtv"), "set_lang");
+        try {
+            for (String lang : new String[]{"en", "de", "zh"}) {
+                Reach.prefs("worldtv").edit().putString("set_lang", lang).commit();
+                try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                    Reach.tv(scenario);
+                    scenario.onActivity(a -> Reach.call(a, "showGuide"));
+                    assertTrue(lang + ": the Guide's rows never came", Reach.waitFor(scenario, a -> ((ViewGroup) Reach.field(a, "guideList")).getChildCount() >= 5, 60_000));
+                    androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                    scenario.onActivity(a -> {
+                        android.widget.ListView list = (android.widget.ListView) Reach.field(a, "guideList");
+                        View fifth = list.getChildAt(4);
+                        assertTrue(lang + ": the fifth row ends at " + fifth.getBottom() + " of " + list.getHeight(), fifth.getBottom() <= list.getHeight());
+                        TextView keys = (TextView) Reach.field(a, "guideKeys");
+                        assertTrue(lang + ": its keys are cut off: " + keys.getText(), keys.getLineCount() <= keys.getMaxLines());
+                        // The two that are left fit on one line, in German too, and the rows have the room of the second (owner, 2026-12-30: the quieter hints).
+                        assertEquals(lang + ": lines of keys: " + keys.getText(), 1, keys.getLineCount());
+                        assertEquals(lang + ": a row's height", (int) Reach.call(a, "dp", 48f), fifth.getHeight());
+                    });
+                    scenario.onActivity(a -> Reach.call(a, "hideGuide"));
+                }
+            }
+        } finally {
+            language.run();
         }
     }
 }

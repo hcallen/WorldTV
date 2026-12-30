@@ -360,4 +360,63 @@ public class GuideListedTest {
             // downloaded again
         }
     }
+
+    /** Of a channel's several guides the row takes one with a program on now, as full screen's info does: its place was empty where the first of them lists only what comes later (found 2026-12-30). */
+    @Test
+    public void theGuideWithAProgramOnNowIsTaken() {
+        Guide.Ref later = new Guide.Ref("SD", "first", "x"), on = new Guide.Ref("SD", "second", "x"), other = new Guide.Ref("HD", "third", "x"), over = new Guide.Ref("SD", "fourth", "x");
+        List<Guide.Ref> refs = Arrays.asList(over, other, later, on);
+        g.put("fourth", Collections.singletonMap("x", new Guide.Program[]{new Guide.Program(now - 2 * HOUR, now - HOUR, "Over")}), now, g.aheadMs());
+        g.put("third", Collections.singletonMap("x", new Guide.Program[]{new Guide.Program(now - HOUR, now + HOUR, "Another feed's")}), now, g.aheadMs());
+        assertNull("none has come that lists anything", g.showing(refs, "SD", now));
+        g.put("first", Collections.singletonMap("x", new Guide.Program[]{new Guide.Program(now + HOUR, now + 2 * HOUR, "Later")}), now, g.aheadMs());
+        assertEquals("the only one with something to come", later, g.showing(refs, "SD", now));
+        g.put("second", Collections.singletonMap("x", new Guide.Program[]{new Guide.Program(now - HOUR, now + HOUR, "On now")}), now, g.aheadMs());
+        assertEquals("the one with a program on now", on, g.showing(refs, "SD", now));
+        assertEquals("another feed's own", other, g.showing(refs, "HD", now));
+    }
+
+    private static final long HALF = HOUR / 2;
+
+    private static Map<String, Guide.Program[]> listing(Guide.Program... programs) {
+        return Collections.singletonMap("x", programs);
+    }
+
+    /** Review of 2026-12-30: a guide that came with only later programs ended the search, and the one with what is on was never downloaded. */
+    @Test
+    public void anotherOfItsGuidesIsAskedForWhileNothingIsOn() {
+        Guide.Ref later = new Guide.Ref("SD", "first", "x"), other = new Guide.Ref("HD", "third", "x"), on = new Guide.Ref("SD", "second", "x"), spare = new Guide.Ref("SD", "fourth", "x");
+        List<Guide.Ref> refs = Arrays.asList(later, other, on, spare);
+        assertEquals("the first of its own", later, g.toCheck(refs, "SD", now));
+        g.put("first", listing(new Guide.Program(now + HOUR, now + 2 * HOUR, "Later")), now, g.aheadMs());
+        assertEquals("nothing on yet: the next of its own", on, g.toCheck(refs, "SD", now));
+        g.put("second", listing(new Guide.Program(now - HOUR, now + HOUR, "On now")), now, g.aheadMs());
+        assertNull("what is on is there: no more downloads", g.toCheck(refs, "SD", now));
+        assertEquals("another feed's own", other, g.toCheck(refs, "HD", now));
+    }
+
+    /** Review of 2026-12-30: when a program ended with nothing after it, the row stayed empty though another of its guides had a program on. */
+    @Test
+    public void aRowGoesToAnotherOfItsGuidesWhenItsProgramEnds() throws Exception {
+        Files.write(new File(dir, "guides.txt").toPath(), "Alpha.us\t\tone\tx\nAlpha.us\t\ttwo\tx\nAlpha.us\tHD\tthree\tx\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Guide two = new Guide(dir);
+        try {
+            two.loadIndex("http://127.0.0.1:9/guides.json", true);
+            List<Guide.Ref> refs = two.refs("Alpha.us");
+            assertEquals(3, refs.size());
+            Map<Channel, Guide.Ref> rows = Collections.singletonMap(alpha, refs.get(0));
+            two.put("one", listing(new Guide.Program(now - HOUR, now + HALF, "Ends"), new Guide.Program(now + 3 * HOUR, now + 4 * HOUR, "Later")), now, two.aheadMs());
+            two.put("three", listing(new Guide.Program(now - HOUR, now + 2 * HOUR, "Another feed's")), now, two.aheadMs());
+            assertEquals("its own program is on", MainActivity.GUIDE_REDRAW, MainActivity.guideTickWork(two, rows, now));
+            assertEquals("over: the other guide is asked for", MainActivity.GUIDE_CHECK, MainActivity.guideTickWork(two, rows, now + HALF));
+            two.put("two", listing(new Guide.Program(now - HOUR, now + 2 * HOUR, "On")), now, two.aheadMs());
+            assertEquals("still its own", MainActivity.GUIDE_REDRAW, MainActivity.guideTickWork(two, rows, now));
+            assertEquals("over: the other has a program on", MainActivity.GUIDE_REFILL, MainActivity.guideTickWork(two, rows, now + HALF));
+            assertEquals("and is what the row takes", refs.get(1), two.showing(refs, "", now + HALF));
+            assertEquals("once taken, nothing more to do", MainActivity.GUIDE_REDRAW,
+                    MainActivity.guideTickWork(two, Collections.singletonMap(alpha, refs.get(1)), now + HALF));
+        } finally {
+            two.shutdown();
+        }
+    }
 }

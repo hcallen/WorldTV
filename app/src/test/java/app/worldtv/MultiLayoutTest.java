@@ -155,10 +155,10 @@ public class MultiLayoutTest {
             String icon = label.substring(0, label.length() - name.length() - 2);
             assertTrue(name + " has a picture: " + icon, Icons.find(icon, 0) >= 0 && Icons.end(icon, 0) == icon.length());
             assertTrue(name + " shares " + icon, icons.add(icon));
-            assertTrue(name + " is drawn as another is", pictures.add(Icons.TABLE[Icons.find(icon, 0)][1]));
+            assertTrue(name + " is drawn as another is", pictures.add(Icons.TABLE[Icons.find(icon, 0)][1] + " " + Icons.TABLE[Icons.find(icon, 0)][2]));
         }
         assertEquals(MainActivity.CHOICE_ICONS.length, icons.size()); // and no icon is kept for a choice that isn't offered
-        assertEquals("a choice without an icon is its name alone", "Hidden", MainActivity.choiceLabel("Hidden"));
+        assertEquals("a choice without an icon is its name alone", "Off", MainActivity.choiceLabel("Off"));
         assertEquals("a size is no place", "100%", MainActivity.choiceLabel("100%"));
     }
 }

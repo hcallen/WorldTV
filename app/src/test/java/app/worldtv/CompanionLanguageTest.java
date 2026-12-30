@@ -25,7 +25,7 @@ public class CompanionLanguageTest {
             String page = CompanionPage.html();
             assertTrue(want[0] + ": the page's language", page.contains("<html lang='" + want[1] + "'>"));
             assertTrue(want[0] + ": its script's", page.contains("const LANG='" + want[1] + "'"));
-            assertTrue(want[0] + ": the heading", page.contains("<h1>" + want[2] + "</h1>"));
+            assertTrue(want[0] + ": the heading", page.contains("</i>" + want[2] + "</h1>"));
             assertFalse(want[0] + ": a text not filled in", page.contains("{{"));
             assertEquals(want[0], want[0].equals("en"), page.contains("Reconnecting to the TV"));
         }
@@ -36,7 +36,7 @@ public class CompanionLanguageTest {
     public void quotesInATranslationAreKeptAsText() {
         I18n.set("fr");
         String page = CompanionPage.html();
-        assertTrue("in the script", page.contains("FAILED='Cela n\\'a pas fonctionné.'"));
+        assertTrue("in the script", page.contains("FAILED=\"Cela n\\'a pas fonctionné.\""));
         assertTrue("on the page", page.contains("l&#39;autre TV"));
         assertFalse("a bare quote on the page", page.substring(0, page.indexOf("<script>")).contains("l'autre TV"));
     }
@@ -76,7 +76,7 @@ public class CompanionLanguageTest {
                 String page = CompanionPage.html(), off = CompanionPage.offHtml();
                 String code = page.substring(page.indexOf("<div id='lock'>"), page.indexOf("<script>"));
                 assertEquals(lang, java.util.Arrays.asList(I18n.t("Settings"), I18n.t("Companion website")), bold(code));
-                assertEquals(lang, java.util.Arrays.asList(I18n.t("Settings"), I18n.t("Companion website"), I18n.t("Use the companion website")),
+                assertEquals(lang, java.util.Arrays.asList(I18n.t("Settings"), I18n.t("Companion website"), I18n.t("Enable the companion website")),
                         bold(off.substring(off.indexOf("<ol>"))));
                 assertEquals(lang, 5, off.substring(off.indexOf("<ol>")).split("<li>", -1).length - 1);
             }

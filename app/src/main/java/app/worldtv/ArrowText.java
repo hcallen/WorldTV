@@ -25,6 +25,36 @@ final class ArrowText extends TextView {
      */
     static final int MARQUEE_REPEATS = 3;
 
+    private float drift;
+    private boolean drifting;
+
+    /** Draws its words this far to the right of their place, without another layout (a filter gliding along its row). */
+    void drift(float x) {
+        if (drift == x) return;
+        drift = x;
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(android.graphics.Canvas canvas) {
+        if (drift == 0) {
+            super.onDraw(canvas);
+            return;
+        }
+        canvas.save();
+        canvas.translate(drift, 0);
+        drifting = true;
+        super.onDraw(canvas);
+        drifting = false;
+        canvas.restore();
+    }
+
+    /** Words off their place are cut as far from the right edge as they start from the left one, not where they will be in the end. */
+    @Override
+    public int getCompoundPaddingRight() {
+        return drifting ? getCompoundPaddingLeft() + Math.round(2 * drift) : super.getCompoundPaddingRight();
+    }
+
     /** Scrolls whenever it can be seen, not only while its row is highlighted. */
     private boolean alwaysScroll;
 
@@ -48,6 +78,9 @@ final class ArrowText extends TextView {
      */
     void scroll(boolean always) {
         setSingleLine(true);
+        // As high whatever it is written in: Japanese, Thai or Arabic letters come from other fonts, whose taller lines moved
+        // all that is under them (owner, 2026-12-30). Before Android 9 every line is as high as its own font's.
+        if (android.os.Build.VERSION.SDK_INT >= 28) setFallbackLineSpacing(false);
         setEllipsize(TextUtils.TruncateAt.MARQUEE);
         setMarqueeRepeatLimit(MARQUEE_REPEATS);
         setHorizontalFadingEdgeEnabled(true);
@@ -91,6 +124,25 @@ final class ArrowText extends TextView {
         restartLines();
     }
 
+    /** Whole lines are never dimmed, only one on its way in or out: the text stands still for seconds at its start and its end. */
+    @Override
+    protected float getTopFadingEdgeStrength() {
+        return window > 0 ? lineCut(getScrollY()) : super.getTopFadingEdgeStrength();
+    }
+
+    @Override
+    protected float getBottomFadingEdgeStrength() {
+        return window > 0 ? lineCut(getScrollY() + getHeight() - getCompoundPaddingTop() - getCompoundPaddingBottom()) : super.getBottomFadingEdgeStrength();
+    }
+
+    /** How much of a line this height of the text goes through: 0 between two lines (or a pixel off), 1 in the middle of one. */
+    private float lineCut(int y) {
+        android.text.Layout text = getLayout();
+        if (text == null || y <= 0 || y >= text.getHeight()) return 0;
+        int line = text.getLineForVertical(y), into = Math.min(y - text.getLineTop(line), text.getLineBottom(line) - y);
+        return into <= 1 ? 0 : Math.min(1, 2f * into / getLineHeight());
+    }
+
     private void restartLines() {
         if (getEllipsize() != null) setEllipsize(null); // whole again: the lines it moves to have to be there
         lines.restart();
@@ -112,6 +164,9 @@ final class ArrowText extends TextView {
         if (window > 0) restartLines(); // 0 too while TextView's own constructor sets its first text
     }
 
+    /** Between two parts of a badge: drawn as a thin, dim line. */
+    static final char RULE = '│';
+
     static boolean isArrow(char c) {
         return c >= '←' && c <= '↓' || c == '▲' || c == '▶' || c == '▼' || c == '◀';
     }
@@ -127,14 +182,14 @@ final class ArrowText extends TextView {
         for (int i = 0, end; i < text.length(); i = end) {
             end = i + 1;
             char c = text.charAt(i);
-            boolean arrow = isArrow(c);
-            int icon = arrow ? -1 : Icons.find(text, i);
-            if (!arrow && icon < 0) continue;
-            if (!arrow) end = Icons.end(text, i);
+            boolean arrow = isArrow(c), rule = c == RULE;
+            int icon = arrow || rule ? -1 : Icons.find(text, i);
+            if (!arrow && !rule && icon < 0) continue;
+            if (icon >= 0) end = Icons.end(text, i);
             // A glyph drawn by a span of its own already places itself.
             if (text instanceof Spanned && ((Spanned) text).getSpans(i, end, ReplacementSpan.class).length > 0) continue;
             if (out == null) out = new SpannableString(text);
-            out.setSpan(arrow ? new Raise(c) : new Icon(icon, em, end < text.length() ? room : 0), i, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(arrow ? new Raise(c) : rule ? new Rule() : new Icon(icon, em, end < text.length() ? room : 0), i, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return out == null ? text : out;
     }
@@ -167,6 +222,24 @@ final class ArrowText extends TextView {
                 middle = y + CAPITAL.exactCenterY(); // level with the words beside it
             }
             Icons.draw(canvas, p, icon, x + size / 2, middle, size);
+        }
+    }
+
+    /** RULE as a line as high as the icons beside it, in the text's colour but dimmer. */
+    private static final class Rule extends ReplacementSpan implements UiWrites.Decoration {
+        @Override
+        public int getSize(Paint p, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            if (fm != null) p.getFontMetricsInt(fm);
+            return Math.max(1, Math.round(p.getTextSize() / 13));
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint p) {
+            int color = p.getColor();
+            float high = p.getTextSize() * 0.9f, middle = y - p.getTextSize() * 0.36f;
+            p.setColor(Palette.alpha(color, 0x60));
+            canvas.drawRect(x, middle - high / 2, x + getSize(p, text, start, end, null), middle + high / 2, p);
+            p.setColor(color);
         }
     }
 

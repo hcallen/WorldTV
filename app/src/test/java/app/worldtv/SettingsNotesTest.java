@@ -8,6 +8,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.util.ArrayList;
+
+import java.util.List;
+
 /** A card to read in Settings shows on the website as it is when the website asks: its text can change. */
 public class SettingsNotesTest {
     private static JSONArray notes(SettingsModel m) throws Exception {
@@ -86,5 +90,56 @@ public class SettingsNotesTest {
         assertTrue(m.run("go"));
         assertEquals("large", kept[0]);
         assertEquals(1, runs[0]);
+    }
+
+    /** Guide details on the website: each is a switch by itself, its id the setting's, a dot and its own. */
+    @Test
+    public void theWebsiteTurnsEachDetailByItself() throws Exception {
+        java.util.Set<String> on = new java.util.TreeSet<>(java.util.Collections.singleton("quality"));
+        int[] turned = {0};
+        SettingsModel m = new SettingsModel();
+        m.section("", "Browsing");
+        m.row("guideDetails", "Guide details", () -> "").each(() -> java.util.Arrays.asList(new String[]{"flag", "Flag"}, new String[]{"quality", "Quality"}),
+                on::contains, (key, value) -> {
+                    turned[0]++;
+                    if (value.equals("on")) on.add(key);
+                    else on.remove(key);
+                });
+        org.json.JSONObject row = m.json().getJSONObject(0).getJSONArray("rows").getJSONObject(0);
+        assertEquals("switches", row.getString("type"));
+        assertEquals("[\"guideDetails.flag\",\"Flag\",false]", row.getJSONArray("options").getJSONArray(0).toString());
+        assertEquals("[\"guideDetails.quality\",\"Quality\",true]", row.getJSONArray("options").getJSONArray(1).toString());
+        assertTrue(m.set("guideDetails.flag", "on"));
+        assertTrue("already on: taken, and nothing done twice", m.set("guideDetails.flag", "on"));
+        assertEquals(1, turned[0]);
+        assertTrue(m.set("guideDetails.quality", "off"));
+        assertEquals("[flag]", on.toString());
+        assertFalse("not one of them", m.set("guideDetails.xxx", "on"));
+        assertFalse("neither on nor off", m.set("guideDetails.flag", "maybe"));
+        assertFalse("they have no order of their own to change", row.getBoolean("ordered") || m.set("guideDetails.flag", "up"));
+        assertFalse("the setting itself has no value", m.set("guideDetails", "flag"));
+        assertFalse(m.set("nothing.flag", "on"));
+        assertEquals("[flag]", on.toString());
+    }
+
+    /** Owner (2026-12-30): "allow you to change their order": each goes one place up or down. */
+    @Test
+    public void theWebsiteMovesEachDetail() throws Exception {
+        List<String> order = new ArrayList<>(java.util.Arrays.asList("flag", "quality"));
+        SettingsModel m = new SettingsModel();
+        m.section("", "Browsing");
+        m.row("rowBadge", "Channel badge", () -> "").each(() -> {
+            List<String[]> out = new ArrayList<>();
+            for (String key : order) out.add(new String[]{key, key});
+            return out;
+        }, key -> true, (key, to) -> {
+            assertEquals("quality up", key + " " + to);
+            java.util.Collections.reverse(order);
+        }).ordered();
+        assertTrue(m.json().getJSONObject(0).getJSONArray("rows").getJSONObject(0).getBoolean("ordered"));
+        assertTrue(m.set("rowBadge.quality", "up"));
+        assertEquals("[quality, flag]", order.toString());
+        assertEquals("rowBadge.quality", m.json().getJSONObject(0).getJSONArray("rows").getJSONObject(0).getJSONArray("options").getJSONArray(0).getString(0));
+        assertFalse(m.set("rowBadge.quality", "left"));
     }
 }

@@ -44,7 +44,7 @@ public class AboutSourcesTest {
                 java.util.List<?> rows = (java.util.List<?>) Reach.call(a, "sectionRows");
                 assertEquals("its code and address show while it is off", 1, rows.size());
                 java.util.List<TextView> site = texts((View) rows.get(0));
-                assertEquals("Use the companion website", site.get(0).getText().toString());
+                assertEquals("Enable the companion website", site.get(0).getText().toString());
                 assertEquals("Off", site.get(2).getText().toString());
                 android.text.Spanned warning = (android.text.Spanned) site.get(1).getText();
                 java.util.List<String> bold = new java.util.ArrayList<>();
@@ -52,6 +52,8 @@ public class AboutSourcesTest {
                     bold.add(warning.subSequence(warning.getSpanStart(b), warning.getSpanEnd(b)).toString());
                 }
                 assertEquals(java.util.Arrays.asList("People on your network", "change your settings", "see your viewing history", "strongly recommended", "shared or public Wi-Fi"), bold);
+                assertEquals("People on your network may be able to change your settings and see your viewing history while it's on unless you require a code."
+                        + " Keeping it off is strongly recommended on shared or public Wi-Fi.", warning.toString());
                 assertTrue("the marks show: " + warning, !warning.toString().contains("*"));
                 Reach.call(a, "focusSettingsRow", 0);
             });
@@ -61,11 +63,15 @@ public class AboutSourcesTest {
                 java.util.List<?> rows = (java.util.List<?>) Reach.call(a, "sectionRows");
                 assertEquals("turned on, its code and address are there", 3, rows.size());
                 for (Object row : rows) assertTrue(((View) row).isShown());
-                assertEquals("Require a code for the website", texts((View) rows.get(1)).get(0).getText().toString());
+                assertEquals("Request a code to access the website", texts((View) rows.get(1)).get(0).getText().toString());
                 assertEquals("On", texts((View) rows.get(1)).get(2).getText().toString());
                 assertEquals("Open on a phone or computer", texts((View) rows.get(2)).get(0).getText().toString());
                 TextView[] code = (TextView[]) Reach.field(a, "websiteCode");
-                assertEquals("Code: " + ((BackupServer) Reach.field(a, "backupServer")).webAccess.code, code[0].getText().toString());
+                assertEquals("Code", code[0].getText().toString());
+                android.widget.LinearLayout tiles = (android.widget.LinearLayout) Reach.field(a, "websiteDigits");
+                StringBuilder digits = new StringBuilder();
+                for (int i = 0; i < tiles.getChildCount(); i++) digits.append(((TextView) tiles.getChildAt(i)).getText());
+                assertEquals("a tile for each digit", ((BackupServer) Reach.field(a, "backupServer")).webAccess.code, digits.toString());
                 assertEquals("The code changes every time WorldTV starts", code[1].getText().toString());
                 assertTrue("the code isn't under its setting", code[0].isShown() && top(code[0]) > top((View) rows.get(1))
                         && top(code[0]) < top((View) rows.get(2)));
@@ -75,7 +81,7 @@ public class AboutSourcesTest {
             scenario.onActivity(a -> {
                 assertTrue("the code of a setting that is off", !((TextView[]) Reach.field(a, "websiteCode"))[0].isShown());
                 String open = texts((View) ((java.util.List<?>) Reach.call(a, "sectionRows")).get(1)).get(1).getText().toString();
-                assertEquals("Anyone on your network can open the website and change your settings", open);
+                assertEquals("Adds a little extra security because anyone on your network can open the website and change your settings", open);
                 Reach.call(a, "focusSettingsRow", 0);
             });
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -124,6 +130,12 @@ public class AboutSourcesTest {
             scenario.onActivity(a -> {
                 assertEquals("github.com/hcallen/WorldTV", ((TextView) Reach.field(a, "backupUrlText")).getText().toString());
                 assertTrue(title(a), title(a).endsWith("WorldTV on GitHub"));
+                // The menu's icons are beside it, as beside every page, with Settings' lit (owner, 2026-12-30).
+                View page = (View) Reach.field(a, "backupOverlay"), menu = (View) Reach.field(a, "menuLayer");
+                assertTrue("no menu beside it", menu.isShown());
+                assertEquals("where the page starts", ((View) Reach.field(a, "settingsOverlay")).getLeft(), page.getLeft());
+                assertTrue("it lies under the menu's icons", page.getLeft() > 0);
+                assertEquals("the lit entry", Group.SETTINGS, ((Group) Reach.leftMenu(a).getItemAtPosition(Reach.leftMenu(a).getCheckedItemPosition())).type);
                 ImageView qr = (ImageView) Reach.field(a, "backupQr");
                 assertTrue("no QR code", qr.isShown());
                 Bitmap code = ((BitmapDrawable) qr.getDrawable()).getBitmap();
@@ -134,15 +146,15 @@ public class AboutSourcesTest {
                     a -> !((View) Reach.field(a, "backupOverlay")).isShown() && a.getCurrentFocus() == row));
             scenario.onActivity(a -> {
                 android.content.SharedPreferences prefs = Reach.prefs("worldtv");
-                TextView code = (TextView) Reach.field(a, "backupCodeText");
+                TextView code = (TextView) Reach.field(a, "backupSteps");
                 WebAccess.turnCode(prefs, true);
                 WebAccess.turnSite(prefs, true);
                 Reach.call(a, "showBackup");
-                assertTrue(code.getText().toString(), code.isShown() && code.getText().toString().matches("Code: [0-9]{6}"));
+                assertTrue(code.getText().toString(), code.isShown() && code.getText().toString().matches("(?s).*Enter the code [0-9]{6}\n.*Enter the code [0-9]{6}"));
                 Reach.call(a, "hideBackup");
                 WebAccess.turnCode(prefs, false);
                 Reach.call(a, "showBackup");
-                assertTrue("a code none is asked for", !code.isShown());
+                assertTrue("a code none is asked for: " + code.getText(), code.isShown() && !code.getText().toString().contains("Enter the code"));
                 assertTrue(title(a), title(a).endsWith("Companion website"));
                 assertTrue("Companion website shows GitHub's address",
                         !((TextView) Reach.field(a, "backupUrlText")).getText().toString().contains("github"));

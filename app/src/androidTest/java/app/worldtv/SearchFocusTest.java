@@ -93,10 +93,10 @@ public class SearchFocusTest {
             scenario.onActivity(a -> {
                 java.util.List<Channel> some = new java.util.ArrayList<>(Reach.singleStreamChannels(a, 3));
                 Reach.set(a, "focusChannelsWhenLoaded", false);
-                Reach.call(a, "setChannels", "Test", new java.util.ArrayList<Channel>(), "Nothing here");
+                Reach.call(a, "setChannels", new java.util.ArrayList<Channel>(), "Nothing here");
                 android.view.View empty = (android.view.View) Reach.field(a, "emptyText");
                 assertTrue("the empty message can't take the highlight", empty.requestFocus());
-                Reach.call(a, "setChannels", "Test", some, "Nothing here");
+                Reach.call(a, "setChannels", some, "Nothing here");
                 assertTrue("the results didn't take the highlight: " + a.getCurrentFocus(), Reach.channelList(a).hasFocus());
             });
         }
@@ -109,9 +109,9 @@ public class SearchFocusTest {
             Reach.tv(scenario);
             scenario.onActivity(a -> {
                 Reach.call(a, "openBrowse", false);
-                Reach.call(a, "setChannels", "Test", new java.util.ArrayList<Channel>(), "Nothing here");
+                Reach.call(a, "setChannels", new java.util.ArrayList<Channel>(), "Nothing here");
                 assertTrue("the empty message can't take the highlight", ((android.view.View) Reach.field(a, "emptyText")).requestFocus());
-                Reach.call(a, "browseBarKey", android.view.KeyEvent.KEYCODE_DPAD_UP, true, 0);
+                Reach.call(a, "browseBarKey", android.view.KeyEvent.KEYCODE_DPAD_UP, true);
                 // Where ▲ from the list goes: the filter in use, else the search box.
                 android.view.View bar = (android.view.View) Reach.field(a, "browseBar"), at = a.getCurrentFocus();
                 boolean inBar = false;

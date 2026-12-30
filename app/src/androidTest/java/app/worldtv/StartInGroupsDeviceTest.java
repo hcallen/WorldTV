@@ -139,11 +139,11 @@ public class StartInGroupsDeviceTest {
             Reach.set(a, "keyPressed", false);
             if (radio) {
                 Reach.call(a, "setGroups", Group.menu(true), null, false);
-                Reach.call(a, "setChannels", "Radio", new java.util.ArrayList<Channel>(), "Loading");
+                Reach.call(a, "setChannels", new java.util.ArrayList<Channel>(), "Loading");
                 Reach.call(a, "menuFilled");
             } else {
                 // As before the first list: none on screen, whose rows would hide the text.
-                Reach.call(a, "setChannels", "TV channels", new java.util.ArrayList<Channel>(), "Loading");
+                Reach.call(a, "setChannels", new java.util.ArrayList<Channel>(), "Loading");
                 Reach.call(a, "showTvLoading");
             }
         });
@@ -152,8 +152,8 @@ public class StartInGroupsDeviceTest {
             assertFalse("the highlight is in the menu while the list loads", (boolean) Reach.call(a, "menuHasFocus"));
             return null;
         });
-        Reach.press(android.view.KeyEvent.KEYCODE_DPAD_LEFT);
-        assertTrue("◀ didn't open the menu", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "menuHasFocus")));
+        Reach.press(android.view.KeyEvent.KEYCODE_BACK);
+        assertTrue("BACK didn't open the menu", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "menuHasFocus")));
     }
 
     /** ◀ while the TV list loads: the highlight stays in the menu, and TV - Guide doesn't open over it. */
@@ -223,7 +223,6 @@ public class StartInGroupsDeviceTest {
                 Reach.call(a, "showSettings");
                 Reach.call(a, "buildRadioGroups");
                 assertTrue("Settings closed", (boolean) Reach.call(a, "settingsShowing"));
-                assertTrue("BACK would leave WorldTV", (boolean) Reach.field(a, "listFromMenu"));
             });
         }
     }
@@ -248,18 +247,40 @@ public class StartInGroupsDeviceTest {
         Reach.prefs("worldtv").edit().putString("set_startMode", "tvGuide").commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.opened(scenario);
-            for (boolean empty : new boolean[]{false, true}) scenario.onActivity(a -> {
-                Reach.call(a, "closePage");
-                Reach.channelList(a).requestFocus();
-                ((android.view.ViewGroup) Reach.field(a, "guideFilters")).removeAllViews();
-                // As before it was read, or one that names nothing. Only in memory: the programs kept on the TV stay.
-                Reach.set(Reach.field(a, "guide"), "index", empty ? Guide.arrange(new java.util.ArrayList<>()) : null);
+            for (boolean empty : new boolean[]{false, true}) {
+                // What the round before set loading is there first: it came in the middle of the next one on a slow TV.
+                assertTrue("the guide never loaded", Reach.waitFor(scenario, a -> Reach.field(Reach.field(a, "guide"), "index") != null));
+                scenario.onActivity(a -> {
+                    Reach.call(a, "closePage");
+                    Reach.channelList(a).requestFocus();
+                    ((android.view.ViewGroup) Reach.field(a, "guideFilters")).removeAllViews();
+                    // As before it was read, or one that names nothing. Only in memory: the programs kept on the TV stay.
+                    Reach.set(Reach.field(a, "guide"), "index", empty ? Guide.arrange(new java.util.ArrayList<>()) : null);
+                    Reach.set(a, "resumedLast", false);
+                    Reach.set(a, "keyPressed", false);
+                    Reach.call(a, "buildTvGroups");
+                    assertTrue("the Guide isn't open", (boolean) Reach.call(a, "guideShowing"));
+                    assertFalse("its search is open", (boolean) Reach.field(Reach.field(a, "guidePill"), "open"));
+                    assertTrue("the highlight isn't on its filters but on " + a.getCurrentFocus() + (empty ? ", with no channel to list" : ", while it loads"), (boolean) Reach.call(a, "isInside", a.getCurrentFocus(), Reach.field(a, "guideFilters")));
+                });
+            }
+        }
+    }
+
+    /** The Guide that was opened before there was a list of channels has its rows as soon as that comes: at a start it stood on "Loading the guide…" (found 2026-12-30). */
+    @Test
+    public void theGuideOpenedBeforeTheChannelsCameIsFilled() {
+        Reach.prefs("worldtv").edit().putString("set_startMode", "tv").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Reach.openGuide(scenario);
+            assertTrue("the Guide has no channels", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(a, "guideChannels")).isEmpty()));
+            scenario.onActivity(a -> {
+                Reach.set(a, "guideChannels", new java.util.ArrayList<>());
                 Reach.set(a, "resumedLast", false);
-                Reach.set(a, "keyPressed", false);
-                Reach.call(a, "buildTvGroups");
-                assertTrue("the Guide isn't open", (boolean) Reach.call(a, "guideShowing"));
-                assertFalse("its search is open", (boolean) Reach.field(Reach.field(a, "guidePill"), "open"));
-                assertTrue("the highlight isn't on its filters", (boolean) Reach.call(a, "isInside", a.getCurrentFocus(), Reach.field(a, "guideFilters")));
+                Reach.call(a, "setGroups", new java.util.ArrayList<>((List<?>) Reach.field(a, "groups")), "search", true);
+                assertTrue("the Guide is still there", (boolean) Reach.call(a, "guideShowing"));
+                assertFalse("the Guide is still empty", ((List<?>) Reach.field(a, "guideChannels")).isEmpty());
             });
         }
     }
@@ -278,7 +299,6 @@ public class StartInGroupsDeviceTest {
                     Reach.call(a, "showSettings");
                     Reach.call(a, "buildTvGroups");
                     assertTrue(startIn + ": Settings closed", (boolean) Reach.call(a, "settingsShowing"));
-                    assertTrue(startIn + ": BACK would leave WorldTV", (boolean) Reach.field(a, "listFromMenu"));
                 });
             }
         }

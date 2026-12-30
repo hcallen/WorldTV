@@ -136,6 +136,13 @@ public class GuideRefreshTest {
         }
     }
 
+    /** The Guide's rows, each of a channel of its own, in this order. */
+    private static java.util.Map<Channel, Guide.Ref> rows(Guide.Ref... refs) {
+        java.util.Map<Channel, Guide.Ref> rows = new java.util.LinkedHashMap<>();
+        for (Guide.Ref r : refs) rows.put(Fakes.channel(r.id + ".us", r.id, "https://tv.example/" + r.id), r);
+        return rows;
+    }
+
     /** Asks for a guide file and waits until it is loaded or failed. */
     private static void load(Guide g, String file) throws InterruptedException {
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
@@ -161,10 +168,10 @@ public class GuideRefreshTest {
                     now - HOUR, g.aheadMs());
             Guide.Ref due = new Guide.Ref("", FILE, "A"), ok = new Guide.Ref("", fresh, "B"), ran = new Guide.Ref("", over, "C");
 
-            assertEquals(MainActivity.GUIDE_REDRAW, MainActivity.guideTickWork(g, Collections.singletonList(ok), now));
-            assertEquals(MainActivity.GUIDE_CHECK, MainActivity.guideTickWork(g, Arrays.asList(ok, due), now));
-            assertEquals(MainActivity.GUIDE_REFILL, MainActivity.guideTickWork(g, Arrays.asList(due, ran, ok), now));
-            assertEquals(MainActivity.GUIDE_REDRAW, MainActivity.guideTickWork(g, Collections.emptyList(), now));
+            assertEquals(MainActivity.GUIDE_REDRAW, MainActivity.guideTickWork(g, rows(ok), now));
+            assertEquals(MainActivity.GUIDE_CHECK, MainActivity.guideTickWork(g, rows(ok, due), now));
+            assertEquals(MainActivity.GUIDE_REFILL, MainActivity.guideTickWork(g, rows(due, ran, ok), now));
+            assertEquals(MainActivity.GUIDE_REDRAW, MainActivity.guideTickWork(g, rows(), now));
         } finally {
             g.shutdown();
         }

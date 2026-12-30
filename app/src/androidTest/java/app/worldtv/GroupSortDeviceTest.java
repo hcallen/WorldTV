@@ -91,12 +91,12 @@ public class GroupSortDeviceTest {
     }
 
     private static String keys(MainActivity a) {
-        return ((TextView) Reach.field(a, "hintsView")).getText().toString();
+        return Reach.words(a, "hintsView");
     }
 
     /** Whether the keys on screen have this line, as the keys are written there. */
     private static boolean keysSay(MainActivity a, String line) {
-        return keys(a).contains(KeyHints.lines(I18n.t(line)).toString());
+        return keys(a).contains(KeyHints.row(I18n.t(line)).toString().replace("\u2060", "").replaceAll("[\\p{Zs}\\n]+", " "));
     }
 
     @Test
@@ -112,6 +112,9 @@ public class GroupSortDeviceTest {
                 TextView sort = chip(a, false, "sort");
                 assertNotNull("no Sort pill", sort);
                 assertFalse("lit, with nothing chosen", sort.isSelected());
+                // The page's title has how many right after it; its row says the group (owner, 2026-12-29).
+                assertTrue(chip(a, false, "group").getText().toString(), chip(a, false, "group").getText().toString().contains(ONE));
+                assertEquals("3", ((TextView) Reach.field(a, "middleCount")).getText().toString().replaceAll("^\\d+ of ", ""));
                 assertFalse("a group in its own order jumps by letter", (boolean) Reach.call(a, "jumpsByLetter", Reach.channelList(a)));
                 sort.performClick();
                 assertEquals(GroupSort.ALL, choices(a));
@@ -127,7 +130,7 @@ public class GroupSortDeviceTest {
                 Reach.channelList(a).requestFocus();
                 Reach.channelList(a).setSelection(0);
             });
-            assertTrue("the keys don't say so", Reach.waitFor(scenario, a -> keysSay(a, "Hold ▲ ▼  ·  jump by letter")));
+            assertTrue("the list's keys", Reach.waitFor(scenario, a -> keysSay(a, "Hold ◀  ·  jump to group menu")));
             scenario.onActivity(a -> {
                 // Saved for this group; the other one is as it was.
                 ChannelGroups groups = (ChannelGroups) Reach.field(a, "channelGroups");
@@ -223,20 +226,24 @@ public class GroupSortDeviceTest {
                 Reach.channelList(a).setSelection(0);
                 Reach.call(a, "play", Reach.shown(a), 0, false); // in the preview: its row is the one shaded
             });
-            assertTrue("the keys don't say a row can be moved", Reach.waitFor(scenario,
-                    a -> keysSay(a, "Hold OK  ·  move it or change its groups")));
-            // With the remote: OK held opens the choices, ▲ goes to the first one, OK chooses it. The row is then
+            assertTrue("the keys don't say what Hold OK does", Reach.waitFor(scenario,
+                    a -> keysSay(a, "Hold OK  ·  add or remove from group")));
+            // With the remote: OK held opens its groups, starting on the open one, with Move under them (owner, 2026-12-29). The row is then
             // being moved, and stays so when OK is let go.
             holdOk();
-            assertEquals("Move isn't the first choice", "move", Reach.read(scenario, a -> choices(a).get(0)));
-            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+            List<String> offered = Reach.read(scenario, a -> choices(a));
+            assertEquals("Move last, after New group: " + offered, offered.size() - 2, offered.indexOf("new"));
+            assertEquals(offered.size() - 1, offered.indexOf("move"));
+            assertEquals("it starts on the open group", ONE, Reach.read(scenario, a -> ((List<String[]>) Reach.field(a, "listPickerItems"))
+                    .get(((android.widget.ListView) Reach.field(a, "listPickerList")).getSelectedItemPosition())[2]));
+            for (int i = 0; i < offered.size(); i++) Reach.press(KeyEvent.KEYCODE_DPAD_DOWN); // stops at the last
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             scenario.onActivity(a -> {
                 assertFalse("the choices are still open", (boolean) Reach.call(a, "listPickerShowing"));
                 assertEquals(0, (int) Reach.field(a, "movingRow"));
                 assertEquals("the row that plays isn't marked", 0, Reach.channelList(a).getCheckedItemPosition());
                 assertTrue("the row doesn't show it is being moved", rowName(a, 0).startsWith(MainActivity.MOVE_ICON));
-                assertTrue(keys(a), keysSay(a, "▲ ▼  ·  move it") && keysSay(a, "BACK  ·  put it back"));
+                assertTrue(keys(a), keysSay(a, "▲ ▼  ·  move channel") && keysSay(a, "BACK  ·  cancel move"));
             });
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             scenario.onActivity(a -> {
@@ -261,7 +268,7 @@ public class GroupSortDeviceTest {
                 assertFalse("the row still shows it is being moved", rowName(a, 2).startsWith(MainActivity.MOVE_ICON));
                 assertTrue(rowName(a, 2), rowName(a, 2).endsWith(a0)); // with the mark of what plays
                 assertEquals(Arrays.asList(a1, a2, a0), Waits.names(new ChannelGroups(Reach.prefs("worldtv"), "Favorites").list(ONE, false)));
-                assertFalse(keys(a), keysSay(a, "▲ ▼  ·  move it"));
+                assertFalse(keys(a), keysSay(a, "▲ ▼  ·  move channel"));
                 assertFalse("leaving the row there played it", (boolean) Reach.field(a, "fullscreen"));
                 // What plays from the group changes channel through its new order from here on.
                 Object pane = Reach.call(a, "active");
@@ -307,7 +314,7 @@ public class GroupSortDeviceTest {
                     assertNotNull("no Random in the group's row", random);
                     random.requestFocus();
                 });
-                assertTrue("the keys don't say what it does", Reach.waitFor(scenario, a -> keysSay(a, "OK  ·  play something from this list")));
+                assertTrue("the keys never came: " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keysSay(a, "▼  go to channels")));
                 scenario.onActivity(a -> {
                     chip(a, false, "random").performClick();
                     assertTrue("Random didn't open full screen", (boolean) Reach.field(a, "fullscreen"));
@@ -341,6 +348,8 @@ public class GroupSortDeviceTest {
                     }
                     for (Object g : (List<?>) Reach.field(a, "groups")) if (((Group) g).type == Group.GROUPS) Reach.call(a, "openGroup", g);
                     Reach.call(a, "chooseGroup", TWO, false);
+                    chip(a, false, "random").requestFocus();
+                    assertTrue(keys(a), keysSay(a, "▼  go to stations")); // owner, 2026-12-30: "back to channels or stations"
                     chip(a, false, "random").performClick();
                     assertEquals("Radio's Random didn't pick from the group", Waits.names(stations),
                             Waits.names((List<?>) Reach.field(Reach.call(a, "active"), "randomPool")));
@@ -372,18 +381,15 @@ public class GroupSortDeviceTest {
                 Reach.channelList(a).setSelection(0);
             });
             assertTrue(Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario,
-                    a -> keysSay(a, "▲ at the top  ·  select, sort or edit the group") && keysSay(a, "Hold OK  ·  move it or change its groups")));
+                    a -> keysSay(a, "Hold ◀  ·  jump to group menu") && keysSay(a, "Hold OK  ·  add or remove from group")));
             for (String tag : new String[]{"group", "sort", "edit", "multi", "random"}) {
                 scenario.onActivity(a -> chip(a, false, tag).requestFocus());
-                String ok = tag.equals("multi") ? "OK  ·  open" : tag.equals("random") ? "OK  ·  play something from this list" : "OK  select";
-                assertTrue(tag + ": " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keysSay(a, ok)
-                        && keysSay(a, "◀ ▶  ·  more for this group") && keysSay(a, "▼  ·  navigate to the list")
-                        && !keysSay(a, "▼  ·  navigate to results") && !keysSay(a, "◀ ▶  ·  navigate filters")));
+                assertTrue(tag + ": " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keysSay(a, "▼  go to channels") && !keysSay(a, "Hold OK  ·  add or remove from group")));
             }
             scenario.onActivity(a -> {
                 Reach.call(a, "longPressRow", 0);
                 List<String[]> items = (List<String[]>) Reach.field(a, "listPickerItems");
-                assertEquals(MainActivity.MOVE_ICON + "  " + I18n.t("Move up or down"), items.get(0)[1]);
+                assertEquals(MainActivity.MOVE_ICON + "  " + I18n.t("Move up or down"), items.get(items.size() - 1)[1]);
                 Reach.call(a, "hideListPicker");
             });
             // The pop-up's Groups tab says the same on its icons.
@@ -395,8 +401,7 @@ public class GroupSortDeviceTest {
                     Reach.call(a, "chooseGroup", ONE, true);
                     chip(a, true, "sort").requestFocus();
                 });
-                assertTrue(Reach.read(scenario, a -> popKeys(a)), Reach.waitFor(scenario, a -> popKeys(a).contains(KeyHints.row(I18n.t("OK  select"),
-                        I18n.t("◀ ▶  ·  more for this group"), I18n.t("▼  ·  navigate to the list"), I18n.t("BACK  ·  close")).toString())));
+                assertTrue(Reach.read(scenario, a -> popKeys(a)), Reach.waitFor(scenario, a -> popKeys(a).replace('\u00A0', ' ').equals("▼  Go to channels")));
             } finally {
                 scenario.onActivity(a -> {
                     if ((boolean) Reach.call(a, "splitPickerShowing")) Reach.call(a, "hideSplitPicker");
@@ -531,7 +536,7 @@ public class GroupSortDeviceTest {
                 Reach.channelList(a).setSelection(0);
             });
             assertTrue(Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario,
-                    a -> keysSay(a, "▲ at the top  ·  select or edit the group") && !keysSay(a, "▲ at the top  ·  select, sort or edit the group")));
+                    a -> keysSay(a, "Hold ◀  ·  jump to group menu")));
             scenario.onActivity(a -> {
                 ((ChannelGroups) Reach.field(a, "channelGroups")).toggle(ONE, several, 1);
                 Reach.call(a, "groupsChanged");
@@ -542,7 +547,7 @@ public class GroupSortDeviceTest {
                 assertEquals(Arrays.asList("group", "sort", "edit", "multi"), tags);
             });
             assertTrue(Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario,
-                    a -> keysSay(a, "▲ at the top  ·  select, sort or edit the group")));
+                    a -> keysSay(a, "Hold ◀  ·  jump to group menu")));
         }
     }
 
@@ -769,5 +774,72 @@ public class GroupSortDeviceTest {
         } finally {
             workers.shutdownNow();
         }
+    }
+
+    /**
+     * The pop-up's keys in a group in its own order (review of 2026-12-30): ◀ held goes to the group's row, as in every
+     * list, and not to another tab at once; ▼ comes back to the same row; a press still goes to the next tab. And a held
+     * ▲ stops at the row over the list, never going on to the tabs.
+     */
+    @Test
+    public void inThePopUpAHeldLeftGoesToTheGroupsRowAndAHeldUpStopsThere() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> three = Reach.read(scenario, a -> Reach.singleStreamChannels(a, 3));
+            scenario.onActivity(a -> openGroups(a, three, ONE));
+            Reach.playFullScreen(scenario, 1);
+            try {
+                scenario.onActivity(a -> {
+                    Reach.call(a, "showSplitPicker", false);
+                    Reach.call(a, "selectSplitPickerTab", 1);
+                    Reach.call(a, "chooseGroup", ONE, true);
+                    ListView list = (ListView) Reach.field(a, "splitPickerList");
+                    list.requestFocus();
+                    list.setSelection(1);
+                });
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertTrue(Reach.read(scenario, GroupSortDeviceTest::popKeys), Reach.waitFor(scenario, a -> popKeys(a).replace('\u00A0', ' ').equals("Hold ◀  Jump to group menu")));
+                Reach.hold(KeyEvent.KEYCODE_DPAD_LEFT);
+                assertEquals("◀ held", "tab 1, the group's row", Reach.read(scenario, GroupSortDeviceTest::popPlace));
+                Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+                assertEquals("▼ after it", "tab 1, row 1", Reach.read(scenario, GroupSortDeviceTest::popPlace));
+                Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT);
+                assertEquals("▶ held does nothing", "tab 1, row 1", Reach.read(scenario, GroupSortDeviceTest::popPlace));
+                Reach.hold(KeyEvent.KEYCODE_DPAD_UP, 12);
+                assertEquals("▲ held stops at the first row", "tab 1, row 0", Reach.read(scenario, GroupSortDeviceTest::popPlace));
+                Reach.hold(KeyEvent.KEYCODE_DPAD_UP, 12);
+                assertEquals("▲ held from there", "tab 1, the group's row", Reach.read(scenario, GroupSortDeviceTest::popPlace));
+                Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+                assertEquals("▲ again", "tab 1, the tabs", Reach.read(scenario, GroupSortDeviceTest::popPlace));
+                scenario.onActivity(a -> ((View) Reach.field(a, "splitPickerList")).requestFocus());
+                Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+                assertTrue("◀ pressed goes to the tab before", Reach.waitFor(scenario, a -> popPlace(a).startsWith("tab 0")));
+                // The search and its filters: the same.
+                scenario.onActivity(a -> {
+                    ListView list = (ListView) Reach.field(a, "splitPickerList");
+                    list.requestFocus();
+                    list.setSelection(0);
+                });
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertEquals("tab 0, row 0", Reach.read(scenario, GroupSortDeviceTest::popPlace));
+                Reach.hold(KeyEvent.KEYCODE_DPAD_UP, 12);
+                String over = Reach.read(scenario, GroupSortDeviceTest::popPlace);
+                assertTrue("▲ held from the first result: " + over, over.equals("tab 0, elsewhere") || over.equals("tab 0, the group's row")); // the search box, or its row of filters
+                Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+                assertEquals("▲ again", "tab 0, the tabs", Reach.read(scenario, GroupSortDeviceTest::popPlace));
+            } finally {
+                scenario.onActivity(a -> {
+                    if ((boolean) Reach.call(a, "splitPickerShowing")) Reach.call(a, "hideSplitPicker");
+                });
+                Reach.exitFullScreen(scenario);
+            }
+        }
+    }
+
+    /** Where the highlight is in the pop-up. */
+    private static String popPlace(MainActivity a) {
+        ListView list = (ListView) Reach.field(a, "splitPickerList");
+        return "tab " + Reach.field(a, "splitPickerTab") + ", " + (list.hasFocus() ? "row " + list.getSelectedItemPosition()
+                : ((View) Reach.field(a, "splitPickerTabs")).hasFocus() ? "the tabs" : ((View) Reach.field(a, "splitPickerFilterRow")).hasFocus() ? "the group's row" : "elsewhere");
     }
 }

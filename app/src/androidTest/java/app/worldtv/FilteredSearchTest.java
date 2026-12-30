@@ -268,8 +268,11 @@ public class FilteredSearchTest {
                 if (!c.tags.isEmpty()) {
                     checked[2]++;
                     // Whatever its letters' case: a station's genres start with a capital in its row (owner, 2026-12-28).
-                    boolean shows = meta.toLowerCase(java.util.Locale.ROOT).contains(c.tags.toLowerCase(java.util.Locale.ROOT));
-                    if (!shows) wrong.add(c.name + ": “" + meta + "” with category " + category);
+                    // It is first in the badge (owner, 2026-12-30), cut short with "…" beside a long title.
+                    String badge = String.valueOf(((TextView) Reach.field(row.getTag(), "badge")).getText()).split("  │")[0].toLowerCase(java.util.Locale.ROOT);
+                    String tags = c.tags.toLowerCase(java.util.Locale.ROOT);
+                    boolean shows = badge.equals(tags) || badge.length() > 3 && badge.endsWith("…") && tags.startsWith(badge.substring(0, badge.length() - 1).trim());
+                    if (!shows) wrong.add(c.name + ": “" + badge + "” with category " + category);
                 }
             }
         });

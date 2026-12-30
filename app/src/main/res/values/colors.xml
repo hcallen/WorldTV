@@ -1,0 +1,5 @@
+<!-- Made by tools/make_icons.py from Palette's colours. -->
+<resources>
+    <color name="start">#0A0C0F</color>
+    <color name="accent">#74BEFF</color>
+</resources>

@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -34,6 +35,10 @@ public class SongChangeTest {
             "방탄소년단 - 봄날", "فيروز - نسم علينا الهوى",
             "Godspeed You! Black Emperor - Storm: Lift Yr. Skinny Fists, Like Antennas to Heaven… / Gathering Storm (live)"};
 
+    /** The same on the radio page, which has the song on one line and its artist on the next (owner, 2026-12-29). */
+    private static final String[] ON_THE_PAGE = {null, "Bohemian Rhapsody", null, "One", "First Love", "봄날", "نسم علينا الهوى",
+            "Storm: Lift Yr. Skinny Fists, Like Antennas to Heaven… / Gathering Storm (live)"};
+
     // The clock check can pause a real station immediately, even while the directory is loading.
     private static void playStation(ActivityScenario<MainActivity> scenario) {
         Channel station = new Channel(true, "groovesalad", "SomaFM Groove Salad");
@@ -65,14 +70,14 @@ public class SongChangeTest {
         Runnable restore = Reach.keep(Reach.prefs("worldtv"), "recents");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             playStation(scenario);
-            assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> ((android.view.View) Reach.field(a, "radioStageCard")).isShown()));
+            assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> ((android.view.View) Reach.field(a, "radioStageBody")).isShown()));
             float limit = Reach.read(scenario, a -> 8 * a.getResources().getDisplayMetrics().density + 0.5f);
             float most = 0;
             for (int step = 0; step < 6; step++) { // every place it goes to
                 scenario.onActivity(a -> ((Runnable) Reach.field(a, "radioStageTick")).run());
                 Thread.sleep(5000);
                 float[] end = Reach.read(scenario, a -> {
-                    android.view.View card = (android.view.View) Reach.field(a, "radioStageCard");
+                    android.view.View card = (android.view.View) Reach.field(a, "radioStageBody");
                     return new float[]{card.getTranslationX(), card.getTranslationY()};
                 });
                 assertTrue("the shift is more than 8 dp: " + end[0] + ", " + end[1], Math.abs(end[0]) <= limit && Math.abs(end[1]) <= limit);
@@ -80,7 +85,7 @@ public class SongChangeTest {
             }
             assertTrue("the page never shifted", most > 1);
             scenario.onActivity(a -> assertTrue("the glide is quicker than 3 seconds",
-                    ((android.view.View) Reach.field(a, "radioStageCard")).animate().getDuration() >= 3000));
+                    ((android.view.View) Reach.field(a, "radioStageBody")).animate().getDuration() >= 3000));
             Reach.exitFullScreen(scenario);
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
         } finally {
@@ -90,7 +95,7 @@ public class SongChangeTest {
 
     @Test
     public void pausedStationClockRunsOnlyWhileOnScreen() {
-        Runnable restore = Reach.keep(Reach.prefs("worldtv"), "recents");
+        Runnable restore = Reach.keep(Reach.prefs("worldtv"), "recents", "set_health", "set_device", "set_deviceCorner", "set_showWatched");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             playStation(scenario);
             scenario.onActivity(a -> {
@@ -113,6 +118,26 @@ public class SongChangeTest {
                 assertTrue("clock didn't catch up", !"stale".contentEquals(clock.getText()));
                 assertTrue("clock didn't restart", (boolean) Reach.field(a, "radioStageTickPending"));
             });
+            // Turned off from the website, Device status gives the clock its corner back at once (found 2026-12-30), and Time
+            // watched takes the places kept for a song that was never named along with its own line.
+            scenario.onActivity(a -> {
+                android.content.SharedPreferences prefs = Reach.prefs("worldtv");
+                prefs.edit().putString("set_health", "off").putString("set_device", "on").putString("set_deviceCorner", "top-right").commit();
+                Reach.call(a, "syncHealth");
+                Reach.call(a, "syncDevice");
+                assertEquals("beside the tile", android.view.Gravity.LEFT, clockSide(a));
+                prefs.edit().putString("set_device", "off").commit();
+                Reach.call(a, "syncDevice");
+                assertEquals("with the tile gone", android.view.Gravity.RIGHT, clockSide(a));
+                Object pane = Reach.call(a, "active");
+                Reach.set(pane, "track", null);
+                Reach.set(a, "songOf", "");
+                for (boolean on : new boolean[]{true, false}) {
+                    prefs.edit().putString("set_showWatched", on ? "on" : "off").commit();
+                    Reach.call(a, "watchedSet");
+                    assertEquals("Time watched " + (on ? "on" : "off"), on ? View.INVISIBLE : View.GONE, ((View) Reach.field(a, "nowTrack")).getVisibility());
+                }
+            });
             Reach.exitFullScreen(scenario);
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
         } finally {
@@ -120,8 +145,15 @@ public class SongChangeTest {
         }
     }
 
+    private static int clockSide(MainActivity a) {
+        int gravity = ((android.widget.FrameLayout.LayoutParams) ((View) Reach.field(a, "radioStageClock")).getLayoutParams()).gravity;
+        return gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
+    }
+
     @Test
     public void nothingMovesWhenTheSongChanges() {
+        Runnable setting = Reach.keep(Reach.prefs("worldtv"), "set_showWatched");
+        Reach.prefs("worldtv").edit().putString("set_showWatched", "on").commit(); // off until chosen
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
             assertTrue("no stations came", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(a, "shown")).isEmpty()));
@@ -134,7 +166,7 @@ public class SongChangeTest {
                 plays = Reach.waitFor(scenario, PanePlayers::playing, 12_000);
             }
             assertTrue("none of the list's first stations plays", plays);
-            stays(scenario, "under the preview", "nowTrack", "nowName", "nowMeta", "nowWatched", "hintsView");
+            stays(scenario, "under the preview", "nowTrack", "nowName", "nowMeta", "nowArtist", "nowWatched", "hintsView");
             // The song is above the "Listened …" line, right under the station's info (owner, 2026-12-28; it was below it).
             scenario.onActivity(a -> {
                 View info = (View) Reach.field(a, "nowMeta"), song = (View) Reach.field(a, "nowTrack"), listened = (View) Reach.field(a, "nowWatched");
@@ -146,27 +178,48 @@ public class SongChangeTest {
 
             scenario.onActivity(a -> Reach.call(a, "enterFullscreen"));
             assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "radioStage")).isShown()));
-            stays(scenario, "on the radio page", "radioStageTrack", "radioStageLogo", "radioStageName", "radioStageMeta", "radioStageClock");
-            stays(scenario, "in the info bar", "radioStageTrack", "infoName", "infoMeta", "infoHint");
-            // The bar lies over the page's bottom, clear of its last line, also when the page has shifted its 12 dp down.
+            stays(scenario, "on the radio page", "radioStageTrack", "radioStageLogo", "radioStageArtist", "radioStageLine", "radioStageName", "radioStageMeta", "radioStageWatched", "radioStageClock");
+            // The picture at the left, the words beside it, never under it, the song before the station (owner, 2026-12-29).
+            scenario.onActivity(a -> {
+                assertTrue("the page has no glow", ((View) Reach.field(a, "radioStage")).getBackground() instanceof StageGlow);
+                assertEquals("the artist", "Godspeed You! Black Emperor", shown(a, "radioStageArtist"));
+                View art = (View) ((View) Reach.field(a, "radioStageLogo")).getParent();
+                int[] picture = new int[2], word = new int[2];
+                art.getLocationInWindow(picture);
+                int below = 0;
+                for (String view : new String[]{"radioStageTrack", "radioStageArtist", "radioStageLine", "radioStageName", "radioStageMeta"}) {
+                    View v = (View) Reach.field(a, view);
+                    v.getLocationInWindow(word);
+                    assertTrue(view + " isn't beside the picture", word[0] >= picture[0] + art.getWidth()
+                            && word[1] >= picture[1] && word[1] + v.getHeight() <= picture[1] + art.getHeight());
+                    assertTrue(view + " starts at " + word[1] + ", what is over it ends at " + below, word[1] >= below);
+                    below = word[1] + v.getHeight();
+                }
+            });
+            stays(scenario, "in the info bar", "radioStageTrack", "infoHint");
+            // The bar lies over the page's bottom, clear of the picture, also when the page has shifted its 12 dp down.
             scenario.onActivity(a -> Reach.call(a, "showInfo"));
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             scenario.onActivity(a -> {
-                View clock = (View) Reach.field(a, "radioStageClock"), name = (View) Reach.field(a, "infoName");
+                View picture = (View) ((View) Reach.field(a, "radioStageLogo")).getParent(), name = (View) Reach.field(a, "infoHint");
+                // The keys alone: the page says everything the card would (owner, 2026-12-29: "duplicative").
+                assertTrue("a station has no keys", name.isShown());
+                assertFalse("a station has the card too", ((View) Reach.field(a, "infoCard")).isShown());
                 int[] at = new int[2], bar = new int[2];
-                clock.getLocationInWindow(at);
+                picture.getLocationInWindow(at);
                 name.getLocationInWindow(bar);
                 float dp = a.getResources().getDisplayMetrics().density;
-                float bottom = at[1] + clock.getHeight() - ((View) Reach.field(a, "radioStageCard")).getTranslationY() + 12 * dp;
-                assertTrue("the clock ends at " + bottom + ", the info bar starts at " + bar[1], bottom <= bar[1]);
+                float bottom = at[1] + picture.getHeight() - ((View) Reach.field(a, "radioStageBody")).getTranslationY() + 12 * dp;
+                assertTrue("the picture ends at " + bottom + ", the info bar starts at " + bar[1], bottom <= bar[1]);
                 // And about in the middle of the screen otherwise: at most twice as much room under it as over it.
                 View logo = (View) Reach.field(a, "radioStageLogo"), page = (View) Reach.field(a, "radioStage");
                 int[] top = new int[2];
                 logo.getLocationInWindow(top);
-                float over = top[1] - ((View) Reach.field(a, "radioStageCard")).getTranslationY(), under = page.getHeight() - bottom + 12 * dp;
+                float over = top[1] - ((View) Reach.field(a, "radioStageBody")).getTranslationY(), under = page.getHeight() - bottom + 12 * dp;
                 assertTrue("over it " + over + ", under it " + under, under <= 2 * over);
             });
         } finally {
+            setting.run();
             try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
                 scenario.onActivity(a -> Reach.call(a, "switchMode", false));
             }
@@ -176,12 +229,13 @@ public class SongChangeTest {
     /** Where these views are is the same after each song, and the song's line shows it. */
     private static void stays(ActivityScenario<MainActivity> scenario, String where, String songLine, String... views) {
         String first = null;
-        for (String song : SONGS) {
-            String line = song == null ? "hidden" : "♪  " + song;
+        for (int n = 0; n < SONGS.length; n++) {
+            String song = SONGS[n];
+            String line = song == null ? "hidden" : songLine.equals("radioStageTrack") ? ON_THE_PAGE[n] : "♪  " + ON_THE_PAGE[n];
             String at = null;
             for (int go = 0; go < 5 && at == null; go++) { // again if the station named a song of its own in between
                 scenario.onActivity(a -> {
-                    if (Arrays.asList(views).contains("infoName")) Reach.call(a, "showInfo"); // it goes by itself after a while
+                    if (Arrays.asList(views).contains("infoHint")) Reach.call(a, "showInfo"); // it goes by itself after a while
                     Object pane = Reach.call(a, "active");
                     Reach.set(pane, "track", "before"); // so this one always counts as a change
                     Reach.call(pane, "onMediaMetadataChanged", new MediaMetadata.Builder().setTitle(song).build());
@@ -205,8 +259,8 @@ public class SongChangeTest {
             int[] xy = new int[2];
             v.getLocationInWindow(xy);
             // The radio page shifts as a whole each minute, against burn-in: where things are within it counts.
-            View card = (View) Reach.field(a, "radioStageCard");
-            if (v.getParent() == card || v.getParent().getParent() == card) {
+            View card = (View) Reach.field(a, "radioStageBody");
+            if (inside(v, card)) {
                 xy[0] -= Math.round(card.getTranslationX());
                 xy[1] -= Math.round(card.getTranslationY());
             }
@@ -215,6 +269,11 @@ public class SongChangeTest {
                     .append(v.getHeight()).append("; ");
         }
         return b.toString();
+    }
+
+    private static boolean inside(View v, View page) {
+        for (Object up = v; up instanceof View; up = ((View) up).getParent()) if (up == page) return true;
+        return false;
     }
 
     private static String shown(MainActivity a, String songLine) {

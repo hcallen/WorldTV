@@ -81,7 +81,7 @@ public class PreviewProgramGapTest {
                 starts[0] = now + 6_000;
                 list(a, next[0] = new Guide.Program(starts[0], now + 3_600_000, "After the gap", "What it is about."));
                 Reach.call(a, "showPreviewProgram");
-                assertEquals("in a gap the line should take no room", View.GONE, line(a).getVisibility());
+                assertEquals("in a gap the line should take no room", View.GONE, ((View) line(a).getParent()).getVisibility());
             });
             boolean came = Reach.waitFor(scenario, a -> says(a, "After the gap"), 15_000);
             assertTrue("the line never came when the gap ended: " + Reach.read(scenario, PreviewProgramGapTest::state), came);
@@ -120,7 +120,7 @@ public class PreviewProgramGapTest {
     }
 
     private static TextView line(MainActivity a) {
-        return (TextView) Reach.field(a, "nowProgram");
+        return (TextView) Reach.field(a, "nowTitle");
     }
 
     private static Guide guide(MainActivity a) {
@@ -142,8 +142,7 @@ public class PreviewProgramGapTest {
     }
 
     /**
-     * Makes this the only program of what plays, in every guide of its stream; it needs a description, as without one
-     * there is no line. Put there as the Guide itself puts a file it has just read, so none is due and nothing is loaded
+     * Makes this the only program of what plays, in every guide of its stream. Put there as the Guide itself puts a file it has just read, so none is due and nothing is loaded
      * over it ({@link #listed} checks that).
      */
     private static void list(MainActivity a, Guide.Program program) {

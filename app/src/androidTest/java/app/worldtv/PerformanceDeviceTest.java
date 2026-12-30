@@ -84,7 +84,7 @@ public class PerformanceDeviceTest {
                 };
                 adapter.registerDataSetObserver(obs);
                 TextView row2Name = (TextView) Reach.field(list.getChildAt(2).getTag(), "name");
-                TextView row2Star = (TextView) Reach.field(list.getChildAt(2).getTag(), "star");
+                TextView row2Star = (TextView) Reach.field(list.getChildAt(2).getTag(), "badge");
                 TextWatcher watch = new TextWatcher() {
                     @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) { }
                     @Override public void onTextChanged(CharSequence s, int st, int b, int c) { unaffectedWrites.incrementAndGet(); }
@@ -96,18 +96,18 @@ public class PerformanceDeviceTest {
                     // 1. Switch playback from row 0 to row 1
                     Reach.call(a, "play", shown, 1, false);
                     checked[0] = list.getCheckedItemPosition();
-                    row0Name.set(((TextView) Reach.field(list.getChildAt(0).getTag(), "name")).getText().toString());
-                    row1Name.set(((TextView) Reach.field(list.getChildAt(1).getTag(), "name")).getText().toString());
+                    row0Name.set(Reach.playingName(list.getChildAt(0).getTag()));
+                    row1Name.set(Reach.playingName(list.getChildAt(1).getTag()));
 
                     // 2. Add & remove row 0 from a group (not row 2)
                     String groupName = "PerfTestGroup";
                     groups.add(groupName, false);
-                    starBefore.set(((TextView) Reach.field(list.getChildAt(0).getTag(), "star")).getText().toString());
+                    starBefore.set(((TextView) Reach.field(list.getChildAt(0).getTag(), "badge")).getText().toString());
                     Reach.call(a, "addToGroup", groupName, shown.get(0), -1);
-                    starAfterAdd.set(((TextView) Reach.field(list.getChildAt(0).getTag(), "star")).getText().toString());
+                    starAfterAdd.set(((TextView) Reach.field(list.getChildAt(0).getTag(), "badge")).getText().toString());
                     groups.toggle(groupName, shown.get(0), -1);
                     Reach.call(a, "groupsChanged", shown.get(0).key());
-                    starAfterRemove.set(((TextView) Reach.field(list.getChildAt(0).getTag(), "star")).getText().toString());
+                    starAfterRemove.set(((TextView) Reach.field(list.getChildAt(0).getTag(), "badge")).getText().toString());
 
                     // 3. Play a channel NOT in shown -> checked position must clear (no stale activated row)
                     Channel outside = new Channel(false, "outside.perf", "Outside");
@@ -126,13 +126,13 @@ public class PerformanceDeviceTest {
 
             assertEquals("adapter notifyDataSetChanged should not fire on playback or group mark updates", 0, adapterNotifies.get());
             assertEquals("unaffected row 2 should not have its text rewritten", 0, unaffectedWrites.get());
-            assertFalse("row 0 lost ▶", row0Name.get().startsWith("▶"));
-            assertTrue("row 1 gained ▶", row1Name.get().startsWith("▶"));
+            assertFalse("row 0 lost ▶", row0Name.get().startsWith("playing "));
+            assertTrue("row 1 gained ▶", row1Name.get().startsWith("playing "));
             assertEquals("row 1 checked", checked[2] + 1, checked[0]);
             assertEquals("checked item cleared when playing outside list", ListView.INVALID_POSITION, checked[1]);
-            assertEquals("row 0 started without 📁", "", starBefore.get());
-            assertEquals("row 0 gained 📁", "📁", starAfterAdd.get());
-            assertEquals("row 0 lost 📁 after removal", "", starAfterRemove.get());
+            assertFalse("row 0 started with 📁: " + starBefore.get(), starBefore.get().contains("📁"));
+            assertTrue("row 0 gained no 📁: " + starAfterAdd.get(), starAfterAdd.get().contains("📁"));
+            assertEquals("row 0 after removal", starBefore.get(), starAfterRemove.get());
         }
     }
 
@@ -231,10 +231,10 @@ public class PerformanceDeviceTest {
                         int c0 = 0 - guideList.getFirstVisiblePosition();
                         int c1 = 1 - guideList.getFirstVisiblePosition();
                         if (c0 >= 0 && c0 < guideList.getChildCount()) {
-                            zapRow0.set(((TextView) Reach.field(guideList.getChildAt(c0).getTag(), "name")).getText().toString());
+                            zapRow0.set(Reach.playingName(guideList.getChildAt(c0).getTag()));
                         }
                         if (c1 >= 0 && c1 < guideList.getChildCount()) {
-                            zapRow1.set(((TextView) Reach.field(guideList.getChildAt(c1).getTag(), "name")).getText().toString());
+                            zapRow1.set(Reach.playingName(guideList.getChildAt(c1).getTag()));
                         }
                     } finally {
                         guideAdapter.unregisterDataSetObserver(obs);
@@ -245,8 +245,8 @@ public class PerformanceDeviceTest {
             }
             assertEquals("program arrival should not trigger a full fillGuide() rebuild", fills[0], fills[1]);
             assertEquals("zapping in Guide should not notifyDataSetChanged", 0, guideNotifyOnZap[0]);
-            assertFalse("row 0 lost ▶ in Guide", zapRow0.get().startsWith("▶"));
-            assertEquals("row 1 gained ▶ in Guide", "▶  " + tunedName.get(), zapRow1.get());
+            assertFalse("row 0 lost ▶ in Guide", zapRow0.get().startsWith("playing "));
+            assertEquals("row 1 gained ▶ in Guide", "playing " + tunedName.get(), zapRow1.get());
         }
     }
 
@@ -334,11 +334,11 @@ public class PerformanceDeviceTest {
                 Reach.call(a, "exitFullscreen");
             });
 
-            assertEquals("♪  Tate Mcrae — Housewife", songText.get());
+            assertEquals("Housewife", songText.get());
             assertEquals("music spot should make song visible", android.view.View.VISIBLE, visibilities[0]);
-            assertEquals("album artwork should be loaded on radio stage", artUrl + "@400", artTag.get());
+            assertEquals("album artwork should be loaded on radio stage", artUrl + "@" + MainActivity.RADIO_ART_PX, artTag.get());
             assertEquals("station liner should hide song without shifting layout", android.view.View.INVISIBLE, visibilities[1]);
-            assertEquals("station liner should revert to station logo", stationLogo + "@400", linerTag.get());
+            assertEquals("station liner should revert to station logo", stationLogo + "@" + MainActivity.RADIO_ART_PX, linerTag.get());
         }
     }
 

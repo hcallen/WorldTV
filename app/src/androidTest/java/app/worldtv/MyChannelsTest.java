@@ -68,7 +68,7 @@ public class MyChannelsTest {
     }
 
     /**
-     * Owner (2026-12-18): a stream of your own can go in groups too. Hold OK in My channels opens its groups, as in
+     * Owner (2026-12-18): a stream of your own can go in groups too. Hold OK in My channels opens its options, as in
      * every other list, with taking it out of My channels as one of the choices (before, Hold OK there removed it).
      */
     @Test
@@ -94,13 +94,13 @@ public class MyChannelsTest {
                         });
                         assertTrue(list + " never opened", Reach.waitFor(scenario, a -> "Test own stream".equals(highlighted(a))));
                         scenario.onActivity(a -> {
-                            assertTrue("the keys: " + text(a), text(a).contains(KeyHints.lines(I18n.t("Hold OK  ·  change its groups or remove it")).toString()));
+                            assertTrue("the keys: " + text(a), text(a).contains("Hold OK Add or remove from group"));
                             Reach.call(a, "longPressRow", position(a, "Test own stream"));
                             assertTrue("Hold OK should open its groups", (boolean) Reach.call(a, "listPickerShowing"));
                             List<String[]> items = (List<String[]>) Reach.field(a, "listPickerItems");
+                            assertTrue("taking it out of " + list + ": " + labels(items), labels(items).contains("Remove from " + list));
                             String rows = labels(items);
                             assertTrue("its groups: " + rows, rows.contains("☐  " + group));
-                            assertTrue("taking it out of " + list + ": " + rows, rows.contains("Remove from " + list));
                             choose(a, items, "☐  " + group);
                             List<Channel> in = ((ChannelGroups) Reach.field(a, "channelGroups")).list(group, radio);
                             assertEquals("the group should hold it", 1, in.size());
@@ -110,6 +110,9 @@ public class MyChannelsTest {
                             Reach.call(a, "longPressRow", position(a, "Test own stream"));
                             items = (List<String[]>) Reach.field(a, "listPickerItems");
                             assertTrue("now in the group: " + labels(items), labels(items).contains("☑  " + group));
+                            Reach.call(a, "hideListPicker");
+                            Reach.call(a, "longPressRow", position(a, "Test own stream"));
+                            items = (List<String[]>) Reach.field(a, "listPickerItems");
                             choose(a, items, "Remove from " + list);
                         });
                         assertTrue("it should leave " + list, Reach.waitFor(scenario, a -> position(a, "Test own stream") < 0));
@@ -161,7 +164,7 @@ public class MyChannelsTest {
     }
 
     private static String text(MainActivity a) {
-        return ((android.widget.TextView) Reach.field(a, "hintsView")).getText().toString();
+        return Reach.words(a, "hintsView");
     }
 
     /** Its row in the list, or -1. */

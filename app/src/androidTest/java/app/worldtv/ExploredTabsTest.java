@@ -146,6 +146,7 @@ public class ExploredTabsTest {
                 Reach.call(a, "showExploredGlobe");
             });
             assertTrue("the globe never opened from Stats", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 30_000));
+            assertEquals("the globe's own keys over Stats' globe", View.GONE, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "globeKeys")).getVisibility()));
             // Hold OK zooms in here too, as on the globe itself (owner, 2026-12-21); the keys say what it does next.
             scenario.onActivity(a -> ((View) Reach.field(a, "globe")).requestFocus());
             assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.call(Reach.field(a, "globe"), "turning"), 10_000));
@@ -173,7 +174,7 @@ public class ExploredTabsTest {
         }
     }
 
-    /** Only the open tab shows its name: the highlighted one's is in the keys under the list, as on the main page. */
+    /** Only the open tab shows its name: a closed one's is in the keys under the list while it has the highlight, the open one's isn't repeated there (owner, 2026-12-29). */
     @Test
     public void theHighlightedTabIsNamedInTheKeys() {
         Reach.prefs("worldtv").edit().putString("set_lang", "en").commit();
@@ -184,14 +185,17 @@ public class ExploredTabsTest {
             });
             assertTrue("the panel's tabs never laid out", Reach.waitFor(scenario, a -> laidOut(tabs(a))));
             String radio = MainActivity.kindIcon(true) + " " + I18n.t("Radio");
-            String[] keys = new String[2];
+            String[] keys = new String[3];
             scenario.onActivity(a -> {
                 TextView text = (TextView) Reach.field(a, "exploredKeysText");
+                assertTrue("the open tab can't take the highlight", tabs(a).getChildAt(0).requestFocus());
+                keys[2] = text.getText().toString();
                 keys[0] = text.getText().toString();
                 assertTrue("the Radio tab can't take the highlight", tabs(a).getChildAt(2).requestFocus());
                 keys[1] = text.getText().toString();
                 Reach.set(a, "globeFromStats", false);
             });
+            assertTrue("the open tab names itself, the keys repeat it: " + keys[2], !keys[2].replace('\u00A0', ' ').contains(I18n.t("TV and radio")));
             assertTrue("Radio is named before it has the highlight: " + keys[0], !keys[0].contains(radio));
             assertTrue("the highlighted Radio tab isn't named in the keys: " + keys[1], keys[1].replace('\u00A0', ' ').contains(radio));
         }
@@ -221,8 +225,9 @@ public class ExploredTabsTest {
         for (int i = 0; i < tabs.getChildCount(); i++) {
             Layout l = ((TextView) tabs.getChildAt(i)).getLayout();
             if (l == null || tabs.getChildAt(i).isLayoutRequested()) return false;
+            assertTrue("tab " + i + " opened from nothing", tabs.getChildAt(i).getWidth() > 0);
         }
-        return true;
+        return Reach.atRest(tabs);
     }
 
     /** The menu language whose open tab is the widest, measured in the tabs' own type. */

@@ -39,7 +39,7 @@ public class RecentlyAddedDeviceTest {
     public void keep() {
         PrimeClock.reset();
         putBack.add(Reach.keepPlays());
-        putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang", "set_hideFailed", "set_hideGeo", "set_refreshHours", "set_primeTime", "set_newDays"));
+        putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang", "set_hideFailed", "set_hideGeo", "set_refreshHours", "set_primeTime", "set_newDays", "set_rowBadge"));
         putBack.add(Reach.keep(Reach.prefs("worldtv_state"), "last", "primeOnly", "addedOnly", "browseCountry", "browseCategory",
                 "guideCountry", "guideCategory", "radioCountry", "radioGenre"));
         Reach.startOnTheMenu();
@@ -249,10 +249,9 @@ public class RecentlyAddedDeviceTest {
                 assertEquals("every one of them", added, Reach.shown(a).size());
                 assertTrue("lit", Reach.chip(a, "browseCountryRow", "added").isSelected());
                 assertTrue("the highlight stays on it", Reach.chip(a, "browseCountryRow", "added").isFocused());
-                assertTrue(text(a, "middleTitle"), text(a, "middleTitle").endsWith("Recently added"));
-                assertTrue("what it lists: " + text(a, "hintsView"), text(a, "hintsView").contains(NOTE));
+                assertFalse("no note in the hints (owner, 2026-12-29): " + Reach.words(a, "hintsView"), Reach.words(a, "hintsView").contains(NOTE));
                 Reach.chip(a, "browseCountryRow", "prime").requestFocus();
-                assertFalse("only with the highlight on it", text(a, "hintsView").contains(NOTE));
+                assertFalse("only with the highlight on it", Reach.words(a, "hintsView").contains(NOTE));
             });
             // The pop-up starts with it, and turning it off there turns it off here.
             scenario.onActivity(a -> {
@@ -263,7 +262,7 @@ public class RecentlyAddedDeviceTest {
                 assertTrue(allAdded(picks));
                 assertEquals(Arrays.asList("country", "category", "lang", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "splitPickerFilterRow")).subList(0, 5));
                 Reach.chip(a, "splitPickerFilterRow", "added").requestFocus();
-                assertTrue(text(a, "splitPickerKeys"), text(a, "splitPickerKeys").contains(NOTE));
+                assertFalse("no note in the pop-up (owner, 2026-12-29): " + text(a, "splitPickerKeys"), text(a, "splitPickerKeys").contains(NOTE));
                 press(a, "splitPickerFilterRow", "added");
                 assertFalse(allAdded(picks));
                 Reach.call(a, "hideSplitPicker");
@@ -291,7 +290,7 @@ public class RecentlyAddedDeviceTest {
                 assertEquals(Arrays.asList("country", "category", "lang", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "guideFilters")).subList(0, 5));
                 press(a, "guideFilters", "added");
                 assertTrue(allAdded(Reach.guideChannels(a)));
-                assertTrue(text(a, "guideKeys"), text(a, "guideKeys").contains(NOTE));
+                assertFalse(text(a, "guideKeys"), text(a, "guideKeys").contains(NOTE));
                 Reach.call(a, "closePage");
                 Reach.call(a, "showGlobe", "US");
             });
@@ -302,7 +301,7 @@ public class RecentlyAddedDeviceTest {
                 for (Channel c : ((TvRepository) Reach.field(a, "tv")).data().all) if (c.added) expected.merge(c.country, 1, Integer::sum);
                 assertEquals(expected, Reach.field(a, "globeCounts"));
                 Reach.chip(a, "globeFilterRow", "added").requestFocus();
-                assertTrue(text(a, "globeKeys"), text(a, "globeKeys").contains(NOTE));
+                assertFalse(text(a, "globeKeys"), text(a, "globeKeys").contains(NOTE));
                 press(a, "globeFilterRow", "added");
                 assertFalse(expected.equals(Reach.field(a, "globeCounts")));
                 Reach.call(a, "hideGlobe");
@@ -456,8 +455,7 @@ public class RecentlyAddedDeviceTest {
 
     /** The number an entry of a filter's list shows, or -1 for none. */
     private static int number(String[] item) {
-        for (String part : item[1].split("·")) if (part.trim().matches("\\d+")) return Integer.parseInt(part.trim());
-        return -1;
+        return item.length > 3 && !item[3].isEmpty() ? Integer.parseInt(item[3]) : -1;
     }
 
 
@@ -658,6 +656,7 @@ public class RecentlyAddedDeviceTest {
                     int at = i;
                     scenario.onActivity(a -> ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(at).requestFocus());
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                    assertTrue("the row never came to rest", Reach.waitFor(scenario, a -> Reach.atRest((ViewGroup) Reach.field(a, "globeFilterRow"))));
                     scenario.onActivity(a -> {
                         ViewGroup row = (ViewGroup) Reach.field(a, "globeFilterRow");
                         float least = 100 * a.getResources().getDisplayMetrics().density; // "Recently added" is about that wide
@@ -751,7 +750,7 @@ public class RecentlyAddedDeviceTest {
 
     /**
      * What the last update added has 🆕 at the end of its line (owner, 2026-12-20) only in a channel's list of streams,
-     * at the stream that came with it. The lists of channels and stations have neither icon (owner's choice the same
+     * at the stream that came with it, and only while Channel details tell of it, whatever the filter (owner, 2026-12-30: "always controlled by the channel / guide details"). The lists of channels and stations have neither icon (owner's choice the same
      * day, after trying them there), nor has the Guide's channel column (owner, 2026-12-21).
      */
     /** New in the Guide: a row tied to one of its channel's streams goes by that stream, by what the test added. */
@@ -790,6 +789,12 @@ public class RecentlyAddedDeviceTest {
                     break;
                 }
                 assertNotNull("a new channel with several streams", several);
+                SettingsModel details = (SettingsModel) Reach.field(a, "settingsModel");
+                for (boolean filter : new boolean[]{true, false}) {
+                    Reach.call(a, "setAddedOnly", filter);
+                    for (int i = 0; i < several.sources.size(); i++) assertFalse("not chosen, filter " + filter, streamRow(a, several, i).contains("🆕"));
+                }
+                assertTrue(details.set("rowBadge.new", "on"));
                 for (int i = 0; i < several.sources.size(); i++) {
                     String row = streamRow(a, several, i);
                     assertEquals(row, newStreams.contains(several.sources.get(i).url), row.endsWith("  ·  🆕"));
@@ -797,6 +802,7 @@ public class RecentlyAddedDeviceTest {
                 Channel old = null;
                 for (Channel c : shown) if (!c.added && c.sources.size() > 1) old = c;
                 if (old != null) for (int i = 0; i < old.sources.size(); i++) assertFalse(streamRow(a, old, i), streamRow(a, old, i).contains("🆕"));
+                assertTrue(details.set("rowBadge.new", "off"));
             });
 
             // The Guide: no icon, on new channels as on the others.
@@ -946,6 +952,7 @@ public class RecentlyAddedDeviceTest {
                     int at = i;
                     scenario.onActivity(a -> ((ViewGroup) Reach.field(a, row)).getChildAt(at).requestFocus());
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                    assertTrue("the row never came to rest", Reach.waitFor(scenario, a -> Reach.atRest((ViewGroup) Reach.field(a, row))));
                     scenario.onActivity(a -> {
                         ViewGroup chips = (ViewGroup) Reach.field(a, row);
                         View scroll = (View) chips.getParent();

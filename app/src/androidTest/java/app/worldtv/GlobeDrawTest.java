@@ -212,7 +212,7 @@ public class GlobeDrawTest {
     }
 
     /**
-     * Every country with room for it says its time, whatever the time there, all in white: amber, for prime time, only
+     * Every country with room for it says its time, whatever the time there, all in white: teal, for prime time, only
      * means something with its filter on (owner, 2026-12-20; until then only prime time's and the chosen one had a time).
      */
     @Test
@@ -231,7 +231,7 @@ public class GlobeDrawTest {
     }
 
     /**
-     * With the Prime time filter on, only the times within its hours show, in amber, and the chosen country's whatever its
+     * With the Prime time filter on, only the times within its hours show, in teal, and the chosen country's whatever its
      * time (owner, 2026-12-20).
      */
     @Test
@@ -242,7 +242,7 @@ public class GlobeDrawTest {
             g.setPrimeTimesOnly(true);
             assertEquals("8 to 11 PM, and Colombia, chosen", Arrays.asList("18:30", "20:30"), times(texts(g)));
             Map<String, Integer> inks = inks(g);
-            assertEquals("Brazil's in amber", hex(Palette.RADIO), hex(inks.get("20:30")));
+            assertEquals("Brazil's in teal", hex(Palette.RADIO), hex(inks.get("20:30")));
             assertEquals("Colombia's, chosen, not in prime time", hex(Color.WHITE), hex(inks.get("18:30")));
             g.setPrimeTimesOnly(false);
             assertEquals("off: all of them", Arrays.asList("18:30", "19:30", "20:30"), times(texts(g)));

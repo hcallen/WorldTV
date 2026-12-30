@@ -15,28 +15,24 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe, with the United States selected and the filters above it" width="100%"><br><b>Globe:</b> Hop from country to country to see its channels</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-time-zones.jpg" alt="The globe with time zones and the Prime time filter on: Each country in its time zone&#x27;s color, and the local time where it is prime time" width="100%"><br><b>Time zones and prime time:</b> The globe as a time zone map, with the local time where it's prime time now</td>
+<td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: Channels down the side and their programs along a timeline, with a line at the time it is now" width="100%"><br><b>Guide:</b> What's on now, how long it still lasts, and what's next</td>
+<td width="50%" valign="top"><img src="docs/screenshots/filters.jpg" alt="Search &amp; browse with the country and category filters in use, and the matching channels below" width="100%"><br><b>Filters:</b> Narrow the list by country, category, language or prime time, and see how many channels match</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: Channels down the side and their programs along a timeline, with the current one partly filled in" width="100%"><br><b>Guide:</b> What's on now, how far along it is, and what's next</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe with time zones: Each country in its time zone's color with its local time, and the United States selected" width="100%"><br><b>Globe:</b> Hop from country to country to see its channels, with the local time in each</td>
 <td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br><b>Multi-view:</b> Watch up to 4 channels at once</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a wildlife channel with captions, with stream health shown in a corner" width="100%"><br><b>Full-screen options:</b> Add a stream, change the channel, set the quality and captions, manage groups and show stream health</td>
-<td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br><b>Radio Now Playing:</b> The station's artwork, the song playing and a clock</td>
+<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a wildlife channel" width="100%"><br><b>Full-screen options:</b> Add a stream, change the channel, quality or captions, manage groups and set a sleep timer</td>
+<td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing page with the song, its artist and the station" width="100%"><br><b>Radio Now Playing:</b> The song and its artist beside the artwork, in a glow of its color</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
+<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of nature channels, with a wildlife channel playing in the preview" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
+<td width="50%" valign="top"><img src="docs/screenshots/rows.jpg" alt="The Channel badge pop-up, with a switch for each detail and an example of the badge" width="100%"><br><b>Rows your way:</b> Choose what each channel's row shows, and in which order</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><img src="docs/screenshots/stats.jpg" alt="The Stats page with the yearly recap, a 14-day chart and habits" width="100%"><br><b>Stats:</b> Your yearly recap, a 14-day chart and streaks</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br><b>Companion website:</b> Stats, settings and backups from a phone or computer</td>
-<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings:</b> Grouped into sections</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>14 menu languages:</b> The whole app translated, country names included</td>
-<td width="50%"></td>
 </tr>
 </table>
 
@@ -45,7 +41,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 ### Watching and listening
 - **Live TV:** Thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), from news and sports to movies, music and local stations.
 - **Radio:** Tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the song with its album art, the station's logo and a clock.
-- **Live preview:** Watch or listen beside the list while you look for something else. It shows what's on now, and how many times and for how long you've watched it; the Guide does too.
+- **Live preview:** Watch or listen beside the list while you look for something else. It shows what's on now and, if you like, how many times and for how long you've watched it; the Guide does too.
 - **Channel surfing:** Go up and down the list in full screen. Broken channels are skipped.
 - **Multi-view:** Watch up to 4 channels, or different streams of one channel, at once in the layout you like, or open a whole group with one press. They keep playing in the preview when you go back to the list.
 - **Several streams per channel:** Choose by name and quality, and switch anytime.
@@ -60,7 +56,8 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 
 ### Finding things
 - **Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
-- **Guide:** What's on now, how far along it is and what's next, up to three days ahead, with descriptions. Search it by program or channel.
+- **Guide:** What's on now, how long it still lasts and what's next, up to three days ahead, with descriptions. Search it by program or channel.
+- **Rows your way:** Choose what the lists and the Guide show with each channel, such as its flag, language, category or quality, and in which order.
 - **Globe:** Spin a 3D globe and explore channels and stations country by country, with the same filters.
 - **Time zones:** Turn the globe into a time zone map, with the local time in each country and the real zones inside the big ones.
 - **Popular worldwide:** The most listened-to radio stations.
@@ -72,17 +69,17 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **My channels / My stations:** Add stream links, or whole `.m3u` and `.pls` playlists.
 
 ### Made for a remote
-- **Key hints** on screen, so you always know what each button does.
+- **Key hints** on screen for what isn't obvious, with a switch to hide them.
 - **Jump by letter** through long lists, which are sorted A–Z.
 - **More room for the list:** The menu folds to a slim row of icons while you browse.
-- **Easy on the eyes:** Clear white icons, and logos on a background that keeps them readable.
+- **Easy on the eyes:** Clear line icons, and each logo on a tile that suits it. Channels without a logo show their initials.
 - **Light and fast:** An app of about 2 MB that runs well on small streaming sticks.
 - **Low memory mode:** Loads less of a stream ahead on TVs with little memory.
 
 ### Stats, languages and more
 - **Stats:** Time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
 - **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
-- **Companion website:** Change settings, add channels, see stats, and save or restore backups from a phone or computer on your home network. Turn it on in **Settings → Companion website**, scan the QR code to open it, and enter the code shown on the TV.
+- **Companion website:** Change settings, add channels, see stats, and save or restore backups from a phone or computer on your home network. Enable it in **Settings → Companion website**, scan the QR code to open it, and enter the code shown on the TV.
 - **Sync with another TV:** Copy your settings, groups and channels between TVs on your home network.
 - **Updates** from inside the app, keeping your settings and lists.
 - **Private:** No accounts, ads or tracking.
@@ -164,7 +161,6 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 - Country and time zone borders: [Natural Earth](https://www.naturalearthdata.com) shapes (public domain), simplified for the globe
 - Time zones: The [IANA Time Zone Database](https://www.iana.org/time-zones) (public domain)
 - Country names in other languages: Android's built-in locale data (CLDR)
-- Icons: Google's [Material icons](https://github.com/google/material-design-icons) (Apache 2.0)
 - Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3) (Apache 2.0)
 - MP2 sound on TVs without a decoder for it: [FFmpeg](https://ffmpeg.org) (LGPL 2.1), built by [tools/build_ffmpeg_decoder.sh](tools/build_ffmpeg_decoder.sh)
 - QR code of the companion website's address: Project Nayuki's [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT)

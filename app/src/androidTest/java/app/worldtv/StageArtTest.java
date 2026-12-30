@@ -41,10 +41,13 @@ public class StageArtTest {
 
     /** Where each of the radio page's parts lies in its card, and the card's size (the minute's drift aside). */
     private static String places(MainActivity a) {
-        android.view.ViewGroup card = (android.view.ViewGroup) Reach.field(a, "radioStageCard");
+        android.view.ViewGroup card = (android.view.ViewGroup) Reach.field(a, "radioStageBody");
         StringBuilder out = new StringBuilder(card.getWidth() + "x" + card.getHeight() + "@" + card.getLeft() + "," + card.getTop());
-        for (int i = 0; i < card.getChildCount(); i++) {
-            View v = card.getChildAt(i);
+        java.util.List<View> parts = new java.util.ArrayList<>();
+        for (int i = 0; i < card.getChildCount(); i++) parts.add(card.getChildAt(i));
+        android.view.ViewGroup words = (android.view.ViewGroup) ((View) Reach.field(a, "radioStageName")).getParent();
+        for (int i = 0; i < words.getChildCount(); i++) parts.add(words.getChildAt(i));
+        for (View v : parts) {
             out.append(" | ").append(v.getLeft()).append(',').append(v.getTop()).append(' ').append(v.getWidth()).append('x').append(v.getHeight());
         }
         return out.toString();
@@ -60,7 +63,7 @@ public class StageArtTest {
     private static boolean artShown(MainActivity a) {
         ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
         String artwork = (String) Reach.field(Reach.call(a, "active"), "trackArtwork");
-        return artwork != null && ImageLoader.key(artwork, 400).equals(art.getTag())
+        return artwork != null && ImageLoader.key(artwork, MainActivity.RADIO_ART_PX).equals(art.getTag())
                 && art.getDrawable() instanceof android.graphics.drawable.BitmapDrawable && art.getWidth() > 0 && !art.isLayoutRequested();
     }
 
@@ -77,7 +80,7 @@ public class StageArtTest {
                 scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(station), 0, true));
                 // The page as it first settles, with the station's picture, before any song's art.
                 assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> {
-                    View card = (View) Reach.field(a, "radioStageCard");
+                    View card = (View) Reach.field(a, "radioStageBody");
                     return card.isShown() && card.getHeight() > 0 && !card.isLayoutRequested();
                 }));
                 first = Reach.read(scenario, StageArtTest::places);
@@ -112,7 +115,7 @@ public class StageArtTest {
             scenario.onActivity(a -> assertNull("the faded picture is still held",
                     ((ImageView) Reach.field(a, "radioStageLogoBefore")).getDrawable()));
             // Nothing on the page moved when the art gave way to the station's picture (owner, 2026-12-17).
-            assertTrue("the page never settled", Reach.waitFor(scenario, a -> !((View) Reach.field(a, "radioStageCard")).isLayoutRequested()));
+            assertTrue("the page never settled", Reach.waitFor(scenario, a -> !((View) Reach.field(a, "radioStageBody")).isLayoutRequested()));
             scenario.onActivity(a -> assertEquals("the radio page moved when the art changed", placesBefore[0], places(a)));
             Reach.exitFullScreen(scenario);
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
@@ -132,7 +135,7 @@ public class StageArtTest {
             scenario.onActivity(a -> Reach.call(a, "loadRadioArt", Reach.field(a, "radioStageLogo"), plain, gone));
             assertTrue("the icon never came", Reach.waitFor(scenario, a -> {
                 ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
-                return ImageLoader.key(gone, 400).equals(art.getTag()) && art.getDrawable() instanceof GlyphDrawable;
+                return ImageLoader.key(gone, MainActivity.RADIO_ART_PX).equals(art.getTag()) && art.getDrawable() instanceof GlyphDrawable;
             }, 20_000));
             scenario.onActivity(a -> {
                 ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
@@ -145,7 +148,7 @@ public class StageArtTest {
     /** The station's picture once it has loaded, its size known. */
     private static boolean stationPictureShown(MainActivity a, Channel c) {
         ImageView art = (ImageView) Reach.field(a, "radioStageLogo");
-        return ImageLoader.key(c.logo, 400).equals(art.getTag()) && art.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
+        return ImageLoader.key(c.logo, MainActivity.RADIO_ART_PX).equals(art.getTag()) && art.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
                 && art.getWidth() > 0 && !art.isLayoutRequested();
     }
 
@@ -184,5 +187,102 @@ public class StageArtTest {
             Reach.exitFullScreen(scenario);
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
         }
+    }
+
+    /**
+     * Owner (2026-12-29, "the gray background is drab"; the first of five mock-ups): the page glows in the picture's
+     * own colour, the app's blue for the icon in place of one, and changes along with the picture. A square in one
+     * stands in for a station's picture, so the colour to expect is known; the station names no song, whose art would take
+     * the square's place.
+     */
+    @Test
+    public void thePageGlowsInItsPicturesColour() throws java.io.IOException {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serve("hls/muxed", workers);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Channel station = new Channel(true, "glow-test", "Glow test");
+            station.sources.add(PanePlayers.channel(server, "glow-test", "Glow test", "index.m3u8").sources.get(0));
+            scenario.onActivity(a -> {
+                Reach.call(a, "switchMode", true);
+                Reach.call(a, "play", Collections.singletonList(station), 0, true);
+            });
+            assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "radioStage")).isShown()
+                    && ((ImageView) Reach.field(a, "radioStageLogo")).getDrawable() instanceof GlyphDrawable));
+            assertEquals("without a picture", 0xFF1C4F80, glow(scenario));
+            picture(scenario, 0xFF339900);
+            assertTrue("the glow never became the picture's green: " + Integer.toHexString(glow(scenario)),
+                    Reach.waitFor(scenario, a -> ((StageGlow) Reach.field(a, "radioStageGlow")).color() == 0xFF339900, 5_000));
+            picture(scenario, 0xFF808080);
+            assertTrue("a grey picture keeps the last one's colour: " + Integer.toHexString(glow(scenario)),
+                    Reach.waitFor(scenario, a -> ((StageGlow) Reach.field(a, "radioStageGlow")).color() == 0xFF1C4F80, 5_000));
+            // Left in the middle of a change: back on the page, it is the new picture's.
+            scenario.onActivity(a -> {
+                show(a, 0xFF990033);
+                Reach.call(a, "exitFullscreen");
+            });
+            assertEquals("after leaving in the middle of the fade", 0xFF990033, glow(scenario));
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    private static int glow(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> ((StageGlow) Reach.field(a, "radioStageGlow")).color());
+    }
+
+    private static void picture(ActivityScenario<MainActivity> scenario, int color) {
+        scenario.onActivity(a -> show(a, color));
+    }
+
+    private static void show(MainActivity a, int color) {
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888);
+        b.eraseColor(color);
+        ((ImageView) Reach.field(a, "radioStageLogo")).setImageDrawable(new android.graphics.drawable.BitmapDrawable(a.getResources(), b));
+        Reach.call(a, "fitStageArt");
+    }
+
+    /** The clock is at the top right, and goes to the top left while Stream health or Device status is there. */
+    @Test
+    public void theClockKeepsOutOfTheReadingsCorners() {
+        Runnable[] back = {Reach.keep(Reach.prefs("worldtv"), "set_health"), Reach.keep(Reach.prefs("worldtv"), "set_healthCorner"),
+                Reach.keep(Reach.prefs("worldtv"), "set_device"), Reach.keep(Reach.prefs("worldtv"), "set_deviceCorner")};
+        Reach.prefs("worldtv").edit().putString("set_health", "off").putString("set_healthCorner", "top-right")
+                .putString("set_device", "off").putString("set_deviceCorner", "top-left").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                Reach.call(a, "switchMode", true);
+                Reach.call(a, "play", Collections.singletonList(station("clock-test", "Clock test", "zc185")), 0, true);
+            });
+            assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "radioStage")).isShown()));
+            clockAt(scenario, "with no readings", false, true);
+            readings(scenario, "set_health", "on");
+            clockAt(scenario, "with Stream health at the top right", true, true);
+            readings(scenario, "set_device", "on");
+            clockAt(scenario, "with both at the top", false, false);
+            readings(scenario, "set_health", "off");
+            clockAt(scenario, "with Device status at the top left", false, true);
+            Reach.exitFullScreen(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        } finally {
+            for (Runnable each : back) each.run();
+        }
+    }
+
+    private static void readings(ActivityScenario<MainActivity> scenario, String key, String value) {
+        Reach.prefs("worldtv").edit().putString(key, value).commit();
+        scenario.onActivity(a -> Reach.call(a, "syncReadings"));
+    }
+
+    private static void clockAt(ActivityScenario<MainActivity> scenario, String when, boolean left, boolean top) {
+        assertTrue("the clock isn't at the " + (top ? "top " : "bottom ") + (left ? "left " : "right ") + when, Reach.waitFor(scenario, a -> {
+            View clock = (View) Reach.field(a, "radioStageClock"), page = (View) Reach.field(a, "radioStage");
+            android.graphics.Rect at = Reach.place(clock);
+            for (String tile : new String[]{"healthTile", "deviceTile"}) {
+                View v = (View) Reach.field(a, tile);
+                if (v.isShown() && android.graphics.Rect.intersects(at, Reach.place(v))) return false;
+            }
+            return clock.isShown() && !clock.isLayoutRequested() && at.centerX() < page.getWidth() / 2 == left && at.centerY() < page.getHeight() / 2 == top;
+        }, 5_000));
     }
 }

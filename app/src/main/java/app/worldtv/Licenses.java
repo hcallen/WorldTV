@@ -10,7 +10,7 @@ final class Licenses {
     /** What each is for, a name in every language alike, and its file in assets/licenses. */
     static final String[][] ALL = {
             {"WorldTV (PolyForm Noncommercial 1.0.0)", "worldtv.txt"},
-            {"AndroidX, Media3, Material icons, Guava, Kotlin, JSpecify (Apache 2.0)", "apache-2.0.txt"},
+            {"AndroidX, Media3, Guava, Kotlin, JSpecify (Apache 2.0)", "apache-2.0.txt"},
             {"FFmpeg (LGPL 2.1)", "ffmpeg-lgpl-2.1.txt"},
             {"QR Code generator (MIT)", "qr-code-generator-mit.txt"}};
 

@@ -10,7 +10,7 @@ import static org.junit.Assert.*;
 /** The Guide's time line keeps what it works out between frames, and is drawn again only when it looks different. */
 public class DrawingCacheTest {
     /** Two hours on a time line 720 pixels wide: one pixel is ten seconds. */
-    private static final long SPAN = 7_200_000L, FROM = 1_765_000_000_000L, HOUR = 3_600_000L;
+    private static final long SPAN = 7_200_000L, FROM = 1_765_000_020_000L /* a whole minute */, HOUR = 3_600_000L;
     private static final int WIDTH = 720;
 
     /** One program on from an hour before the left edge until an hour in, the next until an hour past the right edge. */
@@ -75,28 +75,26 @@ public class DrawingCacheTest {
         assertEquals(2, fit.calls.size());
     }
 
+    /** The line stands at whole minutes (2026-12-30), so the Guide's 30 s tick draws nothing in between. */
     @Test
-    public void lessThanAPixelLaterIsNotDrawnAgain() {
+    public void withinItsMinuteTheLineIsNotDrawnAgain() {
         long drawn = FROM + 10 * 60_000; // ten minutes in, the first program still on
-        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn));
-        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 1));
-        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 5_000)); // half a pixel
-        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 9_000));
-        assertTrue(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 10_000)); // a whole pixel
-        assertTrue(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 30_000)); // the Guide's 30 s tick
-        // The header has no programs: the same holds for its line.
-        assertFalse(GuideDrawing.nowMoved(null, FROM, SPAN, WIDTH, drawn, drawn + 5_000));
-        assertTrue(GuideDrawing.nowMoved(null, FROM, SPAN, WIDTH, drawn, drawn + 12_000));
+        for (Guide.Program[] programs : new Guide.Program[][]{PROGRAMS, null}) { // the header has none
+            assertFalse(GuideDrawing.nowMoved(programs, FROM, SPAN, WIDTH, drawn, drawn));
+            assertFalse(GuideDrawing.nowMoved(programs, FROM, SPAN, WIDTH, drawn, drawn + 30_000));
+            assertFalse(GuideDrawing.nowMoved(programs, FROM, SPAN, WIDTH, drawn, drawn + 59_999));
+            assertTrue(GuideDrawing.nowMoved(programs, FROM, SPAN, WIDTH, drawn, drawn + 60_000));
+            assertTrue("one second later, in the next minute", GuideDrawing.nowMoved(programs, FROM, SPAN, WIDTH, drawn + 59_500, drawn + 60_500));
+        }
     }
 
     @Test
-    public void smallStepsAddUpToAPixel() {
-        // Three seconds at a time: compared with what was last drawn, not with the step before, so the line still moves.
+    public void minutesOfLessThanAPixelAddUpToOne() {
+        // 50 pixels for two hours: compared with what was last drawn, not with the step before, so the line still moves.
         long drawn = FROM + 20 * 60_000;
-        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 3_000));
-        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 6_000));
-        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 9_000));
-        assertTrue(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, drawn, drawn + 12_000));
+        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, 50, drawn, drawn + 60_000));
+        assertFalse(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, 50, drawn, drawn + 2 * 60_000));
+        assertTrue(GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, 50, drawn, drawn + 3 * 60_000));
     }
 
     @Test
@@ -188,5 +186,38 @@ public class DrawingCacheTest {
         // Scrolled half an hour later: the times along the top are new.
         assertArrayEquals(new String[]{"30 min", "60 min", "90 min", "120 min"}, cache.labels(FROM + HOUR / 2, 4, HOUR / 2, label));
         assertEquals(8, formatted.size());
+    }
+
+    /** A block too narrow for its title is left empty rather than say "P…" (owner, 2026-12-30). */
+    @Test
+    public void aTitleCutToAStubIsLeftOut() {
+        String title = "Police Interceptors";
+        org.junit.Assert.assertTrue(GuideDrawing.stub(title, "P\u2026"));
+        org.junit.Assert.assertTrue(GuideDrawing.stub(title, "Pol\u2026"));
+        org.junit.Assert.assertTrue("nothing fits", GuideDrawing.stub(title, ""));
+        org.junit.Assert.assertFalse(GuideDrawing.stub(title, "Poli\u2026"));
+        org.junit.Assert.assertFalse("a short title whole", GuideDrawing.stub("ER", "ER"));
+        org.junit.Assert.assertFalse("two characters say a word", GuideDrawing.stub("\u65B0\u95FB\u8054\u64AD", "\u65B0\u95FB\u2026"));
+    }
+
+    /** Review of 2026-12-30: a character outside the first 65,536 counted for nothing, and its title was left out as a stub. */
+    @Test
+    public void aRareCharacterOfAnAsianTitleCountsAsAnyOther() {
+        org.junit.Assert.assertFalse(GuideDrawing.stub("\uD842\uDFB7\u91CE\u5BB6\u306E", "\uD842\uDFB7\u91CE\u2026"));
+        org.junit.Assert.assertTrue("one alone is a stub", GuideDrawing.stub("\uD842\uDFB7\u91CE\u5BB6\u306E", "\uD842\uDFB7\u2026"));
+    }
+
+    /** Review of 2026-12-30: the line stands at the start of its minute, and whether it runs through a title went by the second. */
+    @Test
+    public void theLineIsFaintWhereItIsDrawnNotWhereTheSecondIs() {
+        long minute = FROM + 30 * 60_000; // two hours on 1,200 pixels: 10 a minute
+        for (long second : new long[]{0, 30_000, 59_000}) {
+            int left = GuideDrawing.nowLeft(FROM, 2 * 3_600_000L, 1200, minute + second, 1);
+            org.junit.Assert.assertEquals("where the line begins", 299, left);
+            org.junit.Assert.assertTrue("a title that ends under it", GuideDrawing.nowCrosses(left, 200, 300, 1));
+            org.junit.Assert.assertFalse("one that begins where the second is", GuideDrawing.nowCrosses(left, 309, 400, 1));
+            org.junit.Assert.assertFalse("one that ended before it", GuideDrawing.nowCrosses(left, 200, 290, 1));
+        }
+        org.junit.Assert.assertEquals("never cut off at the start of the rows", 0, GuideDrawing.nowLeft(FROM, 2 * 3_600_000L, 1200, FROM, 2));
     }
 }

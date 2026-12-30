@@ -12,8 +12,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The companion website has the app's blue for its highlights and buttons, on near-black surfaces and in a layout that are
- * Rewind's website's (owner, 2026-12-17). Each colour is named once.
+ * The companion website goes together with the app's new look (owner, 2026-12-29): slate surfaces, ice accents, teal for
+ * radio. Each colour is named once.
  */
 public class CompanionColoursTest {
     private static final String PAGE = CompanionPage.html(),
@@ -29,15 +29,53 @@ public class CompanionColoursTest {
         return vars;
     }
 
-    /** The surfaces and text read off Rewind 1.4.0's website; the highlights and buttons in WorldTV's blues, as on the TV. */
+    /** The colours of the owner's new look (2026-12-29), written out here: a change to the app's shows up as well. */
     @Test
-    public void itsHighlightsAreTheAppsBlueOnRewindsSurfaces() {
+    public void itsColoursAreTheAppsSlateAndIce() {
         Map<String, String> vars = variables();
-        String[][] colours = {{"--bg", "#0E1012"}, {"--panel", "#0A0C0D"}, {"--card", "#1B1F22"}, {"--card2", "#2A3035"},
-                {"--line", "#262C31"}, {"--text", "#F2F4F5"}, {"--muted", "#9AA3A8"}, {"--acc", "#3B82F6"}, {"--btn", "#2563EB"}};
+        String[][] colours = {{"--bg", "#0A0C0F"}, {"--panel", "#10141A"}, {"--card", "#161B21"}, {"--card2", "#222A35"},
+                {"--line", "#2A323D"}, {"--text", "#F2F4F5"}, {"--muted", "#98A2AE"}, {"--acc", "#74BEFF"}, {"--ice", "#A3D4FF"},
+                {"--btn", "#2469B0"}};
         for (String[] colour : colours) assertEquals(colour[0], colour[1], vars.get(colour[0]));
-        assertFalse("Rewind's green is still in the page", PAGE.toUpperCase().contains("5EE37A"));
-        assertEquals("the app's highlight and chosen pill", "#3B82F6 #2563EB", Palette.css(Palette.ACCENT) + " " + Palette.css(Palette.PILL_ON));
+        for (String page : new String[]{PAGE, CompanionPage.offHtml()}) {
+            assertTrue("the browser's own bar", page.contains("<meta name='theme-color' content='#0A0C0F'>"));
+            assertTrue("the arrow of a list of choices", page.contains("stroke='%2398A2AE'"));
+        }
+    }
+
+    /** No gold or amber, radio's colour until 2026-12-29, in either page: no colour that is mostly red and green. */
+    @Test
+    public void noGoldIsLeft() {
+        for (String page : new String[]{PAGE, CompanionPage.offHtml()}) {
+            Matcher m = Pattern.compile("(?:#|%23)([0-9A-Fa-f]{6})\\b").matcher(page);
+            int seen = 0;
+            while (m.find()) {
+                int c = Integer.parseInt(m.group(1), 16), r = c >> 16, g = c >> 8 & 0xFF, b = c & 0xFF;
+                seen++;
+                assertFalse(m.group() + " is a gold", r > b + 40 && g > b + 40);
+            }
+            assertTrue("colours found: " + seen, seen > 15);
+        }
+    }
+
+    /** TV and radio in the charts are the app's Stats' colours, in the bars and in the words under them. */
+    @Test
+    public void theChartsHaveTheColoursOfTheAppsStats() {
+        assertTrue("the bars", PAGE.contains("'linear-gradient(to top,#4A9FE3 '+100*a/(a+b)+'%,#5CC9B5 0)'"));
+        assertEquals("color:#4A9FE3", style(".reading span:first-of-type"));
+        assertEquals("color:#5CC9B5", style(".reading span:last-of-type"));
+    }
+
+    /** As in the app: the open entry shaded with an ice bar at its left, its text white, and a thin edge at the menu's right. */
+    @Test
+    public void theMenuAndSwitchesLookLikeTheApps() {
+        String on = style("nav a.on");
+        assertTrue(on, on.contains("var(--acc)") && on.contains("0/3px ") && on.endsWith("var(--card2)"));
+        assertFalse(on, on.contains("color:"));
+        assertTrue("an entry's text", style("nav a").contains(";color:var(--text)"));
+        assertTrue("the menu's edge", style("aside").contains("box-shadow:1px 0 var(--line)"));
+        assertTrue("a card's edge", style(".card").contains("box-shadow:0 0 0 1px var(--edge)"));
+        assertEquals("a switch that is on", "background:var(--btn)", style("input[type=checkbox].sw:checked"));
     }
 
     /** Owner (2026-12-29): the same lettering as Sidestream's. A setting's name is as bold as the menu's, what it does is not. */
@@ -62,14 +100,14 @@ public class CompanionColoursTest {
     public void eachColourIsWrittenOnceAndUsedByName() {
         Map<String, String> vars = variables();
         for (Map.Entry<String, String> var : vars.entrySet()) {
-            assertEquals(var + " is written only in :root", 2, STYLES.split(var.getValue(), -1).length);
+            assertEquals(var + " is written only in :root", 2, STYLES.split(Pattern.quote(var.getValue()), -1).length);
             assertTrue(var.getKey() + " is used", STYLES.contains("var(" + var.getKey() + ")"));
         }
-        // No other colour is written out: every one in the styles is a variable's, but for radio's in the charts.
+        // No other colour is written out: every one in the styles is a variable's, but for TV's and radio's in the charts.
         Matcher written = Pattern.compile("#[0-9A-Fa-f]{6}\\b").matcher(STYLES);
         while (written.find()) {
             assertTrue(written.group() + " has no name", vars.containsValue(written.group())
-                    || written.group().equals(Palette.css(Palette.RADIO)));
+                    || written.group().equals("#4A9FE3") || written.group().equals("#5CC9B5"));
         }
         Matcher used = Pattern.compile("var\\((--[a-z0-9]+)\\)").matcher(STYLES);
         while (used.find()) assertTrue(used.group(1) + " is set", vars.containsKey(used.group(1)));
@@ -80,16 +118,18 @@ public class CompanionColoursTest {
     @Test
     public void everyTextStandsOutOnWhatItIsWrittenOn() {
         String[][] pairs = {{"--text", "--bg"}, {"--text", "--panel"}, {"--text", "--card"}, {"--text", "--card2"}, {"--text", "--field"},
-                {"--muted", "--bg"}, {"--muted", "--panel"}, {"--muted", "--card"}, {"--acc", "--bg"}, {"--acc", "--card"},
-                {"--acc", "--inset"}, {"--text", "--btn"}, {"--bad", "--card"}};
+                {"--muted", "--bg"}, {"--muted", "--panel"}, {"--muted", "--card"}, {"--muted", "--inset"},
+                {"--ice", "--bg"}, {"--ice", "--card"}, {"--ice", "--inset"}, {"#4A9FE3", "--card"}, {"#5CC9B5", "--card"},
+                {"--text", "--btn"}, {"--text", "--ink"}, {"--soft", "--bg"}, {"--bad", "--card"}, {"--bad", "--inset"}};
         for (String[] pair : pairs) {
             double contrast = PaletteTest.contrast(colour(pair[0]), colour(pair[1]));
             assertTrue(pair[0] + " on " + pair[1] + ": " + contrast, contrast >= 4.5);
         }
     }
 
+    /** @param name a variable's, or a colour written out */
     private static int colour(String name) {
-        return 0xFF000000 | Integer.parseInt(variables().get(name).substring(1), 16);
+        return 0xFF000000 | Integer.parseInt((name.startsWith("#") ? name : variables().get(name)).substring(1), 16);
     }
 
     /** Every kind of element the page's script makes by class has a style, so none is left looking like plain text. */

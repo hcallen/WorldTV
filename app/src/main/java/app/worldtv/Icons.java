@@ -1,8 +1,11 @@
 package app.worldtv;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.util.LruCache;
 
 import androidx.core.graphics.PathParser;
 
@@ -11,7 +14,8 @@ import java.util.Arrays;
 /**
  * WorldTV's icons, from one table on the TV and on the companion website. Labels stay plain text with an emoji in
  * front ("🔍  Search & browse"); what shows them (ArrowText, GlyphDrawable, the website) draws the emoji's icon in
- * its place, in one colour: the text's own. Each is a 24×24 path (Material icons, Apache 2.0; some as in Rewind).
+ * its place: lines as the logo has, in the text's colour, with one detail in ice blue (owner, 2026-12-29). Each is
+ * drawn in a 24×24 box, the lines first and then the detail ("" for none).
  * An emoji that isn't here, such as a country's flag, is shown as it is. Drawn on the UI thread only.
  */
 final class Icons {
@@ -22,71 +26,77 @@ final class Icons {
     static final float EM = 1.25f;
     /** The width and height the paths are drawn in. */
     static final int BOX = 24;
+    /** How wide the lines are drawn in that box; their ends and corners are round. */
+    static final float LINE = 2;
     /** After an emoji, asks for its colour picture: part of it. */
     private static final char COLOUR = '\uFE0F';
 
     /** Each emoji (without COLOUR) and its path, in the emojis' order (Unicode), which find() relies on. */
     static final String[][] TABLE = {
-            {"ℹ", "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM13,17h-2v-6h2v6zM13,9h-2L11,7h2v2z"}, // info
-            {"▀", "M2 4h20v16H2zM4 11v7h16v-7z"}, // a screen with a band along its top: captions at the top
-            {"▄", "M2 4h20v16H2zM4 6v7h16V6z"}, // along its bottom
-            {"▬", "M2 4h20v16H2zM4 6v3.5h16V6zM4 14.5V18h16v-3.5z"}, // across its middle
-            {"◧", "M2 4h20v16H2zM4 6v12h9V6zM15 6v5h5V6zM15 13v5h5v-5z"}, // a large pane and two small ones: Focus
-            {"◫", "M2 4h20v16H2zM4 6v12h7V6zM13 6v12h7V6z"}, // two panes side by side
-            {"◰", "M2 4h20v16H2zM11 6v5H4v7h16V6z"}, // a screen with its top left corner filled
-            {"◱", "M2 4h20v16H2zM4 6v7h7v5h9V6z"}, // bottom left
-            {"◲", "M2 4h20v16H2zM4 6v12h9v-5h7V6z"}, // bottom right
-            {"◳", "M2 4h20v16H2zM4 6v12h16v-7h-7V6z"}, // top right
-            {"☐", "M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"}, // check_box_outline_blank
-            {"☑", "M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"}, // check_box
-            {"⚙", "M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"}, // settings
-            {"⚠", "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"}, // warning
-            {"✏", "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"}, // edit
-            {"✨", "M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"}, // auto_awesome: your year
-            {"➕", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"}, // add
-            {"➖", "M19 13H5v-2h14v2z"}, // remove
-            {"⬒", "M2 4h20v16H2zM4 6v5h16V6zM4 13v5h16v-5z"}, // two panes, one above the other
-            {"⭐", "M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"}, // star
-            {"🆕", "M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zM8.5 15H7.3l-2.55-3.5V15H3.5V9h1.25l2.5 3.5V9H8.5v6zm5-4.74H11v1.12h2.5v1.26H11v1.11h2.5V15h-4V9h4v1.26zm7 3.74c0 .55-.45 1-1 1h-4c-.55 0-1-.45-1-1V9h1.25v4.51h1.13V9.99h1.25v3.51h1.12V9h1.25v5z"}, // fiber_new: Recently added
-            {"🌇", "M2 17h20v2H2zM6 15a6 6 0 0 1 12 0zM11 3h2v4h-2zM4.2 7.6l1.4-1.4 2.8 2.8-1.4 1.4zM18.4 6.2l1.4 1.4-2.8 2.8-1.4-1.4z"}, // the sun going down: Prime time
-            {"🌍", "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM11,19.93c-3.95,-0.49 -7,-3.85 -7,-7.93 0,-0.62 0.08,-1.21 0.21,-1.79L9,15v1c0,1.1 0.9,2 2,2v1.93zM17.9,17.39c-0.26,-0.81 -1,-1.39 -1.9,-1.39h-1v-3c0,-0.55 -0.45,-1 -1,-1L8,12v-2h2c0.55,0 1,-0.45 1,-1L11,7h2c1.1,0 2,-0.9 2,-2v-0.41c2.93,1.19 5,4.06 5,7.41 0,2.08 -0.8,3.97 -2.1,5.39z"}, // public
-            {"🌐", "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95c-.32-1.25-.78-2.45-1.38-3.56 1.84.63 3.37 1.91 4.33 3.56zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2 0 .68.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56-1.84-.63-3.37-1.9-4.33-3.56zm2.95-8H5.08c.96-1.66 2.49-2.93 4.33-3.56C8.81 5.55 8.35 6.75 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2 0-.68.07-1.35.16-2h4.68c.09.65.16 1.32.16 2 0 .68-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95c-.96 1.65-2.49 2.93-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2 0-.68-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"}, // language
-            {"🌙", "M12,3c-4.97,0-9,4.03-9,9s4.03,9,9,9s9-4.03,9-9c0-0.46-0.04-0.92-0.1-1.36c-0.98,1.37-2.58,2.26-4.4,2.26 c-2.98,0-5.4-2.42-5.4-5.4c0-1.81,0.89-3.42,2.26-4.4C12.92,3.04,12.46,3,12,3L12,3z"}, // dark_mode: Sleep timer
-            {"🎦", "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"}, // fullscreen
-            {"🎬", "M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"}, // movie: Playback
-            {"🎲", "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM7.5 18c-.83 0-1.5-.67-1.5-1.5S6.67 15 7.5 15s1.5.67 1.5 1.5S8.33 18 7.5 18zm0-9C6.67 9 6 8.33 6 7.5S6.67 6 7.5 6 9 6.67 9 7.5 8.33 9 7.5 9zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm0-9c-.83 0-1.5-.67-1.5-1.5S15.67 6 16.5 6s1.5.67 1.5 1.5S17.33 9 16.5 9z"}, // casino: Random
-            {"🏷", "m21.41 11.58-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"}, // local_offer: Category
-            {"💬", "M20,2L4,2c-1.1,0 -1.99,0.9 -1.99,2L2,22l4,-4h14c1.1,0 2,-0.9 2,-2L22,4c0,-1.1 -0.9,-2 -2,-2zM6,9h12v2L6,11L6,9zM14,14L6,14v-2h8v2zM18,8L6,8L6,6h12v2z"}, // chat
-            {"💻", "M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z"}, // a computer and a phone: the companion website
-            {"💾", "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"}, // save
-            {"📁", "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"}, // folder
-            {"📅", "M19,4h-1V2h-2v2H8V2H6v2H5C3.89,4,3.01,4.9,3.01,6L3,20c0,1.1,0.89,2,2,2h14c1.1,0,2-0.9,2-2V6C21,4.9,20.1,4,19,4z M19,20 H5V10h14V20z M9,14H7v-2h2V14z M13,14h-2v-2h2V14z M17,14h-2v-2h2V14z M9,18H7v-2h2V18z M13,18h-2v-2h2V18z M17,18h-2v-2h2V18z"}, // calendar_month
-            {"📊", "M5,9.2h3V19H5V9.2zM10.6,5h2.8v14h-2.8V5zM16.2,13H19v6h-2.8V13z"}, // equalizer
-            {"📍", "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"}, // place
-            {"📡", "M7.3,14.7l1.2-1.2c-1-1-1.5-2.3-1.5-3.5c0-1.3,0.5-2.6,1.5-3.5L7.3,5.3c-1.3,1.3-2,3-2,4.7S6,13.4,7.3,14.7zM19.1,2.9l-1.2,1.2c1.6,1.6,2.4,3.8,2.4,5.9c0,2.1-0.8,4.3-2.4,5.9l1.2,1.2c2-2,2.9-4.5,2.9-7.1C22,7.4,21,4.9,19.1,2.9zM6.1,4.1L4.9,2.9C3,4.9,2,7.4,2,10c0,2.6,1,5.1,2.9,7.1l1.2-1.2c-1.6-1.6-2.4-3.8-2.4-5.9C3.7,7.9,4.5,5.7,6.1,4.1zM16.7,14.7c1.3-1.3,2-3,2-4.7c-0.1-1.7-0.7-3.4-2-4.7l-1.2,1.2c1,1,1.5,2.3,1.5,3.5c0,1.3-0.5,2.6-1.5,3.5L16.7,14.7zM14.5,10c0-1.38-1.12-2.5-2.5-2.5S9.5,8.62,9.5,10c0,0.76,0.34,1.42,0.87,1.88L7,22h2l0.67-2h4.67L15,22h2l-3.37-10.12 C14.16,11.42,14.5,10.76,14.5,10z M10.33,18L12,13l1.67,5H10.33z"}, // cell_tower: Switch stream
-            {"📤", "M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"}, // file_upload
-            {"📥", "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"}, // file_download
-            {"📶", "M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 11H9.5v-2h-2v2H6V9h1.5v2.5h2V9H11v6zm7-1c0 .55-.45 1-1 1h-.75v1.5h-1.5V15H14c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v4zm-3.5-.5h2v-3h-2v3z"}, // high_quality: Quality
-            {"📺", "M21,3L3,3c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h5v2h8v-2h5c1.1,0 1.99,-0.9 1.99,-2L23,5c0,-1.1 -0.9,-2 -2,-2zM21,17L3,17L3,5h18v12z"}, // tv
-            {"📻", "M3.24 5.15C2.51 5.43 2 6.17 2 7v12c0 1.1.89 2 2 2h16c1.11 0 2-.9 2-2V7c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 0 3.24 5.15zM7 19c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V7h16v4z"}, // radio, 1 up: its antenna makes it sit low
-            {"🔀", "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z"}, // swap_vert: move a row
-            {"🔃", "M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"}, // sort: a group's order
-            {"🔄", "M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z"}, // refresh
-            {"🔇", "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"}, // volume_off
-            {"🔊", "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"}, // volume_up
-            {"🔍", "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"}, // search
-            {"🔎", "M7,9H2V7h5V9z M7,12H2v2h5V12z M20.59,19l-3.83-3.83C15.96,15.69,15.02,16,14,16c-2.76,0-5-2.24-5-5s2.24-5,5-5s5,2.24,5,5 c0,1.02-0.31,1.96-0.83,2.75L22,17.59L20.59,19z M17,11c0-1.65-1.35-3-3-3s-3,1.35-3,3s1.35,3,3,3S17,12.65,17,11z M2,19h10v-2H2 V19z"}, // manage_search: Browsing
-            {"🔒", "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"}, // lock
-            {"🔙", "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"}, // undo: Previous channel
-            {"🔥", "M12,12.9l-2.13,2.09C9.31,15.55,9,16.28,9,17.06C9,18.68,10.35,20,12,20s3-1.32,3-2.94c0-0.78-0.31-1.52-0.87-2.07 L12,12.9zM16,6l-0.44,0.55C14.38,8.02,12,7.19,12,5.3V2c0,0-8,4-8,11c0,2.92,1.56,5.47,3.89,6.86C7.33,19.07,7,18.1,7,17.06 c0-1.32,0.52-2.56,1.47-3.5L12,10.1l3.53,3.47c0.95,0.93,1.47,2.17,1.47,3.5c0,1.02-0.31,1.96-0.85,2.75 c1.89-1.15,3.29-3.06,3.71-5.3C20.52,10.97,18.79,7.62,16,6z"}, // local_fire_department
-            {"🔲", "M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z"}, // grid_view: Layout
-            {"🕒", "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"}, // schedule: Time zones on the globe
-            {"🕘", "M13,3c-4.97,0 -9,4.03 -9,9L1,12l3.89,3.89 0.07,0.14L9,12L6,12c0,-3.87 3.13,-7 7,-7s7,3.13 7,7 -3.13,7 -7,7c-1.93,0 -3.68,-0.79 -4.94,-2.06l-1.42,1.42C8.27,19.99 10.51,21 13,21c4.97,0 9,-4.03 9,-9s-4.03,-9 -9,-9zM12,8v5l4.28,2.54 0.72,-1.21 -3.5,-2.08L13.5,8L12,8z"}, // history
-            {"🖥", "M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z"}, // memory: Device status (as in Rewind)
-            {"🗄", "M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-3h2v2H4v-2z"}, // data
-            {"🗑", "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"}, // delete
-            {"🗣", "M9,9m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0M9 15c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4zm7.76-9.64l-1.68 1.69c.84 1.18.84 2.71 0 3.89l1.68 1.69c2.02-2.02 2.02-5.07 0-7.27zM20.07 2l-1.63 1.63c2.77 3.02 2.77 7.56 0 10.74L20.07 16c3.9-3.89 3.91-9.95 0-14z"}, // record_voice_over: Broadcast language
-            {"🩺", "M15.11,12.45L14,10.24l-3.11,6.21C10.73,16.79,10.38,17,10,17s-0.73-0.21-0.89-0.55L7.38,13H2v5c0,1.1,0.9,2,2,2h16 c1.1,0,2-0.9,2-2v-5h-6C15.62,13,15.27,12.79,15.11,12.45zM20,4H4C2.9,4,2,4.9,2,6v5h6c0.38,0,0.73,0.21,0.89,0.55L10,13.76l3.11-6.21c0.34-0.68,1.45-0.68,1.79,0L16.62,11H22V6 C22,4.9,21.1,4,20,4z"}, // monitor_heart: the website's Diagnostics
+            {"ℹ", "M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0", "M12 11.5v5M12 7.6v.1"}, // info
+            {"▀", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M6.5 8.5h11"}, // a screen with a band along its top: captions at the top
+            {"▄", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M6.5 15.5h11"}, // along its bottom
+            {"▬", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M6.5 12h11"}, // across its middle
+            {"◧", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2zM14.5 4.5v15", "M14.5 12H22"}, // a large pane and two small ones: Focus
+            {"◫", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M12 4.5v15"}, // two panes side by side
+            {"◰", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M6 8.5h5.5v3.5H6z"}, // a screen with its top left corner filled
+            {"◱", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M6 12h5.5v3.5H6z"}, // bottom left
+            {"◲", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M12.5 12H18v3.5h-5.5z"}, // bottom right
+            {"◳", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M12.5 8.5H18v3.5h-5.5z"}, // top right
+            {"☐", "M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z", ""}, // check_box_outline_blank
+            {"☑", "M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z", "M8 12.3l2.8 2.8L16.2 9.5"}, // check_box
+            {"⚙", "M10.3 3h3.4l.5 2.7 1.7 1 2.6-.9 1.7 2.9-2.1 1.8v2l2.1 1.8-1.7 2.9-2.6-.9-1.7 1-.5 2.7h-3.4l-.5-2.7-1.7-1-2.6.9-1.7-2.9 2.1-1.8v-2L3.8 8.7l1.7-2.9 2.6.9 1.7-1z", "M14.5 11.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0"}, // settings
+            {"⚠", "M12 3.5L21.5 20h-19z", "M12 10v4.2M12 17v.1"}, // warning
+            {"✏", "M4 20l1-4.5L15.5 5l3.5 3.5L8.5 19z", "M13 7.5l3.5 3.5"}, // edit
+            {"✕", "M6.5 6.5l11 11M17.5 6.5l-11 11", ""}, // clear the filters, take out of a list
+            {"✨", "M10 4l1.9 5.1L17 11l-5.1 1.9L10 18l-1.9-5.1L3 11l5.1-1.9z", "M19 3v4M17 5h4M18.5 17v4M16.5 19h4"}, // auto_awesome: your year
+            {"➕", "M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z", "M12 8v8M8 12h8"}, // add
+            {"➖", "M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z", "M8 12h8"}, // remove
+            {"⬒", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M2 12h20"}, // two panes, one above the other
+            {"⭐", "M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z", ""}, // star
+            {"🆕", "M12 2.5l2.4 2.3 3.3-.4.5 3.3 2.9 1.6-1.5 2.9 1.5 2.9-2.9 1.6-.5 3.3-3.3-.4L12 22l-2.4-2.4-3.3.4-.5-3.3-2.9-1.6 1.5-2.9-1.5-2.9 2.9-1.6.5-3.3 3.3.4z", "M12 8.5v7M8.5 12h7"}, // fiber_new: Recently added
+            {"🌇", "M2.5 17h19M7 21h10", "M6.5 17a5.5 5.5 0 0 1 11 0M12 4v3.5M4.5 8.5l2 2M19.5 8.5l-2 2"}, // the sun going down: Prime time
+            {"🌍", "M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0", "M3 12h18M12 3c4.7 5.2 4.7 12.8 0 18c-4.7-5.2-4.7-12.8 0-18"}, // public
+            {"🌐", "M9 5H3M6 3v2M8.5 5c-.7 4-2.7 7-5.5 9M4.5 8.5c1 2.3 2.8 4.2 5 5.5", "M11.5 21l4.5-11 4.5 11M13 17.5h6"}, // language
+            {"🌙", "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z", "M15.5 4h4.5l-4.5 5H20"}, // dark_mode: Sleep timer
+            {"🎚", "M3 7.5h8.5M17.5 7.5H21M3 16.5h3.5M12.5 16.5H21", "M17.5 7.5a3 3 0 1 1-6 0a3 3 0 0 1 6 0M12.5 16.5a3 3 0 1 1-6 0a3 3 0 0 1 6 0"}, // sliders: Settings' General
+            {"🎦", "M3 8.5V6a2 2 0 0 1 2-2h3M16 4h3a2 2 0 0 1 2 2v2.5M21 15.5V18a2 2 0 0 1-2 2h-3M8 20H5a2 2 0 0 1-2-2v-2.5", "M8.5 9.5h7v5h-7z"}, // fullscreen
+            {"🎬", "M3 9.5h18V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 9.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3.5", "M8.5 4L6.5 9.5M14 4l-2 5.5M19.5 4l-2 5.5"}, // movie: Playback
+            {"🎲", "M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z", "M8.2 8.2v.1M15.8 8.2v.1M12 12v.1M8.2 15.8v.1M15.8 15.8v.1"}, // casino: Random
+            {"🏷", "M3.5 5v6.5L12.5 20.5a1.5 1.5 0 0 0 2 0l6-6a1.5 1.5 0 0 0 0-2L11.5 3.5H5A1.5 1.5 0 0 0 3.5 5z", "M8 8v.1"}, // local_offer: Category
+            {"💬", "M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8l-5 4V6a2 2 0 0 1 1-2z", "M7.5 8.5h9M7.5 12.5h5.5"}, // chat
+            {"💻", "M13 18H2M4 15V6.5a2 2 0 0 1 2-2h13", "M17 9h4a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"}, // a computer and a phone: the companion website
+            {"💾", "M5.5 3.5h11l4 4v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z", "M8 3.5v4.5h7V3.5M14.5 15a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0"}, // save
+            {"📁", "M4 4.5h5l2.5 3H20a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M6.5 12.5h11"}, // folder
+            {"📅", "M5.5 5h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 2.5v4M16 2.5v4M3.5 10h17", "M8 14h3M8 17.5h7"}, // calendar_month
+            {"📊", "M5 20v-7M19 20v-10", "M12 20V4"}, // equalizer
+            {"📋", "M11.5 7.5h9M11.5 16.5h9", "M4 4.8h4.5v5.4H4zM4 13.8h4.5v5.4H4z"}, // a list with its logos: Settings' Browsing
+            {"📍", "M12 21.5c4.5-4.8 7-8.5 7-12a7 7 0 1 0-14 0c0 3.5 2.5 7.2 7 12z", "M14.5 9.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0"}, // place
+            {"📡", "M12 10L7.5 21M12 10l4.5 11M9.3 17h5.4", "M8.5 11.5a4.5 4.5 0 0 1 0-5.5M15.5 6a4.5 4.5 0 0 1 0 5.5M5.3 14a9 9 0 0 1 0-10.5M18.7 3.5a9 9 0 0 1 0 10.5"}, // cell_tower: Switch stream
+            {"📤", "M4 16v3a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3", "M12 15.5V4M7.5 8.5L12 4l4.5 4.5"}, // file_upload
+            {"📥", "M4 16v3a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3", "M12 4v11.5M7.5 11l4.5 4.5 4.5-4.5"}, // file_download
+            {"📶", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M6.5 9v6M10.5 9v6M6.5 12h4M14 9v6h1a3 3 0 0 0 0-6z"}, // high_quality: Quality
+            {"📺", "M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M8 21h8"}, // tv
+            {"📻", "M4.5 8.5h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM5.5 8.5L17.5 3.5", "M10.5 14.5a2 2 0 1 1-4 0a2 2 0 0 1 4 0M15 12.5h3M15 16.5h3"}, // radio, 1 up: its antenna makes it sit low
+            {"🔀", "M8 20V4M4 8l4-4 4 4", "M16 4v16M12 16l4 4 4-4"}, // swap_vert: move a row
+            {"🔃", "M4 6.5h16", "M4 12h11M4 17.5h6"}, // sort: a group's order
+            {"🔄", "M20 11a8 8 0 0 0-14.3-4L4 9M4 13a8 8 0 0 0 14.3 4L20 15", "M4 4v5h5M20 20v-5h-5"}, // refresh
+            {"🔇", "M11.5 5L7 9H3.5v6H7l4.5 4z", "M16 9.5l5 5M21 9.5l-5 5"}, // volume_off
+            {"🔊", "M11.5 5L7 9H3.5v6H7l4.5 4z", "M15 9.5a3.5 3.5 0 0 1 0 5M18 6.5a8 8 0 0 1 0 11"}, // volume_up
+            {"🔍", "M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0", "M15.3 15.3L20.5 20.5"}, // search
+            {"🔎", "M3 6h5M3 12h3.5M3 18h6", "M19.5 11.5a4.8 4.8 0 1 1-9.6 0a4.8 4.8 0 0 1 9.6 0M18.2 15l3.3 3.8"}, // manage_search: Search & browse
+            {"🔒", "M6 10.5h12a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 18 21H6a1.5 1.5 0 0 1-1.5-1.5V12A1.5 1.5 0 0 1 6 10.5zM8 10.5V7a4 4 0 0 1 8 0v3.5", "M12 14.5v2.5"}, // lock
+            {"🔙", "M4 9h10.5a5.5 5.5 0 0 1 0 11H9", "M8.5 4.5L4 9l4.5 4.5"}, // undo: Previous channel
+            {"🔥", "M12 21.5a7 7 0 0 0 7-7c0-4-3-5.5-4-8-.3-1.3-.5-2.5-1-4-3 1.5-4.5 4-4.5 7-1-.5-1.5-1.5-1.7-2.5C6 9 5 11.5 5 14.5a7 7 0 0 0 7 7z", "M12 17.8a2.6 2.6 0 0 0 2.6-2.6c0-1.4-1-2-1.6-3.2-1.8.9-3.6 1.8-3.6 3.4A2.5 2.5 0 0 0 12 17.8z"}, // local_fire_department
+            {"🔲", "M4 4h6v6H4zM14 14h6v6h-6zM4 14h6v6H4z", "M14 4h6v6h-6z"}, // grid_view: Layout
+            {"🕒", "M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0", "M12 7v5l3.5 2"}, // schedule: Time zones on the globe
+            {"🕘", "M3.5 9.5a9 9 0 1 1-.4 4M3 4v5.5h5.5", "M12 7.5V12l3.5 2"}, // history
+            {"🖥", "M7.5 5.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3", "M10 10h4v4h-4z"}, // memory: Device status (as in Rewind)
+            {"🗄", "M4 3.5h16v5H4zM4 15.5h16v5H4z", "M4 8.5v7M20 8.5v7M7.5 6v.1M7.5 18v.1M7.5 12h9"}, // data
+            {"🗑", "M5.5 7l1 12a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2l1-12M3.5 7h17M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7", "M10 11v6M14 11v6"}, // delete
+            {"🗣", "M12.5 8.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 0 1 7 0M2.5 20v-1a4.5 4.5 0 0 1 4.5-4.5h4a4.5 4.5 0 0 1 4.5 4.5v1", "M16 6a4 4 0 0 1 0 5M19 3.5a8 8 0 0 1 0 10"}, // record_voice_over: Broadcast language
+            {"🚩", "M5.5 21.5V3.5M5.5 4.5c4.3-2.4 8.7 2.4 13 0v9.5c-4.3 2.4-8.7-2.4-13 0", "M9 9.2c2-.2 4 1 6 .8"}, // a flag
+            {"🩺", "M4 4.5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z", "M5.5 12H9l1.8-3.5 2.7 6.5L15 12h3.5"}, // monitor_heart: the website's Diagnostics
     };
 
     private static final int[] CODES = new int[TABLE.length];
@@ -96,7 +106,7 @@ final class Icons {
     }
 
     /** Parsed when first drawn, once per icon. */
-    private static final Path[] PATHS = new Path[TABLE.length];
+    private static final Path[][] PATHS = new Path[TABLE.length][];
 
     /** The icon for the emoji at a place in a text, or -1 when there is none. Quick for any other character. */
     static int find(CharSequence text, int at) {
@@ -113,23 +123,81 @@ final class Icons {
         return end < text.length() && text.charAt(end) == COLOUR ? end + 1 : end;
     }
 
-    /** Draws an icon around a middle, size wide and high, in the paint's colour. */
+    /** The detail's colour beside lines in this colour: as dim as they are, and as white on a blue tile (pure white text). */
+    static int detail(int lines) {
+        return lines == Color.WHITE ? lines : lines == Palette.MUTED ? Palette.alpha(Palette.ACCENT, 0xA0) : Palette.ACCENT;
+    }
+
+    /** The largest picture kept, in pixels; one larger (a page's own, drawn once) is drawn from its lines. */
+    private static final int KEPT = 128;
+
+    /** What drawing needs, made with the first icon drawn: the website's icons and labels need none of it. */
+    private static final class Ink {
+        /** What is kept of all the pictures together: some 60 of a list's or menu's. */
+        static final int ROOM = 512 * 1024;
+        /** An icon's lines and its detail at one size, each as a mask any colour can be drawn through. */
+        static final LruCache<Integer, Bitmap[]> MASKS = new LruCache<Integer, Bitmap[]>(ROOM) {
+            @Override
+            protected int sizeOf(Integer key, Bitmap[] masks) {
+                return masks[0].getByteCount() * (masks[1] == null ? 1 : 2);
+            }
+        };
+        static final Paint LINES = new Paint(Paint.ANTI_ALIAS_FLAG), STAMP = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        static {
+            LINES.setStyle(Paint.Style.STROKE);
+            LINES.setStrokeCap(Paint.Cap.ROUND);
+            LINES.setStrokeJoin(Paint.Join.ROUND);
+            LINES.setStrokeWidth(LINE);
+        }
+    }
+
+    /**
+     * Draws an icon around a middle, size wide and high, its lines in the paint's colour. Its lines are worked out once for
+     * each size: from their paths the TV's drawing thread did it again for every icon in every frame, a quarter of its work
+     * while going through a list (found 2026-12-30).
+     */
     static void draw(Canvas canvas, Paint paint, int icon, float middleX, float middleY, float size) {
-        Path path = PATHS[icon];
-        if (path == null) PATHS[icon] = path = PathParser.createPathFromPathData(TABLE[icon][1]);
+        int color = paint.getColor(), wide = (int) Math.ceil(size) + 2;
+        if (wide > KEPT) {
+            for (int part = 0; part < 2; part++) lines(canvas, icon, part, middleX, middleY, size, part == 0 ? color : detail(color));
+            return;
+        }
+        Integer key = icon << 16 | Math.round(size * 64); // KEPT * 64 fits in 16 bits
+        Bitmap[] masks = Ink.MASKS.get(key);
+        if (masks == null) Ink.MASKS.put(key, masks = new Bitmap[]{mask(icon, 0, wide, size), TABLE[icon][2].isEmpty() ? null : mask(icon, 1, wide, size)});
+        float left = Math.round(middleX - wide / 2f), top = Math.round(middleY - wide / 2f); // on whole pixels: sharp
+        Ink.STAMP.setColor(color);
+        canvas.drawBitmap(masks[0], left, top, Ink.STAMP);
+        if (masks[1] == null) return;
+        Ink.STAMP.setColor(detail(color));
+        canvas.drawBitmap(masks[1], left, top, Ink.STAMP);
+    }
+
+    private static Bitmap mask(int icon, int part, int wide, float size) {
+        Bitmap b = Bitmap.createBitmap(wide, wide, Bitmap.Config.ALPHA_8);
+        lines(new Canvas(b), icon, part, wide / 2f, wide / 2f, size, Color.BLACK);
+        return b;
+    }
+
+    private static void lines(Canvas canvas, int icon, int part, float middleX, float middleY, float size, int color) {
+        if (TABLE[icon][part + 1].isEmpty()) return;
+        if (PATHS[icon] == null) PATHS[icon] = new Path[2];
+        if (PATHS[icon][part] == null) PATHS[icon][part] = PathParser.createPathFromPathData(TABLE[icon][part + 1]);
+        Ink.LINES.setColor(color);
         canvas.save();
         canvas.translate(middleX - size / 2, middleY - size / 2);
         canvas.scale(size / BOX, size / BOX);
-        canvas.drawPath(path, paint);
+        canvas.drawPath(PATHS[icon][part], Ink.LINES);
         canvas.restore();
     }
 
-    /** These emojis' paths for the website's script: {"📁":"M10 4H4…",…}. */
+    /** These emojis' paths for the website's script: {"📁":["M4 4.5h5…","M6.5 12.5h11"],…}. */
     static String script(String emojis) {
         StringBuilder b = new StringBuilder("{");
         for (int at = 0; at < emojis.length(); at = end(emojis, at)) {
             String[] icon = TABLE[find(emojis, at)];
-            b.append(b.length() > 1 ? "," : "").append('"').append(icon[0]).append("\":\"").append(icon[1]).append('"');
+            b.append(b.length() > 1 ? "," : "").append('"').append(icon[0]).append("\":[\"").append(icon[1]).append("\",\"").append(icon[2]).append("\"]");
         }
         return b.append('}').toString();
     }

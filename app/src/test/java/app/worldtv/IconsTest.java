@@ -13,6 +13,8 @@ import org.junit.Test;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
@@ -26,7 +28,7 @@ import java.util.regex.Pattern;
  */
 public class IconsTest {
     /** The picture characters that stay as they are: already one colour in every font. */
-    private static final String PLAIN = "✓✕♪";
+    private static final String PLAIN = "✓♪";
 
     /** How many numbers each path command takes. */
     private static final Map<Character, Integer> NUMBERS = Map.of('m', 2, 'l', 2, 'h', 1, 'v', 1, 'c', 6, 's', 4, 'a', 7, 'z', 0);
@@ -34,9 +36,16 @@ public class IconsTest {
     /** Every path is whole (each command with all its numbers) and each of its lines and curves ends inside its 24×24 box. */
     @Test
     public void everyIconIsAWholePathInsideItsBox() {
+        List<String[]> parts = new ArrayList<>(); // the lines, and the blue detail where there is one
         for (String[] icon : Icons.TABLE) {
+            assertEquals(icon[0], 3, icon.length);
+            parts.add(new String[]{icon[0], icon[1]});
+            if (!icon[2].isEmpty()) parts.add(new String[]{icon[0] + "'s detail", icon[2]});
+        }
+        assertTrue("hardly any icon has its detail: " + parts.size(), parts.size() > Icons.TABLE.length * 1.9);
+        for (String[] icon : parts) {
             PathParser.PathDataNode[] nodes = PathParser.createNodesFromPathData(icon[1]);
-            assertTrue(icon[0] + " has a shape", nodes != null && nodes.length > 3);
+            assertTrue(icon[0] + " has a shape", nodes != null && nodes.length > 1);
             float x = 0, y = 0, startX = 0, startY = 0;
             for (PathParser.PathDataNode node : nodes) {
                 char type = node.mType, command = Character.toLowerCase(type);
@@ -119,7 +128,7 @@ public class IconsTest {
     /** Flags, one-colour marks and letters aren't icons, and such a text is shown as the very object it was. */
     @Test
     public void flagsAndPlainTextStayAsTheyAre() {
-        for (String text : new String[]{"🇫🇷  France", "🇺🇸", "✓ ✕ ♪ ＋ • ● ■ ▾ › “é” · …", "Новости", "ニュース 新闻 뉴스", ""}) {
+        for (String text : new String[]{"🇫🇷  France", "🇺🇸", "✓ ♪ ＋ • ● ■ ▾ › “é” · …", "Новости", "ニュース 新闻 뉴스", ""}) {
             for (int at = 0; at < text.length(); at++) assertEquals(text + " at " + at, -1, Icons.find(text, at));
             assertSame(text, ArrowText.decorate(text));
         }
@@ -133,7 +142,9 @@ public class IconsTest {
         JSONObject icons = new JSONObject(table.group(1));
         for (Iterator<String> keys = icons.keys(); keys.hasNext(); ) {
             String emoji = keys.next();
-            assertEquals(emoji, Icons.TABLE[Icons.find(emoji, 0)][1], icons.getString(emoji));
+            String[] icon = Icons.TABLE[Icons.find(emoji, 0)];
+            assertEquals(emoji, icon[1], icons.getJSONArray(emoji).getString(0));
+            assertEquals(emoji, icon[2], icons.getJSONArray(emoji).getString(1));
         }
         StringBuilder shown = new StringBuilder(Channel.lockedText()).append("📁"); // another TV's number of groups, in the list of TVs to sync with
         for (String[] section : MainActivity.SETTINGS_ICONS) {
@@ -154,6 +165,47 @@ public class IconsTest {
                 assertTrue(row[0], Icons.find(row[1], 0) >= 0);
                 assertEquals(row[0] + ": the icon alone", row[1].length(), Icons.end(row[1], 0));
             }
+        }
+    }
+
+    /** The detail is blue beside light lines, as dim as they are when they are, and white with them on a blue tile. */
+    @Test
+    public void theDetailGoesWithItsLines() {
+        assertEquals(Palette.ACCENT, Icons.detail(Palette.TEXT));
+        assertEquals(0xFFFFFFFF, Icons.detail(0xFFFFFFFF));
+        int dim = Icons.detail(Palette.MUTED);
+        assertEquals("the same blue", Palette.ACCENT & 0xFFFFFF, dim & 0xFFFFFF);
+        assertTrue("dimmer", (dim >>> 24) < 0xFF && (dim >>> 24) > 0x60);
+    }
+
+    /** Owner (2026-12-30): two things listed together never have the same icon: Flag had Country's globe, and General the language's. */
+    @Test
+    public void whatIsListedTogetherHasIconsOfItsOwn() {
+        for (MainActivity.Details d : new MainActivity.Details[]{MainActivity.channelDetails(), MainActivity.badgeDetails(), MainActivity.guideDetails()}) {
+            Set<Object> icons = new TreeSet<>();
+            for (Object[] each : d.each) assertTrue(d.title + ": " + each[3] + " has another's icon", icons.add(each[2]));
+        }
+        Set<String> sections = new TreeSet<>();
+        for (String[] s : MainActivity.SETTINGS_ICONS) {
+            assertTrue(s[0] + " has another's icon", sections.add(s[1]));
+            assertTrue(s[0] + " has the language's", !s[1].equals("🌐"));
+        }
+    }
+
+    /** An entry of the menu and a section of Settings never look the same: Search & browse and Browsing did (owner, 2026-12-30). */
+    @Test
+    public void everyEntryAndEverySectionHasAnIconOfItsOwn() {
+        for (boolean radio : new boolean[]{false, true}) {
+            java.util.Map<Integer, String> shown = new java.util.HashMap<>();
+            for (Group g : Group.menu(radio)) {
+                String same = shown.put(Icons.find(g.label, 0), g.label);
+                assertTrue(g.label + " looks like " + same, same == null);
+            }
+            for (String[] section : MainActivity.SETTINGS_ICONS) {
+                String same = shown.put(Icons.find(section[1], 0), section[0]);
+                assertTrue(section[0] + " looks like " + same, same == null);
+            }
+            assertTrue("one without an icon: " + shown, !shown.containsKey(-1));
         }
     }
 }

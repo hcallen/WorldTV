@@ -26,7 +26,7 @@ import org.junit.runner.RunWith;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * A list's highlight sits behind the highlighted row: its see-through blue never tints the row's logo or text, it
+ * A list's highlight sits behind the highlighted row: it never tints the row's logo or text, it
  * still shows on the row, and on the row playing (shaded) too, in the same ring.
  */
 @RunWith(AndroidJUnit4.class)
@@ -56,6 +56,43 @@ public class ListHighlightTest {
         v.getLocationInWindow(at);
         list.getLocationInWindow(origin);
         return new int[]{at[0] - origin[0] + v.getWidth() / 2, at[1] - origin[1] + v.getHeight() / 2};
+    }
+
+    /**
+     * Owner (2026-12-30): "when I cleared all selections for the filters in search and browse, I was brought back to the
+     * channels with chinese names": the channel playing was one. A filter chosen or cleared starts its list at the top,
+     * whatever plays; the page opened again still shows the channel playing.
+     */
+    @Test
+    public void anotherFilterStartsAtTheTopWhateverPlays() {
+        Runnable state = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory"), plays = Reach.keepPlays();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "chooseBrowseCountry", "DE", true));
+            assertTrue("Germany's channels never came", Reach.waitFor(scenario, a -> "DE".equals(Reach.field(a, "browseCountry")) && Reach.channelList(a).getCount() > 20
+                    && Reach.channelList(a).hasFocus()));
+            int last = Reach.read(scenario, a -> Reach.shown(a).size() - 1);
+            Channel far = Reach.read(scenario, a -> Reach.shown(a).get(last));
+            scenario.onActivity(a -> Reach.channelList(a).performItemClick(Reach.channelList(a).getSelectedView(), last, last));
+            if (Reach.read(scenario, Keys::choicesOpen)) Keys.ok(); // several streams: the first
+            assertTrue("it never played", Reach.waitFor(scenario, a -> Reach.call(a, "current") != null && ((Channel) Reach.call(a, "current")).key().equals(far.key())));
+
+            // Opened again, the list is where the channel is.
+            scenario.onActivity(a -> {
+                Reach.channelList(a).setSelection(0);
+                Reach.call(a, "reopenCurrentGroup");
+            });
+            assertEquals("the channel playing isn't shown", last, (int) Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition()));
+
+            scenario.onActivity(a -> ((View) Reach.field(a, "browseCountryRow")).findViewWithTag("clear").requestFocus());
+            Keys.ok();
+            assertTrue("✕ cleared nothing", Reach.waitFor(scenario, a -> Reach.field(a, "browseCountry") == null && Reach.shown(a).size() > last + 100));
+            assertTrue("the list has the channel playing", Reach.read(scenario, a -> Reach.channelList(a).getCheckedItemPosition()) > 0);
+            assertEquals("✕ went on to the channel playing", 0, (int) Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition()));
+        } finally {
+            state.run();
+            plays.run();
+        }
     }
 
     /** Rows fade out at a list's edges, but never the highlighted one: a list that opens further down has it at the top. */
@@ -135,7 +172,7 @@ public class ListHighlightTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             AtomicReference<int[]> seen = new AtomicReference<>();
             scenario.onActivity(a -> {
-                Drawable row = (Drawable) Reach.call(a, "itemBackground", Palette.PANEL2);
+                Drawable row = (Drawable) Reach.call(a, "itemBackground");
                 ListView list = Reach.channelList(a);
                 int selected = android.R.attr.state_selected, activated = android.R.attr.state_activated;
                 Bitmap playing = Reach.drawn(row, new int[]{activated});
@@ -145,9 +182,11 @@ public class ListHighlightTest {
             });
             int[] p = seen.get();
             assertNotNull(p);
-            int idle = Reach.luma(p[0]), high = Reach.luma(p[1]);
-            assertTrue("the playing row, highlighted, " + Integer.toHexString(p[1]) + " should be lighter than " + Integer.toHexString(p[0]),
-                    high > idle + 8);
+            // Slate while it only plays, ice blue with the highlight (owner, 2026-12-29).
+            p[0] = Palette.over(p[0], Palette.BG); // see-through: as it lies on the page
+            int idle = Color.blue(p[0]) - Color.red(p[0]), high = Color.blue(p[1]) - Color.red(p[1]);
+            assertTrue("the playing row, highlighted, " + Integer.toHexString(p[1]) + " should be bluer than " + Integer.toHexString(p[0]),
+                    high > idle + 15);
             assertEquals("the playing row's highlight should have the list's ring", Integer.toHexString(p[3]), Integer.toHexString(p[2]));
         }
     }

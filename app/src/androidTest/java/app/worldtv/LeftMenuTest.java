@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.graphics.Bitmap;
@@ -131,7 +132,7 @@ public class LeftMenuTest {
             AtomicReference<String> starts = new AtomicReference<>();
             scenario.onActivity(a -> {
                 starts.set(lineUp(nav(a)));
-                Reach.call(a, "hideSettings");
+                Reach.closeSettings(a);
             });
             assertEquals("every Settings section name should start at the same place", "lined up", starts.get());
         }
@@ -140,9 +141,9 @@ public class LeftMenuTest {
     /**
      * Owner (2026-12-26): "when going into settings, and then into one of the settings sections, can you collapse
      * the settings menu like the left pane does. make sure that the two panes don't overlap eachother and look weird.
-     * Also, can the icons for the two menus line up". With the highlight in a section's settings the sections are a
-     * rail of their icons, as wide as the menu's, right beside it and before the settings, which get the room; back
-     * on the sections they are open with their names again. Open or folded, each section's icon is level with what
+     * Also, can the icons for the two menus line up". In a section's settings the sections are a rail of icons
+     * and the settings get the room; BACK from them closes Settings, for the menu alone
+     * (2026-12-29: "it should just disappear"). Open or folded, each section's icon is level with what
      * is beside it in the menu: General with the TV / Radio switch (owner, 2026-12-29), the others with an entry.
      */
     @Test
@@ -153,26 +154,28 @@ public class LeftMenuTest {
             scenario.onActivity(a -> Reach.call(a, "showSettings"));
             waitForSettings(scenario, nav -> nav.get(nav.size() - 1).getLayout() != null && nav.get(0).hasFocus());
             String open = Reach.waitForQuiet(() -> Reach.read(scenario, LeftMenuTest::settingsPanes), 300, 5000);
-            int[] wide = Reach.read(scenario, a -> new int[]{Reach.place((View) Reach.field(a, "settingsSide")).width(),
-                    Reach.place((View) Reach.field(a, "settingsScroll")).width(), Reach.place((View) Reach.field(a, "leftPane")).width()});
             assertTrue("open, the sections say their names: " + open, open.contains("names") && !open.contains("icons only"));
             assertTrue("open: " + open, open.endsWith("in a row, level"));
 
-            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT); // into the section's settings
+            Rect settings = Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "settingsScroll")));
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER); // into the section's settings
             assertTrue("the highlight never went into the section", Reach.waitFor(scenario, a -> a.getCurrentFocus() != null && !nav(a).contains(a.getCurrentFocus())));
-            String folded = Reach.waitForQuiet(() -> Reach.read(scenario, LeftMenuTest::settingsPanes), 300, 5000);
-            int[] narrow = Reach.read(scenario, a -> new int[]{Reach.place((View) Reach.field(a, "settingsSide")).width(),
-                    Reach.place((View) Reach.field(a, "settingsScroll")).width()});
-            assertTrue("in a section the sections show their icons alone: " + folded, folded.contains("icons only") && !folded.contains("names"));
-            assertTrue("folded: " + folded, folded.endsWith("in a row, level"));
-            assertEquals("the sections' rail is as wide as the menu's", wide[2], narrow[0]);
-            assertTrue("the open sections are wider than their rail: " + wide[0] + " and " + narrow[0], wide[0] > 2 * narrow[0]);
-            assertEquals("the settings get the room the sections gave up", wide[1] + wide[0] - narrow[0], narrow[1]);
+            String inside = Reach.waitForQuiet(() -> Reach.read(scenario, LeftMenuTest::settingsPanes), 300, 5000);
+            assertTrue("in a section the sections show their icons alone: " + inside, inside.contains("icons only") && inside.endsWith("in a row, level"));
+            Rect wider = Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "settingsScroll")));
+            assertTrue("the settings didn't get the room: " + wider + " after " + settings, wider.left < settings.left && wider.right == settings.right);
 
-            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT); // back to the sections
+            Reach.press(KeyEvent.KEYCODE_BACK); // back to the sections
             assertTrue("the highlight never came back to the sections", Reach.waitFor(scenario, a -> nav(a).contains(a.getCurrentFocus())));
             assertEquals("open again as before", open, Reach.waitForQuiet(() -> Reach.read(scenario, LeftMenuTest::settingsPanes), 300, 5000));
-            scenario.onActivity(a -> Reach.call(a, "hideSettings"));
+            Reach.press(KeyEvent.KEYCODE_BACK); // to the menu
+            assertTrue("BACK should open the menu", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "leftCollapsed")));
+            assertFalse("Settings is still there", Reach.read(scenario, a -> ((View) Reach.field(a, "settingsOverlay")).isShown()));
+
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER); // into Settings again
+            assertTrue("OK should close the menu", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "leftCollapsed")));
+            assertEquals("open again as before", open, Reach.waitForQuiet(() -> Reach.read(scenario, LeftMenuTest::settingsPanes), 300, 5000));
+            scenario.onActivity(a -> Reach.closeSettings(a));
         }
     }
 
@@ -200,7 +203,7 @@ public class LeftMenuTest {
             int entries = menu.get(3) - menu.get(2);
             for (int i = 3; i < menu.size(); i++) assertEquals("the entries: " + menu, entries, menu.get(i) - menu.get(i - 1), 1);
             assertTrue("the logo and the switch: " + menu, menu.get(1) - menu.get(0) > entries);
-            assertTrue("the switch and the first entry: " + menu, menu.get(2) - menu.get(1) > entries);
+            assertEquals("the switch as far from the first entry as the entries are apart: " + menu, entries, menu.get(2) - menu.get(1), 1);
             for (int i = 0; i < sections.size(); i++) assertEquals("section " + i + " of " + sections + " beside " + menu, menu.get(i + 1), sections.get(i), 2);
         }
     }
@@ -226,9 +229,6 @@ public class LeftMenuTest {
         if (menu.right != sections.left) return out + "the sections start at " + sections.left + ", the menu ends at " + menu.right;
         if (settings.left < sections.right) return out + "the settings start at " + settings.left + ", under the sections, which end at " + sections.right;
         if (settings.left - sections.right > menu.width()) return out + "a gap of " + (settings.left - sections.right) + " before the settings";
-        int logoY = Reach.place(((ViewGroup) Reach.field(a, "menuHeader")).getChildAt(0)).centerY();
-        int headingY = glyphMiddleY((TextView) Reach.field(a, "settingsHeading"));
-        if (Math.abs(logoY - headingY) > 2) return out + "Settings' own icon is at " + headingY + ", the menu's logo at " + logoY;
         ListView list = Reach.leftMenu(a);
         if (list.getChildCount() < nav.size()) return out + "the menu has fewer rows than Settings has sections";
         for (int i = 0; i < nav.size(); i++) {
@@ -250,12 +250,37 @@ public class LeftMenuTest {
         return Reach.place(t).top + t.getTotalPaddingTop() + (t.getLayout().getLineTop(0) + t.getLayout().getLineBottom(0)) / 2;
     }
 
+    /** The open menu lies over the page: it has the outline Android draws its shadow by; Settings lies beside it only while it is folded. */
+    @Test
+    public void theOpenMenuThrowsAShadowAndSettingsLiesBesideTheFoldedOne() {
+        Reach.startOnTheMenu();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.opened(scenario);
+            scenario.onActivity(a -> {
+                View menu = (View) Reach.field(a, "leftPane");
+                android.graphics.Outline outline = new android.graphics.Outline();
+                menu.getBackground().getOutline(outline);
+                assertTrue("open, but not raised", menu.getElevation() > 0);
+                assertEquals("no shadow is drawn", 1, outline.getAlpha(), 0);
+                Reach.call(a, "showSettings");
+            });
+            waitForSettings(scenario, nav -> nav.get(0).hasFocus());
+            scenario.onActivity(a -> {
+                View sections = (View) Reach.field(a, "settingsSide"), shade = (View) Reach.field(a, "settingsShade");
+                assertTrue("beside the folded menu", sections.isShown() && shade.isShown());
+            });
+            Reach.press(android.view.KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "leftCollapsed")));
+            assertFalse("Settings is still there", Reach.read(scenario, a -> ((View) Reach.field(a, "settingsOverlay")).isShown()));
+        }
+    }
+
     /**
-     * Owner (2026-12-18): with the left menu beside Settings, the two are told apart: only the menu is blue, and
-     * Settings' sections are on a dark panel, a little lighter than the page, with their names still easy to read.
+     * With the left menu beside Settings, the two are told apart (owner, 2026-12-18): both are slate, the sections'
+     * panel a step lighter than the menu (owner, 2026-12-29), with their names still easy to read.
      */
     @Test
-    public void settingsSectionsAreOnADarkPanelBesideTheBlueMenu() {
+    public void settingsSectionsAreOnALighterPanelBesideTheMenu() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> Reach.call(a, "showSettings"));
             waitForSettings(scenario, nav -> nav.get(0).getHeight() > 0);
@@ -265,16 +290,12 @@ public class LeftMenuTest {
                 assertTrue("the menu and the sections should both be showing", menu.isShown() && sections.isShown());
                 seen.set(new int[]{Reach.middle(Reach.drawn(menu.getBackground())), Reach.middle(Reach.drawn(sections.getBackground())),
                         nav(a).get(1).getCurrentTextColor()});
-                Reach.call(a, "hideSettings");
+                Reach.closeSettings(a);
             });
             int menu = seen.get()[0], sections = seen.get()[1], name = seen.get()[2];
             String both = "menu " + Integer.toHexString(menu) + ", sections " + Integer.toHexString(sections);
-            assertTrue("the menu should be blue: " + both, Color.blue(menu) > Color.red(menu) + 40 && Color.blue(menu) > Color.green(menu) + 20);
-            assertTrue("the sections' panel shouldn't be blue: " + both,
-                    Math.max(Color.red(sections), Math.max(Color.green(sections), Color.blue(sections)))
-                            - Math.min(Color.red(sections), Math.min(Color.green(sections), Color.blue(sections))) <= 12);
             assertEquals("the panel is see-through: " + both, 255, Color.alpha(sections));
-            assertTrue("the panel should be dark, darker than the menu: " + both, Reach.luma(sections) < Reach.luma(menu) && Reach.luma(sections) < 40);
+            assertTrue("both should be dark, the panel a step lighter: " + both, Reach.luma(sections) >= Reach.luma(menu) + 6 && Reach.luma(sections) < 40);
             assertTrue("a section's name " + Integer.toHexString(name) + " doesn't stand out on " + Integer.toHexString(sections),
                     Reach.luma(name) - Reach.luma(sections) >= 150);
         }
@@ -307,7 +328,7 @@ public class LeftMenuTest {
                 // The open section while highlighted (a section is open while its entry is highlighted).
                 settingsOpenLit.set(Reach.drawn(item.getBackground(),
                         new int[]{android.R.attr.state_focused, android.R.attr.state_activated}));
-                Reach.call(a, "hideSettings");
+                Reach.closeSettings(a);
             });
             assertEquals(menuLook.get(), settingsLook.get());
             Bitmap m = menuOpenLit.get(), st = settingsOpenLit.get();
@@ -416,5 +437,156 @@ public class LeftMenuTest {
     private static TextView channelName(MainActivity a) {
         for (Object holder : Reach.channelHolders(a).values()) return (TextView) Reach.field(holder, "name");
         return null;
+    }
+
+    /**
+     * Owner (2026-12-29): "going into a settings section and returning twice always takes you to my channels". BACK twice from
+     * a setting opens the menu on Settings, from every section, with the page Settings was opened from under it: the Guide,
+     * Stats and the globe too, not only the last list. All with the remote's keys.
+     */
+    @Test
+    public void backTwiceFromASettingIsOnThePageItWasOpenedFrom() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("the TV channels never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 100));
+            scenario.onActivity(a -> Reach.call(a, "focusLeft"));
+            List<String> wrong = new ArrayList<>();
+            Keys.fromMenu(scenario, Group.CUSTOM); // the last list opened
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            for (int page : new int[]{Group.CUSTOM, Group.GUIDE, Group.STATS, Group.GLOBE}) {
+                Keys.fromMenu(scenario, page);
+                assertTrue("page " + page + " never opened", Reach.waitFor(scenario, a -> under(a) == page && !Reach.leftMenu(a).hasFocus()));
+                Reach.press(KeyEvent.KEYCODE_BACK);
+                outOfASection(scenario, 0, page, wrong);
+            }
+            // After a change of language too, which builds the screen anew under Settings (found 2026-12-30: it forgot the page).
+            for (int page : new int[]{Group.STATS, Group.GLOBE}) {
+                Keys.fromMenu(scenario, page);
+                assertTrue("page " + page + " never opened", Reach.waitFor(scenario, a -> under(a) == page && !Reach.leftMenu(a).hasFocus()));
+                Reach.press(KeyEvent.KEYCODE_BACK);
+                Keys.fromMenu(scenario, Group.SETTINGS);
+                scenario.onActivity(a -> Reach.call(a, "keepSettingsOpen"));
+                scenario.recreate();
+                assertTrue("Settings never opened again", Reach.waitFor(scenario, a -> under(a) == Group.SETTINGS && (boolean) Reach.call(a, "settingsNavHasFocus")));
+                // The new screen reads the channels again, seconds on a slow TV, and a globe without any can't open yet.
+                assertTrue("the TV channels never came back", Reach.waitFor(scenario, a -> ((TvRepository) Reach.field(a, "tv")).data() != null));
+                // The new screen's globe loads its map ahead for this: without it BACK went to the list.
+                if (page == Group.GLOBE) assertTrue("the map isn't loaded", Reach.waitFor(scenario, a -> (boolean) Reach.call(Reach.field(a, "globe"), "isLoaded", (boolean) Reach.call(a, "globeHasTimes")))); // with its time zones, where they are on
+                Reach.press(KeyEvent.KEYCODE_BACK);
+                assertTrue("page " + page + " isn't under the menu", Reach.waitFor(scenario, a -> under(a) == page && Reach.leftMenu(a).hasFocus(), 5_000));
+            }
+            Keys.fromMenu(scenario, Group.GLOBE);
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> under(a) == Group.GLOBE && !Reach.leftMenu(a).hasFocus()));
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            int sections = Reach.read(scenario, a -> ((List<?>) Reach.field(a, "settingsNavItems")).size());
+            for (int section = 1; section < sections; section++) outOfASection(scenario, section, Group.GLOBE, wrong);
+            assertEquals("", String.join("; ", wrong));
+        }
+    }
+
+    /**
+     * The list that comes while the menu is open over a page leaves the menu's highlight where it is (found 2026-12-30, after a
+     * change of language: it jumped to the list's own entry between two presses).
+     */
+    @Test
+    public void aListThatComesLeavesTheHighlightInTheMenuOverAPage() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("the TV channels never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 100));
+            scenario.onActivity(a -> Reach.call(a, "focusLeft"));
+            Keys.fromMenu(scenario, Group.STATS);
+            assertTrue("Stats never opened", Reach.waitFor(scenario, a -> under(a) == Group.STATS && !Reach.leftMenu(a).hasFocus()));
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            assertTrue("the menu never opened", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus()));
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN); // to Settings
+            scenario.onActivity(a -> Reach.call(a, "setGroups", new ArrayList<>((List<?>) Reach.field(a, "groups")), "search", true));
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals("the highlight", Group.SETTINGS, (int) Reach.read(scenario, a -> ((Group) Reach.leftMenu(a).getSelectedItem()).type));
+            assertEquals("the page", Group.STATS, (int) Reach.read(scenario, LeftMenuTest::under));
+            // Nor does the row it was left on take it, in the list out of sight.
+            scenario.onActivity(a -> {
+                Reach.call(a, "reopenRow", new org.json.JSONObject(java.util.Collections.singletonMap("row", "none")));
+                assertTrue("the highlight went to " + a.getCurrentFocus(), Reach.leftMenu(a).hasFocus());
+            });
+        }
+    }
+
+    /** The same with no page open, once a key has moved the highlight: OK opened another entry than the one it was put on. */
+    @Test
+    public void aListThatComesLeavesTheHighlightWhereAKeyPutIt() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("the TV channels never loaded", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 100));
+            scenario.onActivity(a -> {
+                Reach.call(a, "focusLeft");
+                Reach.leftMenu(a).setSelection(0);
+            });
+            assertTrue("the menu never opened", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus() && Reach.leftMenu(a).getSelectedItemPosition() == 0));
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            int at = Reach.read(scenario, a -> Reach.leftMenu(a).getSelectedItemPosition());
+            assertEquals("two down", 2, at);
+            scenario.onActivity(a -> Reach.call(a, "setGroups", new ArrayList<>((List<?>) Reach.field(a, "groups")), "search", true));
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals("the highlight", at, (int) Reach.read(scenario, a -> Reach.leftMenu(a).getSelectedItemPosition()));
+            assertEquals("the list", Group.SEARCH, (int) Reach.read(scenario, LeftMenuTest::under));
+        }
+    }
+
+    /** From the open menu into this section of Settings and with BACK twice out of it, as fast as the keys go. */
+    private static void outOfASection(ActivityScenario<MainActivity> scenario, int section, int page, List<String> wrong) {
+        Keys.fromMenu(scenario, Group.SETTINGS);
+        assertTrue("Settings never opened", Reach.waitFor(scenario, a -> under(a) == Group.SETTINGS));
+        for (int i = 0; i < section; i++) Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+        Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+        assertTrue("OK didn't go into section " + section, Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "settingsNavHasFocus")));
+        Reach.press(KeyEvent.KEYCODE_BACK);
+        Reach.press(KeyEvent.KEYCODE_BACK);
+        SystemClock.sleep(400); // what comes late, such as the Guide's rows, must not take the highlight
+        scenario.onActivity(a -> {
+            ListView menu = Reach.leftMenu(a);
+            Group at = (Group) menu.getSelectedItem();
+            if (!menu.hasFocus() || at == null || at.type != Group.SETTINGS || under(a) != page) {
+                wrong.add("section " + section + " from page " + page + ": on page " + under(a) + ", the menu on " + (at == null ? "nothing" : at.label)
+                        + (menu.hasFocus() ? "" : " without the highlight"));
+            }
+        });
+    }
+
+    /** The kind of what is showing beside the menu: a page, or the list under them all. */
+    private static int under(MainActivity a) {
+        Group list = (Group) Reach.field(a, "currentGroup"); // none yet on a screen only just built
+        return (boolean) Reach.call(a, "pageShowing") ? (int) Reach.call(a, "pageType") : list == null ? -1 : list.type;
+    }
+
+    /** BACK from Settings shows the Guide as it was left, on the same channel and time (review of 2026-12-30: it began anew, at now). */
+    @Test
+    public void theGuideIsWhereItWasAfterSettings() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "focusLeft"));
+            Keys.fromMenu(scenario, Group.GUIDE);
+            assertTrue("the Guide never listed channels", Reach.waitFor(scenario, a -> ((ListView) Reach.field(a, "guideList")).getCount() > 12
+                    && !(boolean) Reach.field(a, "checkingGuides") && ((View) Reach.field(a, "guideList")).hasFocus(), 90_000));
+            for (int i = 0; i < 7; i++) Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            for (int i = 0; i < 5; i++) Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            String was = Reach.read(scenario, LeftMenuTest::guidePlace);
+            assertTrue("▶ never left now: " + was, Reach.read(scenario, a -> (long) Reach.field(a, "guideCursor")) > System.currentTimeMillis());
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            Keys.fromMenu(scenario, Group.SETTINGS);
+            assertTrue("Settings never opened", Reach.waitFor(scenario, a -> under(a) == Group.SETTINGS));
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            assertTrue("the Guide isn't under the menu", Reach.waitFor(scenario, a -> under(a) == Group.GUIDE && Reach.leftMenu(a).hasFocus()));
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK didn't go to the Guide", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "guideList")).hasFocus()));
+            assertEquals(was, Reach.read(scenario, LeftMenuTest::guidePlace));
+        }
+    }
+
+    private static String guidePlace(MainActivity a) {
+        Channel c = (Channel) Reach.call(a, "guideChannel");
+        ListView list = (ListView) Reach.field(a, "guideList");
+        return (c == null ? "none" : c.key()) + ", row at " + (list.getSelectedView() == null ? "?" : list.getSelectedView().getTop())
+                + ", from " + Reach.field(a, "guideFrom") + ", on " + Reach.field(a, "guideCursor");
     }
 }

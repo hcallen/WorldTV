@@ -7,6 +7,16 @@ import org.junit.Test;
 
 /** The line under the preview that says how often and how long what plays was watched (owner, 2026-12-18). */
 public class WatchedLineTest {
+    /** Owner (2026-12-30): "159 min left" was hard to read: hours from the first one on, a full hour without "0 min". */
+    @Test
+    public void whatIsLeftIsToldInHoursFromAnHourOn() {
+        assertEquals("1 min left", MainActivity.timeLeft(1));
+        assertEquals("59 min left", MainActivity.timeLeft(59));
+        assertEquals("1 h left", MainActivity.timeLeft(60));
+        assertEquals("1 h 1 min left", MainActivity.timeLeft(61));
+        assertEquals("2 h 39 min left", MainActivity.timeLeft(159));
+    }
+
     @After
     public void english() {
         I18n.set("en");

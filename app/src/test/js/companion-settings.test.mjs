@@ -34,7 +34,7 @@ function tv(tv = {}) {
         const sections = [{icon: '', title: tv.section ?? 'Playback', rows: [
             {type: 'heading', title: 'Streams'},
             choice('health', 'Stream health', onOff, {desc: 'How the stream is doing'}),
-            choice('timeout', 'Give up after', [['10', '10 seconds'], ['15', '15 seconds']]),
+            choice('timeout', 'Give up after', [['10', '10 seconds'], ['15', '15 seconds']], tv.beside ? {beside: true} : {}),
             notes,
             choice('captions', 'Captions')].filter(row => row.id !== tv.without || !row.id)}];
         // Rows of the same kinds as the first section's, in the same places.
@@ -219,6 +219,22 @@ test("the TV's name is drawn when it is another one, not with every setting that
     assert.equal($('tvModel').textContent, 'TV · 192.0.2.7');
 });
 
+// Owner (2026-12-29): the drop-downs were "all different sizes". Few and short choices show beside each other, as on the TV.
+test('choices beside each other are radio buttons that follow the TV and keep the focus', async () => {
+    const {document, $} = fakePage({fetch: tv({beside: true}), hash: '#settings-0'});
+    await settled();
+    const radios = () => $('setRows').querySelectorAll('[data-id]').filter(c => c.dataset.id === 'timeout');
+    assert.deepEqual(radios().map(b => [b.type, b.value, b.checked]), [['radio', '10', false], ['radio', '15', true]]);
+    // The TV refuses this one: the page goes back to what it says.
+    const [ten] = radios();
+    ten.checked = true;
+    ten.focus();
+    await ten.onchange();
+    await settled();
+    assert.deepEqual(radios().map(b => b.checked), [false, true]);
+    assert.equal(document.activeElement.dataset.id, 'timeout', 'the focus was lost');
+});
+
 // A list of choices keeps the focus after a choice, and the page waited for as long as one had it: it stopped
 // following the TV until something else was clicked.
 test('the page follows the TV after a choice, and waits only while a list is being picked from', async () => {
@@ -396,7 +412,7 @@ test('a problem that was translated still goes away once the TV answers', async 
     const good = tv(), {globals: browser, document, $} = fakePage({fetch: (path, options) =>
         path === '/worldtv/settings.json' && !answers ? Promise.resolve({ok: false, status: 500}) : good(path, options)});
     await settled();
-    assert.equal($('setMsg').textContent, 'That did not work.');
+    assert.equal($('setMsg').textContent, "That didn't work.");
     translated(document, $('setMsg'));
     answers = true;
     await browser.poll();
@@ -668,4 +684,74 @@ test('a VPN on the TV that stops a sync is named', async () => {
     await $('peers').all().find(e => e.onclick).onclick();
     await settled();
     assert.equal($('syncMsg').textContent, VPN);
+});
+
+// Owner (2026-12-30): "add settings to change what appears in the guide rows too": many switches in one setting, folded until asked for.
+test('a setting of many switches has a box for each and sends only the one that was ticked', async () => {
+    const sent = [];
+    const {globals: browser} = fakePage({fetch: (path, options = {}) => {
+        if (path === '/worldtv/settings/set') sent.push(JSON.parse(options.body));
+        return new Promise(() => {});
+    }});
+    const row = {type: 'switches', id: 'guideDetails', title: 'Guide details', desc: 'Which details',
+        options: [['guideDetails.flag', 'Flag', false], ['guideDetails.quality', 'Quality', true]]};
+    const {node, sync, at} = browser.rowNode(row, 0);
+    assert.equal(node.tagName, 'DETAILS');
+    assert.match(node.children[0].textContent, /Guide details.*Which details.*1 \/ 2$/, 'says how many are shown, as the TV does');
+    const boxes = node.querySelectorAll('[data-id]').filter(b => b.tagName === 'INPUT');
+    assert.deepEqual(boxes.map(b => [b.dataset.id, b.checked]), [['guideDetails.flag', false], ['guideDetails.quality', true]]);
+    assert.equal(at('guideDetails.quality'), boxes[1], 'the box that had the focus');
+    boxes[0].checked = true;
+    boxes[0].onchange();
+    await settled();
+    assert.deepEqual(sent, [{id: 'guideDetails.flag', value: 'on'}]);
+    sync();
+    assert.equal(boxes[0].checked, false, 'as the TV has it, when it never took the change');
+});
+
+// Owner (2026-12-30): "allow you to change their order": a button up and one down beside each, and the pressed one keeps the focus.
+test('switches with an order can be moved up and down', async () => {
+    const sent = [];
+    const {globals: browser} = fakePage({fetch: (path, options = {}) => {
+        if (path === '/worldtv/settings/set') sent.push(JSON.parse(options.body));
+        return new Promise(() => {});
+    }});
+    const {node, at} = browser.rowNode({type: 'switches', ordered: true, id: 'rowBadge', title: 'Channel badge', desc: 'Which details',
+        options: [['rowBadge.category', 'Category', true], ['rowBadge.quality', 'Quality', false], ['rowBadge.lock', 'Region lock', true]]}, 4);
+    assert.match(node.children[0].textContent, /Channel badge.*Which details.*2 \/ 3$/);
+    const all = node.querySelectorAll('[data-id]'), buttons = all.filter(b => b.tagName === 'BUTTON');
+    assert.deepEqual(all.filter(b => b.tagName === 'INPUT').map(b => b.checked), [true, false, true]);
+    assert.deepEqual(buttons.map(b => [b.attributes['aria-label'], !!b.disabled]), [['Move up: Category', true], ['Move down: Category', false],
+        ['Move up: Quality', false], ['Move down: Quality', false], ['Move up: Region lock', false], ['Move down: Region lock', true]]);
+    buttons[2].onclick();
+    await settled();
+    assert.deepEqual(sent, [{id: 'rowBadge.quality', value: 'up'}]);
+    assert.equal(at('rowBadge.quality.up'), buttons[2]);
+    assert.equal(at('rowBadge.category.up'), buttons[1], 'it is the first now: the button beside it');
+    assert.equal(at('rowBadge.lock.down'), buttons[4], 'it is the last now');
+    assert.equal(at('rowBadge.lock').tagName, 'INPUT');
+});
+
+// Review of 2026-12-30: the page is drawn again after each change and for each one made on the TV, and the folded setting's own line lost the focus.
+test('the line that folds a setting of many switches keeps the focus when the page is drawn again', async () => {
+    const has = {}, answer = tv(has);
+    let shown = false;
+    const {globals: browser, document, $} = fakePage({fetch: async (path, options) => {
+        const response = await answer(path, options);
+        if (!String(path).startsWith('/worldtv/settings.json')) return response;
+        const model = await response.json();
+        model.sections[0].rows.push({type: 'switches', id: 'guideDetails', title: 'Guide details', desc: 'Which details',
+            options: [['guideDetails.flag', 'Flag', shown], ['guideDetails.quality', 'Quality', true]]});
+        return {...response, json: async () => model, text: async () => JSON.stringify(model)};
+    }, hash: '#settings-0'});
+    await settled();
+    const line = () => $('setRows').querySelectorAll('[data-id]').find(c => c.dataset.id === 'guideDetails');
+    const before = line();
+    before.focus();
+    shown = true; // on the TV
+    has.name = 'Bedroom'; // which tells the page that something is new
+    await browser.poll();
+    await settled();
+    assert.match(line().textContent, /2 \/ 2$/, 'the page was never drawn again');
+    assert.ok(document.activeElement === line(), 'the line lost the focus');
 });

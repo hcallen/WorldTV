@@ -471,11 +471,11 @@ public class AuditScreenTest {
             Reach.tv(scenario);
             List<Channel> some = Reach.read(scenario, a -> Reach.singleStreamChannels(a, 5));
             scenario.onActivity(a -> {
-                Reach.call(a, "setChannels", "", Collections.emptyList(), "");
+                Reach.call(a, "setChannels", Collections.emptyList(), "");
                 Reach.set(a, "focusChannelsWhenLoaded", true);
                 Reach.call(a, "backToMenu");
                 assertTrue(Reach.leftMenu(a).hasFocus());
-                Reach.call(a, "setChannels", "", some, "");
+                Reach.call(a, "setChannels", some, "");
                 assertTrue("the highlight left the menu for " + a.getCurrentFocus(), Reach.leftMenu(a).hasFocus());
                 Reach.call(a, "reopenCurrentGroup");
             });

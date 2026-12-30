@@ -76,28 +76,25 @@ public class GuideSearchTest {
             }));
             if (Build.VERSION.SDK_INT >= 30) assertFalse("the keyboard mustn't open by itself", keyboard(scenario)); // older versions don't say
             String keys = keys(scenario);
-            assertTrue("the keys: " + keys, keys.startsWith("OK Search ▶ Navigate to filters ▼ Navigate to results ◀ Show the menu"));
+            assertEquals("the keys", "▼ Go to channels", keys);
 
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ should go to the country", onFilter(scenario, 0));
             assertEquals("the highlight beside it", "icon", search(scenario));
-            assertTrue("the keys: " + keys(scenario), keys(scenario).startsWith("OK Select ◀ ▶ Navigate filters ▼ Navigate to results"));
+            assertEquals("the keys", "▼ Go to channels", keys(scenario));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ should go back to the search", on(scenario));
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go to the rows", onRows(scenario));
             assertEquals("the highlight in the rows", "icon", search(scenario));
 
-            // The menu opened from the box goes back to it; BACK from the box goes to the rows.
+            // ◀ stays in the box, and BACK opens the menu, as on every page's filters (owner, 2026-12-30).
             Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             assertTrue(on(scenario));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("◀ in the empty box should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus(), 3_000));
-            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertTrue("▶ should go back to the search", on(scenario));
-            assertEquals("back from the menu", "box", search(scenario));
+            assertTrue("◀ left the empty box", on(scenario));
             Reach.press(KeyEvent.KEYCODE_BACK);
-            assertTrue("BACK should go to the rows", onRows(scenario));
+            assertTrue("BACK should open the menu", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "leftList")).hasFocus()));
         }
     }
 
@@ -123,8 +120,7 @@ public class GuideSearchTest {
                 assertEquals("the number listed", String.valueOf(want.size()), ((TextView) Reach.field(a, "guideCount")).getText().toString());
                 assertTrue("🔍 should be lit", ((View) Reach.field(pill(a), "chip")).isSelected());
                 assertNotNull("no ✕", chip(a, "clear"));
-                String countries = ((List<String[]>) Reach.call(a, "guideCountries")).get(0)[1];
-                assertTrue("the country filter counts what the search leaves: " + countries, countries.endsWith(" " + want.size()));
+                assertEquals("the country filter counts what the search leaves", String.valueOf(want.size()), ((List<String[]>) Reach.call(a, "guideCountries")).get(0)[3]);
             });
 
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);

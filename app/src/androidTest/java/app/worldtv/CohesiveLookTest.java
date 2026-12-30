@@ -108,29 +108,35 @@ public class CohesiveLookTest {
     }
 
     /**
-     * A list's highlighted card row (a list to choose from) and a highlighted Settings row are the same lighter
-     * surface in the same ring: drawn, they match pixel for pixel in the middle and at the ring.
+     * One highlight on the pages (Settings' rows and the channel list) and one in the pop-ups (a list of choices and Change
+     * channel), brighter there as the pop-up it lies on is lighter: drawn, they match in the middle and at the ring.
      */
     @Test
-    public void aListsHighlightLooksLikeAHighlightedSettingsRow() {
+    public void theHighlightIsIceOnThePagesAndSlateInThePopUpsChoices() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(CohesiveLookTest::showSortPicker);
             assertTrue("the list never laid out", Reach.waitFor(scenario, a -> ((ListView) Reach.field(a, "listPickerList")).getChildCount() > 0));
-            AtomicReference<int[]> seen = new AtomicReference<>();
+            AtomicReference<Bitmap[]> seen = new AtomicReference<>();
             scenario.onActivity(a -> {
+                int focused = android.R.attr.state_focused;
                 ListView list = (ListView) Reach.field(a, "listPickerList");
-                // The highlighted row as the list draws it: its own highlighted card over the list's highlight, which
-                // is see-through here (the cards are opaque), so what shows is the card's.
-                Bitmap listRow = Reach.drawnOver(list, list.getChildAt(0).getBackground(), android.R.attr.state_selected);
+                // As the list draws it: its own highlighted card over the list's highlight, which is see-through here.
+                Bitmap choice = Reach.drawnOver(list, list.getChildAt(0).getBackground(), android.R.attr.state_selected);
                 Reach.call(a, "hideListPicker");
                 @SuppressWarnings("unchecked")
                 View setting = ((List<View>) Reach.field(a, "settingsFocusRows")).get(0);
-                Bitmap settingRow = Reach.drawn(setting.getBackground(), new int[]{android.R.attr.state_focused});
-                seen.set(new int[]{Reach.middle(listRow), Reach.middle(settingRow), Reach.ring(listRow), Reach.ring(settingRow)});
+                seen.set(new Bitmap[]{Reach.drawn(setting.getBackground(), new int[]{focused}), Reach.drawn(Reach.channelList(a).getSelector(), new int[]{focused}),
+                        choice, Reach.drawn(((ListView) Reach.field(a, "splitPickerList")).getSelector(), new int[]{focused})});
             });
-            int[] p = seen.get();
-            assertTrue("middle: list " + Integer.toHexString(p[0]) + ", Settings " + Integer.toHexString(p[1]), Reach.near(p[0], p[1]));
-            assertTrue("ring: list " + Integer.toHexString(p[2]) + ", Settings " + Integer.toHexString(p[3]), Reach.near(p[2], p[3]));
+            Bitmap[] b = seen.get();
+            for (int other : new int[]{1, 3}) { // the lists of channels, on the page and in the pop-up
+                int m = Reach.middle(b[0]), m2 = Reach.middle(b[other]), r = Reach.ring(b[0]), r2 = Reach.ring(b[other]);
+                assertTrue("middle: " + Integer.toHexString(m) + ", " + Integer.toHexString(m2), Reach.near(m, m2));
+                assertTrue("ring: " + Integer.toHexString(r) + ", " + Integer.toHexString(r2), Reach.near(r, r2));
+            }
+            // A pop-up's choices stay slate (owner, 2026-12-30: "too blue").
+            int pop = Reach.middle(b[2]);
+            assertTrue("slate in a pop-up: " + Integer.toHexString(pop), Reach.near(Palette.FOCUS_FILL, pop));
         }
     }
 
@@ -168,22 +174,18 @@ public class CohesiveLookTest {
         }
     }
 
-    /** Settings, Stats and the companion website's page have titles of one size. */
+    /** The pages Settings opens, the licenses and the companion website's, have titles of one size (owner, 2026-12-29). */
     @Test
-    public void pageTitlesAndHeadingsAreOneSize() {
+    public void whatOpensFromSettingsHasTitlesOfOneSize() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             AtomicReference<String> seen = new AtomicReference<>();
             scenario.onActivity(a -> {
-                TextView settings = (TextView) ((ViewGroup) ((View) Reach.field(a, "settingsNav")).getParent()).getChildAt(0);
+                TextView license = (TextView) Reach.field(a, "licenseHeading");
                 TextView companion = (TextView) ((ViewGroup) ((ViewGroup) Reach.field(a, "backupOverlay")).getChildAt(0)).getChildAt(0);
-                Reach.call(a, "showStats");
-                TextView stats = (TextView) ((ViewGroup) Reach.field(a, "statsCol")).getChildAt(0);
-                String statsLook = Reach.look(stats);
-                Reach.call(a, "hideStats");
-                seen.set("settings " + Reach.look(settings) + "; stats " + statsLook + "; companion " + Reach.look(companion));
+                seen.set("license " + Reach.look(license) + "; companion " + Reach.look(companion));
             });
-            String title = seen.get().split("; ")[0].substring("settings ".length());
-            assertEquals("settings " + title + "; stats " + title + "; companion " + title, seen.get());
+            String title = seen.get().split("; ")[0].substring("license ".length());
+            assertEquals("license " + title + "; companion " + title, seen.get());
         }
     }
 
@@ -214,7 +216,7 @@ public class CohesiveLookTest {
                         android.text.Layout.getDesiredWidth(entry.getText(), 0, name, entry.getPaint()), 1.5f);
                 @SuppressWarnings("unchecked")
                 LinearLayout section = ((List<LinearLayout>) Reach.field(a, "settingsSections")).get(0);
-                assertEquals("the section's title", sp(a, 26, "bold"), Reach.look((TextView) section.getChildAt(0)));
+                assertEquals("the section's title, as large as every page's", sp(a, 22, "bold"), Reach.look((TextView) section.getChildAt(0)));
                 @SuppressWarnings("unchecked")
                 ViewGroup row = (ViewGroup) ((List<View>) Reach.field(a, "settingsFocusRows")).get(0);
                 ViewGroup texts = (ViewGroup) row.getChildAt(0);
@@ -253,9 +255,9 @@ public class CohesiveLookTest {
         return pane.getWidth() + " wide, its entries " + entry.getWidth() + " at " + (in[0] - at[0]);
     }
 
-    /** Owner (2026-12-29): folded, what is left of the TV / Radio switch is a circle, and the entries below stay level. */
+    /** Owner (2026-12-29): folded, what is left of the TV / Radio switch is a tile as large as the entries' under it, right above them. */
     @Test
-    public void theFoldedSwitchIsACircle() {
+    public void theFoldedSwitchIsATileLikeTheEntries() {
         Reach.startOnTheMenu();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.opened(scenario);
@@ -268,9 +270,12 @@ public class CohesiveLookTest {
                 assertTrue("the menu isn't folded", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "leftCollapsed")));
                 String size = Reach.waitForQuiet(() -> Reach.read(scenario, a -> {
                     View b = (View) Reach.field(a, radio ? "modeRadio" : "modeTv"), tray = (View) b.getParent();
-                    return b.getWidth() + "x" + b.getHeight() + " in " + tray.getWidth() + "x" + tray.getHeight();
+                    View entry = Reach.leftMenu(a).getChildAt(0);
+                    android.graphics.Rect tile = Reach.place(b), under = Reach.place(entry);
+                    return tile.left + "-" + tile.right + " by " + tile.height() + (tray.getBackground() == null ? "" : ", in a well")
+                            + " over " + under.left + "-" + under.right + " by " + under.height();
                 }), 300, 5_000);
-                assertTrue(size, size.matches("(\\d+)x\\1 in (\\d+)x\\2") && !size.startsWith("0"));
+                assertTrue(size, size.matches("(\\d+-\\d+ by [1-9]\\d+) over \\1"));
                 assertEquals("the entries moved", open, (int) Reach.read(scenario, a -> Reach.leftMenu(a).getTop()));
             }
         }
@@ -349,7 +354,7 @@ public class CohesiveLookTest {
                 for (LinearLayout s : sections) {
                     for (int i = 0; i < s.getChildCount(); i++) {
                         View v = s.getChildAt(i);
-                        if (v instanceof TextView && I18n.upper("Lists").contentEquals(((TextView) v).getText())) settings = overline((TextView) v);
+                        if (v instanceof TextView && I18n.upper("What to list").contentEquals(((TextView) v).getText())) settings = overline((TextView) v);
                     }
                 }
                 Reach.call(a, "showStats");
@@ -372,23 +377,101 @@ public class CohesiveLookTest {
         return Reach.look(t) + " spacing " + t.getLetterSpacing();
     }
 
-    /** The hints under titles are one size: Settings, the options, Change channel, a list to choose from, the browse screen's. */
+    /** The hints under titles are one size: Settings, Change channel, a list to choose from, the browse screen's. */
     @Test
     public void hintsUnderTitlesAreOneSize() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             AtomicReference<String> seen = new AtomicReference<>();
             scenario.onActivity(a -> {
                 TextView settings = (TextView) Reach.field(a, "settingsKeys");
-                ViewGroup quickPanel = (ViewGroup) ((ViewGroup) Reach.field(a, "quickMenuOverlay")).getChildAt(0);
-                ViewGroup splitPanel = (ViewGroup) ((ViewGroup) Reach.field(a, "splitPickerOverlay")).getChildAt(0);
-                TextView quick = (TextView) quickPanel.getChildAt(1), split = (TextView) splitPanel.getChildAt(1);
+                TextView split = (TextView) Reach.field(a, "splitPickerKeys");
                 TextView picker = (TextView) Reach.field(a, "listPickerHint"), browse = (TextView) Reach.field(a, "hintsView");
-                seen.set("settings " + settings.getTextSize() + "; options " + quick.getTextSize() + "; change channel " + split.getTextSize()
+                seen.set("settings " + settings.getTextSize() + "; change channel " + split.getTextSize()
                         + "; list " + picker.getTextSize() + "; browse " + browse.getTextSize());
             });
             String one = seen.get().split("; ")[0].substring("settings ".length());
-            assertEquals("settings " + one + "; options " + one + "; change channel " + one + "; list " + one + "; browse " + one,
+            assertEquals("settings " + one + "; change channel " + one + "; list " + one + "; browse " + one,
                     seen.get());
         }
+    }
+
+    /** The globe's keys have the outline the other pages' have (owner, 2026-12-29: "globe doesn't have a box around it's hints"). */
+    @Test
+    public void theGlobesKeysHaveTheOutlineOfTheOtherPages() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                for (String keys : new String[]{"hintsView", "guideKeys", "settingsKeys", "statsKeys", "globeKeys", "splitPickerKeys", "listPickerHint"}) {
+                    assertTrue(keys + " has no outline", ((View) Reach.field(a, keys)).getBackground() != null);
+                }
+            });
+        }
+    }
+
+    /**
+     * A page's keys stay at its bottom (owner, 2026-12-29: mock-up 2 of the hints' places): beside a list however much
+     * there is to say of what plays, and in Settings and Stats under what scrolls.
+     */
+    @Test
+    public void thePagesKeysStayAtTheBottom() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            int alone = bottom(scenario, "hintsView");
+            scenario.onActivity(a -> {
+                TextView program = (TextView) Reach.field(a, "nowProgram");
+                program.setText("A program with a description of its own");
+                program.setVisibility(View.VISIBLE);
+            });
+            assertEquals("a program moved the keys", alone, bottom(scenario, "hintsView"));
+            int screen = Reach.read(scenario, a -> Reach.place((View) Reach.field(a, "root")).bottom);
+            int margin = Reach.read(scenario, a -> (int) Reach.call(a, "dp", 24f));
+            assertEquals("beside a list", screen - margin, alone);
+            scenario.onActivity(a -> Reach.call(a, "showSettings"));
+            assertEquals("in Settings", screen - margin, bottom(scenario, "settingsKeys"));
+            scenario.onActivity(a -> Reach.call(a, "showStats"));
+            assertEquals("in Stats", screen - margin, bottom(scenario, "statsKeys"));
+        }
+    }
+
+    private static int bottom(ActivityScenario<MainActivity> scenario, String keys) {
+        assertTrue(keys + " never showed", Reach.waitFor(scenario, a -> {
+            View v = (View) Reach.field(a, keys);
+            // Settings and Stats have keys to tell only while the menu is open: until then the box keeps its place unseen.
+            return v.getVisibility() != View.GONE && ((View) v.getParent()).isShown() && v.getHeight() > 0 && !v.isLayoutRequested();
+        }));
+        return Reach.waitForQuiet(() -> Reach.read(scenario, a -> Reach.place((View) Reach.field(a, keys)).bottom), 300, 5_000);
+    }
+
+    /** The note of what is being updated never lies on a page's keys, now that they are at the bottom (review, 2026-12-29). */
+    @Test
+    public void theUpdatingNoteStaysClearOfTheKeys() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(Reach.field(a, "busy"), "start", "test", "Updating channels and stations lists, which takes a while…"));
+            noteClear(scenario, "hintsView");
+            scenario.onActivity(a -> Reach.call(a, "showSettings"));
+            noteClear(scenario, "settingsKeys");
+            scenario.onActivity(a -> Reach.call(a, "showStats"));
+            noteClear(scenario, "statsKeys");
+            scenario.onActivity(a -> {
+                Reach.call(a, "closePage");
+                java.util.List<String[]> many = new java.util.ArrayList<>();
+                for (int i = 0; i < 26; i++) many.add(new String[]{"" + i, (char) ('A' + i) + " choice", (char) ('A' + i) + " choice"}); // from A to Z: it has a hint
+                Reach.call(a, "showListPicker", "Long list", many, 0, "0", (java.util.function.Consumer<String>) v -> { }, Reach.channelList(a));
+            });
+            noteClear(scenario, "listPickerHint");
+            scenario.onActivity(a -> Reach.call(a, "hideListPicker"));
+            scenario.onActivity(a -> Reach.call(Reach.field(a, "busy"), "done", "test"));
+        }
+    }
+
+    private static void noteClear(ActivityScenario<MainActivity> scenario, String keys) {
+        bottom(scenario, keys);
+        String[] where = {""};
+        assertTrue("the note never showed clear of " + keys, Reach.waitFor(scenario, a -> {
+            View note = (View) Reach.field(a, "busy"), said = (View) Reach.field(a, keys);
+            where[0] = note.isShown() + " " + Reach.place(note) + " over " + Reach.place(said);
+            return note.isShown() && note.getWidth() > 0 && !android.graphics.Rect.intersects(Reach.place(note), Reach.place(said));
+        }, 5_000));
     }
 }

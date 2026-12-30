@@ -120,9 +120,9 @@ public class MenuTextsTest {
      */
     @Test
     public void whatSettingsSayOnlyAtTimesIsOneSentenceToo() {
-        for (String en : new String[]{"Version %s is installed and %s is available", "Last updated (%s)", "No groups", "No failed streams",
+        for (String en : new String[]{"Version %s is installed and %s is available", "No groups", "No failed streams",
                 "Brings back channels and stations that were skipped or hidden because they failed", "Nothing played yet",
-                "Removes %d recently played channels and stations", "No recent searches", "Removes %d recent TV and radio searches"}) {
+                "Clears all recently played channels and stations", "No recent searches", "Clears all recent TV and radio searches"}) {
             String[] texts = tables().get(en);
             assertNotNull("no longer a text: " + en, texts);
             for (int i = 0; i < texts.length; i++) {
@@ -161,6 +161,7 @@ public class MenuTextsTest {
         for (String corner : new String[]{"readingsSettings: StreamHealth.CORNER_NAMES", "chooseCorner: name", "showReadingsMenu: StreamHealth.cornerName"}) {
             out.put(corner, StreamHealth.CORNER_NAMES);
         }
+        out.put("showSettingsKeys: okOnSetting", new String[]{"OK  ·  next choice"});
         List<String> deviceStates = new ArrayList<>(), heats = new ArrayList<>();
         for (DeviceStatus.State state : DeviceStatus.State.values()) deviceStates.add(state.label);
         for (int thermal = 0; thermal <= 6; thermal++) if (!heats.contains(DeviceStatus.heat(thermal))) heats.add(DeviceStatus.heat(thermal));
@@ -170,6 +171,17 @@ public class MenuTextsTest {
         for (String title : new String[]{"buildSettings: c.title", "showCaptionMenu: c.title"}) out.put(title, titles.toArray(new String[0]));
         List<String> sections = new ArrayList<>();
         for (String[] section : MainActivity.SETTINGS_ICONS) sections.add(section[0]);
+        List<String> details = new ArrayList<>(), pages = new ArrayList<>(), abouts = new ArrayList<>();
+        for (MainActivity.Details d : new MainActivity.Details[]{MainActivity.channelDetails(), MainActivity.badgeDetails(), MainActivity.guideDetails()}) {
+            pages.add(d.title);
+            abouts.add(d.about);
+            for (Object[] e : d.each) details.add(d.name(e));
+        }
+        for (String title : new String[]{"detailsSetting: d.title", "showDetails: d.title"}) out.put(title, pages.toArray(new String[0]));
+        out.put("detailsSetting: d.about", abouts.toArray(new String[0]));
+        for (String name : new String[]{"detailsSetting: d.name", "detailItems: d.name", "startDetailMove: detailsOpen.name"}) out.put(name, details.toArray(new String[0]));
+        out.put("kinds: genre", genres.toArray(new String[0]));
+        out.put("kinds: category", I18n.CATEGORIES);
         out.put("longestMenuName: section", sections.toArray(new String[0]));
         out.put("buildSettings: c.description", descriptions.toArray(new String[0]));
         out.put("sampleHealth: state.label", states.toArray(new String[0]));
@@ -327,25 +339,30 @@ public class MenuTextsTest {
         assertEquals("366 天", StreamHealth.delay(366L * 86_400_000));
     }
 
-    /** Owner (2026-12-29): a page the QR code opens is also told how to get to by hand, in steps as Sidestream has them. */
+    /** Owner (2026-12-29): a page the QR code opens is told in two short lists, and only the typed address needs the menu. */
     @Test
     public void howToGetToAPageOfTheWebsiteIsToldInSteps() {
-        assertEquals(java.util.Arrays.asList("Keep WorldTV open on this TV", "Scan the QR code with a phone or open the address above in a web browser",
-                "Enter the code above if the website asks for it", "Select “Diagnostics” in the website's menu"),
-                MainActivity.websiteSteps("Diagnostics", true));
-        List<String> backup = MainActivity.websiteSteps("Backup & sync", false);
-        assertEquals("no code to enter", 5, backup.size());
-        assertEquals("Select “Download a backup” to save a backup", backup.get(3));
-        assertEquals("Select “Choose file” and then “Upload and restore” to restore a backup", backup.get(4));
+        String address = "http://192.0.2.7:8765/worldtv";
+        assertEquals(java.util.Arrays.asList("**With a phone**", "1.  Scan the QR code to open Diagnostics", "2.  Enter the code **1234**",
+                "**With a computer**", "1.  Open **" + address + "** in a web browser", "2.  Enter the code **1234**", "3.  Select “Diagnostics” in the menu"),
+                MainActivity.websiteSteps("Diagnostics", address, "1234"));
+        assertEquals("no code to enter, and nothing about the page's own buttons", java.util.Arrays.asList("**With a phone**", "Scan the QR code to open Backup & sync",
+                "**With a computer**", "1.  Open **" + address + "** in a web browser", "2.  Select “Backup & sync” in the menu"),
+                MainActivity.websiteSteps("Backup & sync", address, null));
+        assertEquals("the website itself: no page to select", java.util.Arrays.asList("**With a phone**", "1.  Scan the QR code to open Companion website", "2.  Enter the code **1234**",
+                "**With a computer**", "1.  Open **" + address + "** in a web browser", "2.  Enter the code **1234**"),
+                MainActivity.websiteSteps(null, address, "1234"));
         for (String code : I18n.CODES) {
             I18n.set(code);
-            String page = CompanionPage.html();
-            for (String name : new String[]{"Diagnostics", "Download a backup", "Choose file", "Upload and restore"}) {
-                assertTrue(code + ": not on the website: " + name, page.contains(">" + I18nWebsite.t(name).replace("&", "&amp;").replace("'", "&#39;") + "<"));
+            for (String entry : new String[]{"Diagnostics", "Backup & sync"}) {
+                List<String> told = MainActivity.websiteSteps(entry, address, "1234");
+                assertEquals(code, 7, told.size());
+                assertTrue(code + ": " + told, told.get(1).contains(I18n.t(entry)) && told.get(6).contains(I18n.t(entry)));
+                assertTrue(code + ": " + told, told.get(4).contains("**" + address + "**") && told.get(2).contains("**1234**") && told.get(5).contains("**1234**"));
+                for (String step : told) {
+                    assertFalse(code + ": " + step, step.replace(address, "").matches(".*[,;:،，、].*") || step.contains("%"));
+                }
             }
-            List<String> told = MainActivity.websiteSteps("Backup & sync", true);
-            assertTrue(code + ": " + told, told.get(4).contains(I18nWebsite.t("Download a backup")) && told.get(5).contains(I18nWebsite.t("Upload and restore")));
-            for (String step : told) assertFalse(code + ": " + step, step.matches(".*[,;:،，、].*") || step.contains("%"));
         }
     }
 
@@ -470,7 +487,7 @@ public class MenuTextsTest {
             }
             return null;
         });
-        assertTrue("hardly a key looked at: " + seen[0], seen[0] > 500);
+        assertTrue("hardly a key looked at: " + seen[0], seen[0] > 400);
         List<String> messages = Arrays.asList("Paused  ·  Press OK or Play to resume", "Paused  ·  Press Play to resume",
                 "Sleep timer ended  ·  Press OK or Play to resume");
         int[] found = {0};
@@ -497,7 +514,7 @@ public class MenuTextsTest {
         Pattern slashed = Pattern.compile("[▲▼◀▶] / | / [▲▼◀▶]");
         assertTrue(slashed.matcher("◀ ▶ / hold ▲ ▼  jump by letter").find());
         assertTrue(slashed.matcher("with ▲ / ▼, automatically").find());
-        assertFalse(slashed.matcher("Hold ▲  ·  navigate to the TV / Radio switch").find());
+        assertFalse(slashed.matcher("▲ at the top  ·  go to TV/Radio switch").find());
         int[] joined = {0};
         assertNone((lang, en, text) -> {
             if (slashed.matcher(en).find() || slashed.matcher(text).find()) return "keys joined by /";
@@ -515,7 +532,7 @@ public class MenuTextsTest {
             }
             return null;
         });
-        assertTrue("the hints with two keys were looked at: " + joined[0], joined[0] >= 6 * I18n.COLUMNS.length);
+        assertTrue("the hints with two keys were looked at: " + joined[0], joined[0] >= 2 * I18n.COLUMNS.length);
     }
 
     /** OK is what the remote says: in Latin letters everywhere, not the Greek or Russian ones that look the same. */
@@ -568,13 +585,12 @@ public class MenuTextsTest {
     @Test
     public void greekKeysAreNamedInTheirKeycaps() {
         I18n.set("el");
-        assertEquals("[OK ή ΠΙΣΩ]Κλείσιμο", keys("OK or BACK  close"));
-        assertEquals("[OK]Επιλογή", keys("OK  select"));
-        assertEquals("[◀ ή ΠΙΣΩ]Επιστροφή", keys("◀ or BACK  go back"));
-        assertEquals("[OK]Άνοιγμα [ΠΙΣΩ]Κλείσιμο", keys("OK  open   ·   BACK  close"));
-        assertEquals("[Κράτα OK]Επιλογές", keys("Hold OK  options"));
-        assertEquals("[▲ στην κορυφή]Μετάβαση στα φίλτρα", keys("▲ at the top  ·  navigate to filters"));
-        assertEquals("[▶ ή ξανά OK]Προβολή σε πλήρη οθόνη", keys("▶ or OK again  ·  watch full screen"));
+        assertEquals("[OK ή ΠΙΣΩ]Κλείσιμο πληροφοριών", keys("OK or BACK  ·  close overlay"));
+        assertEquals("[ΠΙΣΩ 2x]Έξοδος από το WorldTV", keys("BACK 2x  ·  exit WorldTV"));
+        assertEquals("[OK]Προβολή καναλιών", keys("OK  ·  view channels"));
+        assertEquals("[Κράτα OK]Άνοιγμα επιλογών", keys("Hold OK  open options"));
+        assertEquals("[Κράτα ◀]Μετάβαση στα φίλτρα", keys("Hold ◀  ·  jump to filters"));
+        assertEquals("[▲ στην κορυφή]Μετάβαση στις καρτέλες", keys("▲ at the top  ·  go to tabs"));
         // The key BACK is always ΠΙΣΩ.
         assertNone((lang, en, text) -> lang.equals("el") && en.contains("BACK") != text.contains("ΠΙΣΩ") ? "the key BACK" : null);
     }
@@ -590,7 +606,7 @@ public class MenuTextsTest {
         assertEquals("ΣΥΝΗΘΕΙΕΣ", I18n.upper("Habits"));
         assertEquals("ΧΩΡΕΣ ΠΟΥ ΕΧΕΙΣ ΕΞΕΡΕΥΝΗΣΕΙ", I18n.upper("Countries you've tuned in to"));
         assertEquals("ΔΙΑΓΡΑΦΗ", I18n.upper("Delete"));
-        assertEquals("OK Ή ΠΙΣΩ  ΚΛΕΙΣΙΜΟ", I18n.upper("OK or BACK  close"));
+        assertEquals("OK Ή ΠΙΣΩ  ·  ΚΛΕΙΣΙΜΟ ΠΛΗΡΟΦΟΡΙΩΝ", I18n.upper("OK or BACK  ·  close overlay"));
         assertEquals("ΠΡΟΣΦΑΤΑ", I18n.upper("Recent"));
         assertEquals("a text without a translation, with ΐ and ϊ", "ΤΑΪΛΑΝΔΗ ΠΡΩΪΜΟ", I18n.upper("Ταϊλάνδη πρωΐμο"));
         I18n.set("es");
@@ -639,13 +655,13 @@ public class MenuTextsTest {
     public void instructionsHaveNoCommas() {
         Map<String, String[]> all = tables();
         for (String en : new String[]{
-                "Turn on the companion website on this TV:",
+                "Enable the companion website on this TV:",
                 "Copy your setup to or from another TV on your home network. Turn on the other TV and open WorldTV. Select Allow on that TV when asked.",
                 "Check the internet connection and select “Refresh channel list”.",
                 "Choose which setup to keep and select Allow on the other TV.",
-                "Turn it on on the TV:",
+                "Enable it on the TV:",
                 "Too many wrong codes. Wait a minute and try again.",
-                "Open this address in a web browser. It works whenever WorldTV is open on this TV:",
+                "It only works when WorldTV is open on this TV",
                 "The companion website will load automatically once it's on",
                 "The TV's address may have changed if it still doesn't connect. See %s on the TV",
                 "No other TVs found. Open WorldTV on both TVs and scan again.",
@@ -655,6 +671,45 @@ public class MenuTextsTest {
             assertNotNull(en, all.get(en));
             assertFalse(en, en.contains(","));
             for (String text : all.get(en)) assertFalse(text, text.matches("(?s).*[,，、].*"));
+        }
+    }
+
+    /** An empty page of groups says what a group is, between what it said before (owner, 2026-12-30), in every language; an empty group doesn't. */
+    @Test
+    public void anEmptyGroupsPageSaysWhatAGroupIs() {
+        try {
+            I18n.set("en");
+            assertEquals("No groups yet.\nA group is a list of your own, such as Favorites or News.\nHold OK on a channel to add it to one.", MainActivity.nothingInGroup(null, false));
+            assertFalse(MainActivity.nothingInGroup("News", false).contains("list of your own"));
+            for (String lang : I18n.CODES) {
+                I18n.set(lang);
+                for (boolean radio : new boolean[]{false, true}) {
+                    String[] lines = MainActivity.nothingInGroup(null, radio).split("\n"), group = MainActivity.nothingInGroup("News", radio).split("\n");
+                    assertEquals(lang, 3, lines.length);
+                    assertEquals(lang, 2, group.length);
+                    assertTrue(lang + ": not a word on Favorites: " + lines[1], lines[1].contains(I18n.t("Favorites")));
+                    assertTrue(lang + ": the last line tells what to do: " + lines[2], lines[2].contains("OK") && !lines[1].contains("OK"));
+                }
+            }
+        } finally {
+            I18n.set("en");
+        }
+    }
+
+    /** "3 of 30002" beside a title: both numbers in every language, and as Chinese, Japanese and Korean write a place in a list (owner, 2026-12-30: "going to translate well?"). */
+    @Test
+    public void thePlaceInAListIsToldAsEachLanguageDoes() {
+        try {
+            for (String lang : I18n.CODES) {
+                I18n.set(lang);
+                String told = I18n.f("%1$d of %2$d", 3, 30002);
+                assertTrue(lang + ": " + told, told.matches(".*\\b3\\b.*") && told.contains("30002"));
+                if (Arrays.asList("zh", "ja", "ko").contains(lang)) assertEquals(lang, "3 / 30002", told);
+            }
+            I18n.set("de");
+            assertEquals("3 von 30002", I18n.f("%1$d of %2$d", 3, 30002));
+        } finally {
+            I18n.set("en");
         }
     }
 }

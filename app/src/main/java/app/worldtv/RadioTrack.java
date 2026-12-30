@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * into a display title and optional album artwork URL.
  */
 final class RadioTrack {
-    static final RadioTrack EMPTY = new RadioTrack(null, null);
+    static final RadioTrack EMPTY = new RadioTrack(null, null, null);
 
     /** Matches key="value" attributes in iHeartRadio / Revma ICY StreamTitle strings. */
     private static final Pattern ATTR = Pattern.compile("([A-Za-z][A-Za-z0-9_]*)=\"([^\"]*)\"");
@@ -26,11 +26,19 @@ final class RadioTrack {
     private static final Pattern AD_BREAK = Pattern.compile("^[\\s-]*(?:adContext=\"|text=\"Spot Block)");
 
     final String title;
+    /** The song, and its artist or null; null without a title. */
+    final String[] song;
     final String artwork;
 
-    RadioTrack(String title, String artwork) {
+    private RadioTrack(String title, String[] song, String artwork) {
         this.title = title;
+        this.song = song;
         this.artwork = artwork;
+    }
+
+    private static RadioTrack of(String artist, String song, String artwork) {
+        String title = combine(artist, song);
+        return new RadioTrack(title, title == null ? null : parted(artist, song), artwork);
     }
 
     static RadioTrack from(MediaMetadata md) {
@@ -44,6 +52,11 @@ final class RadioTrack {
         return parse(title, artist, artwork);
     }
 
+    /** The same without a title that only repeats the station's own name, which stands right above it (found 2026-12-30). */
+    RadioTrack besides(String station) {
+        return title != null && station != null && title.trim().equalsIgnoreCase(station.trim()) ? new RadioTrack(null, null, artwork) : this;
+    }
+
     /** Parses raw title, artist and artwork URL into a clean display title and validated HTTP(S) artwork URL. */
     static RadioTrack parse(String rawTitle, String rawArtist, String rawArtwork) {
         String title = clean(rawTitle);
@@ -54,8 +67,8 @@ final class RadioTrack {
         if (title != null && isRevma(title)) {
             return parseRevma(title, artwork);
         }
-        if (title == null) return artwork != null ? new RadioTrack(null, artwork) : EMPTY;
-        return new RadioTrack(combine(artist, title), artwork);
+        if (title == null) return artwork != null ? new RadioTrack(null, null, artwork) : EMPTY;
+        return of(artist, title, artwork);
     }
 
     /**
@@ -90,9 +103,7 @@ final class RadioTrack {
             return EMPTY;
         }
         String artwork = art != null ? art : fallbackArtwork;
-        String display = combine(artist, song);
-        if (display == null && artwork == null) return EMPTY;
-        return new RadioTrack(display, artwork);
+        return artist == null && song == null && artwork == null ? EMPTY : of(artist, song, artwork);
     }
 
     /**
@@ -111,6 +122,31 @@ final class RadioTrack {
         return song != null ? song : artist;
     }
 
+    /** What stands between the artist and the song in a title. */
+    private static final String[] BETWEEN = {" — ", " - ", " – "};
+
+    /**
+     * The song and its artist, as the station tells them apart: only what came as one text is parted ({@link #songAndArtist}),
+     * or a dash in an artist's name would send half of it to the song's line.
+     */
+    private static String[] parted(String artist, String song) {
+        String[] parts = songAndArtist(song != null ? song : artist);
+        if (artist == null || song == null) return parts;
+        if (parts[1] != null && parts[1].toLowerCase(Locale.ROOT).contains(artist.toLowerCase(Locale.ROOT))) return parts; // it repeats the artist
+        return new String[]{song, song.equalsIgnoreCase(artist) ? null : artist};
+    }
+
+    /** A title's song and its artist: "Artist - Song" as stations send it. One that names no artist is all song, its artist null. */
+    static String[] songAndArtist(String title) {
+        for (String between : BETWEEN) {
+            int at = title.indexOf(between);
+            if (at <= 0) continue;
+            String artist = title.substring(0, at).trim(), song = title.substring(at + between.length()).trim();
+            if (!artist.isEmpty() && !song.isEmpty()) return new String[]{song, artist};
+        }
+        return new String[]{title, null};
+    }
+
     private static String stripTrailingSeparator(String s) {
         if (s == null) return null;
         String t = s.trim();
@@ -120,10 +156,13 @@ final class RadioTrack {
         return clean(t);
     }
 
+    /** What is left at an end of "Artist - Song" where the station left the artist or the song out: "- Halo" (found 2026-12-30). */
+    private static final Pattern LOOSE = Pattern.compile("^(?:[-—–]\\s+)+|(?:\\s+[-—–])+$");
+
     /** Trims and drops empty or bare separator placeholders like "-" or " - ". */
     private static String clean(String s) {
         if (s == null) return null;
-        String t = s.trim();
+        String t = LOOSE.matcher(s.trim()).replaceAll("").trim();
         if (t.isEmpty()) return null;
         for (int i = 0; i < t.length(); i++) {
             char ch = t.charAt(i);

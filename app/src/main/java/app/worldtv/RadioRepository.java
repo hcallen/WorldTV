@@ -1332,6 +1332,12 @@ final class RadioRepository {
         return !fresh(ADDED_KEY) || newForMs != keptForMs;
     }
 
+    /** Whether this station was added within the days it is marked new for, by what is kept: false until that is loaded. */
+    boolean isNew(String id) {
+        NewMarks marks = addedMarks;
+        return marks != null && NewMarks.shows(marks.at(id), clock.getAsLong(), newForMs);
+    }
+
     /** How long a new station is marked new (Settings, Mark as new for). */
     void setNewFor(long ms) {
         newForMs = ms;

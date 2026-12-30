@@ -164,10 +164,16 @@ public class StartPreviewDeviceTest {
                 android.widget.TextView says = (android.widget.TextView) Reach.field(Reach.call(a, "active"), "status");
                 if (!(boolean) Reach.field(a, "paused")) return false;
                 assertEquals("Select a channel", says.getText().toString());
+                // Owner (2026-12-30): "using the same font as everyone else": the letters of a channel's name under it.
+                android.widget.TextView name = (android.widget.TextView) Reach.field(a, "nowName");
+                assertEquals("another size", name.getTextSize(), says.getTextSize(), 0);
+                assertEquals("another font", name.getTypeface(), says.getTypeface());
                 Reach.call(a, "togglePause", android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
                 assertEquals("Play doesn't carry on", false, (boolean) Reach.field(a, "paused"));
                 assertNotNull("nothing is loaded", Reach.field(Reach.call(a, "active"), "player"));
                 assertTrue("the text stays over the picture", !says.getText().toString().equals("Select a channel"));
+                Reach.call(Reach.call(a, "active"), "status", "Paused");
+                assertTrue("other messages are as small as before", says.getTextSize() < name.getTextSize() && !says.getTypeface().isBold());
                 return true;
             });
         }

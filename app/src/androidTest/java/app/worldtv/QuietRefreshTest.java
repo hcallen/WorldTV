@@ -120,10 +120,10 @@ public class QuietRefreshTest {
                     ListView list = (ListView) Reach.field(a, "guideList");
                     int child = 1 - list.getFirstVisiblePosition();
                     if (child >= 0 && child < list.getChildCount()) {
-                        name.set(((TextView) Reach.field(list.getChildAt(child).getTag(), "name")).getText().toString());
+                        name.set(Reach.playingName(list.getChildAt(child).getTag()));
                     }
                 });
-                assertEquals("the ▶ should be on the channel tuned", "▶  " + tuned.get().name, name.get());
+                assertEquals("the ▶ should be on the channel tuned", "playing " + tuned.get().name, name.get());
             } finally {
                 scenario.onActivity(a -> Reach.call(a, "hideGuide"));
             }

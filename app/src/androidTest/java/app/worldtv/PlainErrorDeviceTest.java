@@ -257,7 +257,7 @@ public class PlainErrorDeviceTest {
                 log[0] = Reach.logged();
                 int at = log[0].indexOf(wanted);
                 // The line after the plain one is the player's own: the same moment, the same channel.
-                return log[0].contains("TV: loading stream 1 of 1" + stream + "]\n") && at >= 0 && log[0].substring(at + wanted.length()).replaceFirst("^[^\\n]*?(?=Error )", "").startsWith(after);
+                return log[0].replace("1 of 1, in low memory mode", "1 of 1").contains("TV: loading stream 1 of 1" + stream + "]\n") && at >= 0 && log[0].substring(at + wanted.length()).replaceFirst("^[^\\n]*?(?=Error )", "").startsWith(after);
             }, 10_000);
             String about = java.util.Arrays.stream(log[0].split("\n")) // String.lines() came with Android 14
                     .filter(l -> l.contains("[Channel: " + name)).reduce("", (x, y) -> x + "\n" + y);

@@ -39,6 +39,20 @@ public class LicensesTest {
         for (int[] h : headings) assertTrue((h[0] == 0 || shown.charAt(h[0] - 1) == '\n') && shown.charAt(h[1]) == '\n' && h[1] > h[0]);
     }
 
+    /** The Apache notice, the list and the README's Credits name the same parts; Google's icons are gone from all of them, as from the app (2026-12-29). */
+    @Test
+    public void eachPlaceNamesTheSameParts() throws Exception {
+        String notice = Licenses.text(ASSETS, 1), credits = read("../README.md");
+        credits = credits.substring(credits.indexOf("\n## Credits\n"), credits.indexOf("\n## License\n"));
+        String[] named = Licenses.ALL[1][0].replace(" (Apache 2.0)", "").split(", ");
+        assertEquals("AndroidX and Media3 are one line there", named.length - 1, notice.substring(0, notice.indexOf("Apache License\n")).split("\n- ").length - 1);
+        for (String part : named) {
+            assertTrue(part + " isn't in the notice", notice.contains(part));
+            assertTrue(part + " isn't in the README's Credits", credits.contains(part));
+        }
+        for (String text : new String[]{notice, credits, String.join(" ", named)}) assertTrue("Google's icons are still named", !text.contains("Material"));
+    }
+
     /** The FFmpeg in the app is the one its build script makes: the notice names the same source. */
     @Test
     public void ffmpegsNoticeNamesTheSourceItIsBuiltFrom() throws Exception {

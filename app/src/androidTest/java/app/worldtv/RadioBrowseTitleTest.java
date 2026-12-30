@@ -15,12 +15,12 @@ import java.util.List;
 
 /**
  * Found taking the README's pictures (2026-12-17): Radio's Search & browse, opened before the list of countries had
- * come, kept saying "All countries" over a list of French stations, with France lit in the filters.
+ * come, kept saying "All countries" over a list of French stations. The filter names it since the title is gone (2026-12-29).
  */
 @RunWith(AndroidJUnit4.class)
 public class RadioBrowseTitleTest {
     @Test
-    public void theTitleNamesTheCountryWhenTheCountriesComeLate() {
+    public void theFilterNamesTheCountryWhenTheCountriesComeLate() {
         Reach.startOnTheMenu();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> {
@@ -33,8 +33,8 @@ public class RadioBrowseTitleTest {
                             && !(boolean) Reach.field(a, "loadingMore"), 120_000));
             scenario.onActivity(a -> {
                 for (Object o : (List<?>) Reach.field(a, "shown")) assertEquals("a station from elsewhere", "FR", ((Channel) o).country);
-                String title = ((TextView) Reach.field(a, "middleTitle")).getText().toString();
-                assertTrue("the title doesn't name France: " + title, title.contains("France"));
+                String filter = String.valueOf(Reach.chip(a, "recentSearchRow", "country").getContentDescription());
+                assertTrue("the filter doesn't name France: " + filter, filter.contains("France"));
                 ((RadioBrowse) Reach.field(a, "radioBrowse")).country(null);
                 Reach.call(a, "switchMode", false);
             });

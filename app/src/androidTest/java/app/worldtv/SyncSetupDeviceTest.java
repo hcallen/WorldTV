@@ -93,7 +93,7 @@ public class SyncSetupDeviceTest {
 
     /** The line under the title of the list on screen. */
     private static String listSays(MainActivity a) {
-        TextView hint = (TextView) Reach.field(a, "listPickerHint");
+        TextView hint = (TextView) Reach.field(a, "listPickerSays");
         return hint.isShown() ? hint.getText().toString() : "";
     }
 
@@ -110,13 +110,16 @@ public class SyncSetupDeviceTest {
             assertTrue("the list says: " + Reach.read(scenario, SyncSetupDeviceTest::listSays),
                     Reach.waitFor(scenario, a -> listSays(a).equals(TvSync.VPN_ON), 20_000));
             scenario.onActivity(a -> Reach.call(a, "hideListPicker"));
-            java.util.List<String> said = Reach.messages(scenario, () -> scenario.onActivity(a -> {
+            java.util.List<String> said = Reach.messages(scenario, () -> {
+                scenario.onActivity(a -> {
                 TvSync.Peer peer = new TvSync.Peer();
                 peer.ip = otherTv.getInetAddress().getHostAddress();
                 peer.port = otherTv.getLocalPort();
                 peer.name = "Other TV";
                 a.startSync(peer, true, new TextView(a));
-            }));
+                });
+                Reach.waitFor(scenario, a -> TvSync.VPN_ON.equals(Reach.field(Reach.field(a, "busy"), "said")), 10_000); // it comes from another thread
+            });
             assertTrue(said.toString(), said.contains(TvSync.VPN_ON));
             assertTrue("nothing goes there: " + asked, asked.isEmpty());
         } finally {

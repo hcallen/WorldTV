@@ -118,7 +118,7 @@ test('a deletion the TV could not do says so in its card and leaves the list', a
     asked[0].give(answer);
     await settled();
     await $('clearSessions').onclick();
-    assert.equal($('sessionsMsg').textContent, 'That did not work.');
+    assert.equal($('sessionsMsg').textContent, "That didn't work.");
     assert.equal($('crashesMsg').textContent, '');
     assert.equal(entries('sessions'), 2);
 });
@@ -135,7 +135,7 @@ test('what was deleted stays gone when the list cannot be loaded again, and the 
     asked[1].refuse();
     await settled();
     assert.equal(entries('sessions'), 0);
-    assert.equal($('sessionsMsg').textContent, 'That did not work.');
+    assert.equal($('sessionsMsg').textContent, "That didn't work.");
 });
 
 test('an answer from before a deletion does not bring back what was deleted, whichever comes first', async () => {
@@ -156,7 +156,7 @@ test('an answer from before a deletion does not bring back what was deleted, whi
             await settled();
             assert.equal(entries('sessions'), 0, order + ': after ' + which);
         }
-        assert.notEqual($('sessionsMsg').textContent, 'That did not work.', String(order));
+        assert.notEqual($('sessionsMsg').textContent, "That didn't work.", String(order));
     }
 });
 

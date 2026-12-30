@@ -7,56 +7,70 @@ package app.worldtv;
 final class CompanionPage {
     private CompanionPage() {}
 
+    /** The logo as the TV app shows it: its bare lines, with no dark tile lost on the dark page (owner, 2026-12-29). */
+    private static final String LOGO = "<svg class='logo' viewBox='28 28 136 136' aria-hidden='true'><path d='" + LogoDrawable.GLOBE
+            + "'/><path d='" + LogoDrawable.SIGNAL + "'/></svg>";
+    /** The browser tab's icon: bolder, in white on the app's blue, to be seen on a dark tab and a light one. */
+    private static final String FAVICON = ("data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 192 192\">"
+            + "<rect width=\"192\" height=\"192\" rx=\"42\" fill=\"" + String.format("#%06X", Palette.PILL_ON & 0xFFFFFF) + "\"/>"
+            + "<path d=\"" + LogoDrawable.GLOBE + LogoDrawable.SIGNAL + "\" fill=\"none\" stroke=\"#fff\" stroke-width=\"13\" stroke-linecap=\"round\"/></svg>")
+            .replace("#", "%23").replace("<", "%3C").replace(">", "%3E").replace("\"", "%22").replace(" ", "%20");
+
     /** The page, its texts in English, each in double curly brackets ({@link #TEXT}). */
     static final String TEMPLATE = colours("""
 <!doctype html><html lang='PAGE_LANG'><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
-<meta name='theme-color' content='#0E1012'><title>WorldTV</title>
-<link rel='icon' type='image/png' href='/worldtv/icon.png'><link rel='apple-touch-icon' href='/worldtv/icon.png'>
+<meta name='theme-color' content='BG_COLOR'><title>WorldTV</title>
+<link rel='icon' type='image/svg+xml' href='FAVICON'><link rel='apple-touch-icon' href='/worldtv/icon.png'>
 <style>
-:root{--bg:#0E1012;--panel:#0A0C0D;--field:#121518;--ink:#0B0D0E;--card:#1B1F22;--card2:#2A3035;--line:#262C31;--text:#F2F4F5;--muted:#9AA3A8;--acc:ACCENT_COLOR;--btn:BUTTON_COLOR;--bad:#FF6B6B;--inset:#15191C;--soft:#CFD6DA;--bar:#3A4248}
+:root{color-scheme:dark;--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='ARROW_COLOR' stroke-width='1.8'/%3E%3C/svg%3E");--bg:BG_COLOR;--panel:MENU_COLOR;--field:#0F1318;--ink:#0C0F13;--card:CARD_COLOR;--card2:OPEN_COLOR;--edge:#1F262F;--line:LINE_COLOR;--text:TEXT_COLOR;--muted:MUTED_COLOR;--acc:ACCENT_COLOR;--ice:VALUE_COLOR;--btn:BUTTON_COLOR;--bad:#FF6B6B;--inset:#11161B;--soft:#CDD5DE;--bar:#3D4858}
 html{overflow-y:scroll;scrollbar-color:var(--bar) var(--bg)}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text);background:var(--bg);background:linear-gradient(90deg,var(--panel) max(270px,calc(50% - 320px)),var(--bg) 0)}
-.app{display:grid;grid-template-columns:270px minmax(0,1fr);max-width:1180px;margin:0 auto;min-height:100vh}
-aside{position:sticky;top:0;align-self:start;height:100vh;overflow:hidden auto;scrollbar-width:thin;padding:26px 18px 20px 26px}
-.brand{display:flex;align-items:center;gap:12px}.brand>div{min-width:0}.brand b{font-size:24px}.brand small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
-.logo{width:44px;height:44px;border-radius:12px;flex:none;display:block}
-.hint{color:var(--muted);font-size:13px;margin:8px 0 16px;display:flex;align-items:center;gap:6px}.dot{width:8px;height:8px;border-radius:50%;background:var(--acc)}
-svg{width:1.25em;height:1.25em;fill:currentColor;vertical-align:-.27em}
+body{margin:0;font:16px/1.45 Roboto,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--text);background:var(--bg);background:linear-gradient(90deg,var(--panel) max(290px,calc(50% - 300px)),var(--bg) 0)}
+.app{display:grid;grid-template-columns:290px minmax(0,1fr);max-width:1180px;margin:0 auto;min-height:100vh}
+aside{position:sticky;top:0;align-self:start;height:100vh;overflow:hidden auto;scrollbar-width:thin;padding:26px 18px 20px 26px;box-shadow:1px 0 var(--line)}
+.brand{display:flex;align-items:center;gap:7px;padding-left:11px}.brand b{font-size:24px}
+.logo{width:52px;height:52px;flex:none;display:block;fill:none;stroke:var(--text);stroke-width:9;stroke-linecap:round}.logo path+path{stroke:var(--acc)}.brand .logo{width:34px;height:34px;stroke-width:11}.offc .logo{width:80px;height:80px;margin:0 auto 18px}
+.tv{margin:18px 0 14px;padding:10px 14px;border:2px solid var(--line);border-radius:12px;font-size:13px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.tv b{display:block;font-size:16px;color:var(--text)}.dot{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--acc)}
+svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.27em}svg path+path{stroke:var(--acc)}
 nav{display:flex;flex-direction:column;gap:4px}
 nav a{display:flex;align-items:center;gap:12px;padding:9px 14px;border-radius:12px;border:2px solid transparent;color:var(--text);text-decoration:none;font-weight:700;font-size:17px}
 nav a i{font-style:normal;width:24px;height:24px;flex:none}nav a i svg{width:100%;height:100%;display:block}
-nav a:hover{background:var(--card2)}nav a.on{background:var(--card);color:var(--acc)}nav a:focus-visible{background:var(--btn);color:var(--text);outline:none}
-nav span{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:14px 14px 2px}
+nav a:hover{background:var(--card)}nav a.on{background:linear-gradient(var(--acc) 0 0) no-repeat 0/3px calc(100% - 14px) border-box var(--card2)}nav a:focus-visible{background-color:var(--btn);outline:none}nav a:focus-visible svg path+path{stroke:currentColor}
+nav span{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:14px 14px 2px}
 main{padding:26px 30px 80px;min-width:0;max-width:820px}
-h1{color:var(--acc);font-size:30px;margin:4px 0 6px}h2{margin:0 0 2px;font-size:18px}h3{margin:20px 0 6px;font-size:16px}
-p{color:var(--muted);margin:0 0 10px;font-size:15px}.desc{margin:0 0 6px}
+h1{display:flex;align-items:center;gap:12px;font-size:30px;margin:4px 0 6px}h1 i{flex:none;width:1em;height:1em}h1 i svg{display:block;width:100%;height:100%}h2{margin:0 0 2px;font-size:18px}h3{margin:20px 0 6px;font-size:16px}
+p{color:var(--muted);margin:0 0 10px;font-size:14px}.desc{margin:0 0 6px}
 .grp{color:var(--muted);font-weight:700;font-size:13px;letter-spacing:1.4px;text-transform:uppercase;margin:24px 4px 8px}
-.card{background:var(--card);border:2px solid transparent;border-radius:14px;padding:16px 20px 18px;margin-top:10px}.card:focus-within{border-color:var(--acc)}.card>:last-child{margin-bottom:0}.card .card{padding:0;margin-top:16px}
+.card{background:var(--card);border:2px solid transparent;border-radius:14px;padding:16px 20px 18px;margin-top:10px;box-shadow:0 0 0 1px var(--edge)}.card:focus-within{border-color:var(--acc)}.card>:last-child{margin-bottom:0}.card .card{padding:0;margin-top:16px;box-shadow:none}
 .hrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.hrow:first-child,h2+.hrow{border-top:0}.hrow:first-child{padding-top:0}.hrow:last-child{padding-bottom:0}.hrow>div{min-width:0;flex:1}.hrow p{margin:2px 0 0;font-size:14px}.hrow button{margin:0;flex:none}.hrow>b{flex:none;font-variant-numeric:tabular-nums}
-.link{color:var(--acc);font-weight:700;overflow-wrap:anywhere}.item{margin-top:16px}.item:first-child{margin-top:4px}.item p{margin:0 0 2px;font-size:14px}
+.link{color:var(--ice);font-weight:700;overflow-wrap:anywhere}.item{margin-top:16px}.item:first-child{margin-top:4px}.item p{margin:0 0 2px;font-size:14px}
 .set{display:flex;align-items:center;justify-content:space-between;gap:28px;padding:14px 0;border-top:1px solid var(--line);font-size:16px;line-height:24px}.set:first-child{border-top:0;padding-top:2px}.set:last-child{padding-bottom:0}label.set{cursor:pointer}
 .set>div{flex:1;min-width:0;font-weight:700}.set p{margin:2px 0 0;font-size:14px;font-weight:400;line-height:1.45}.set button.plain{flex:none;max-width:50%;margin:0;background:none;border-color:var(--line)}.set button.plain:hover{border-color:var(--acc)}.set .link{flex:none;max-width:50%}
-.set select{flex:none;width:auto;min-width:92px;max-width:50%;padding-right:40px;cursor:pointer;-webkit-appearance:none;appearance:none;background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0a7ab' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 14px center/12px 8px}
-input[type=checkbox].sw{-webkit-appearance:none;appearance:none;position:relative;width:44px;height:26px;margin:0;border-radius:13px;background:var(--bar);transition:background .15s}.sw::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--text);transition:transform .15s}input[type=checkbox].sw:checked{background:var(--acc)}.sw:checked::after{transform:translateX(18px)}
-@media(max-width:560px){.set{gap:16px}.set.one{display:block}.set.one select{max-width:100%;margin-top:8px}}
-input[type=checkbox],input[type=radio]{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--acc);cursor:pointer}
-.lbl{display:block;margin:14px 0 6px;color:var(--muted);font-size:14px;font-weight:600}.set .lbl{margin:0;color:var(--text);font-size:16px;line-height:24px;font-weight:700}
+.set select{flex:none;width:250px;max-width:50%;font-size:16px;text-overflow:ellipsis;padding-right:40px;cursor:pointer;-webkit-appearance:none;appearance:none;background:var(--field) var(--arrow) no-repeat right 14px center/12px 8px}
+input[type=checkbox].sw{-webkit-appearance:none;appearance:none;position:relative;width:44px;height:26px;margin:0;border-radius:8px;background:var(--bar);transition:background .15s}.sw::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:6px;background:var(--text);transition:transform .15s}input[type=checkbox].sw:checked{background:var(--btn)}.sw:checked::after{transform:translateX(18px)}
+.set>.opts{flex:none;max-width:100%}.set.wide{flex-wrap:wrap}.set.wide>div:first-child{flex:1 1 220px}
+.set.many{display:block;margin:0;background:none;border-radius:0}.many summary{display:flex;align-items:center;gap:14px;cursor:pointer;color:var(--text)}.many summary:after{content:'';flex:none;width:12px;height:8px;background:var(--arrow) center/contain no-repeat}.many[open]>summary:after{transform:rotate(180deg)}.many summary>div{flex:1;min-width:0;font-weight:700}.many .count{color:var(--muted)}
+.ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 16px;margin-top:12px}.ticks label{display:flex;align-items:center;gap:8px;font-weight:400;cursor:pointer}.ticks.ordered{display:block;max-width:420px}.ordered>div{display:flex;align-items:center;gap:8px;padding:4px 0}.ordered label{flex:1;min-width:0}.set .ordered button.plain{padding:6px 12px;font-size:12px;line-height:20px}.ordered button:disabled{opacity:.35;cursor:default}
+.opts{display:flex;padding:3px;border:1px solid var(--line);border-radius:11px;background:var(--field)}.opts label{position:relative;cursor:pointer}.opts input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}.opts label{flex:1 0 auto}.opts span{display:block;text-align:center;white-space:nowrap;padding:8px 14px;border-radius:8px;color:var(--muted);font-size:14px;font-weight:700}.opts :checked+span{background:var(--btn);color:var(--text)}.opts :focus-visible+span{box-shadow:0 0 0 2px var(--acc)}
+@media(max-width:560px){.set{gap:16px}.set.one{display:block}.set.one select{width:100%;max-width:100%;margin-top:8px}.opts{margin-top:8px}.opts label{flex:1 1 auto;min-width:0}.opts span{white-space:normal;overflow-wrap:anywhere;padding:8px 6px}}
+input[type=checkbox],input[type=radio]{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--btn);cursor:pointer}
+.lbl{display:block;margin:14px 0 6px;color:var(--muted);font-size:14px;font-weight:700}.set .lbl{margin:0;color:var(--text);font-size:16px;line-height:24px;font-weight:700}
 input[type=text],input[type=url],select{width:100%;font:inherit;font-size:17px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--text);outline:none}
 input[type=text]:focus,input[type=url]:focus,select:focus{border-color:var(--acc)}
 .pick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}.pick span{margin-top:12px;min-width:0}
 button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:700;padding:11px 16px;border-radius:10px;border:2px solid transparent;margin:12px 8px 0 0;background:var(--btn);color:var(--text);cursor:pointer}
 button.plain{background:var(--card2);color:var(--text)}button:hover{border-color:var(--acc)}button:disabled{opacity:.4;cursor:default;border-color:transparent}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.seg{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 4px;border:0;padding:0}.seg label{display:flex;gap:10px;line-height:24px;cursor:pointer}
+.kind{width:fit-content;max-width:100%;margin:0 0 4px}
 pre{background:var(--ink);padding:10px;margin:0;border-radius:8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
-details{margin-top:10px;background:var(--inset);border-radius:10px;padding:12px 14px}summary{cursor:pointer;font-weight:700;color:var(--acc);overflow-wrap:anywhere}details pre{margin-top:8px}
+details{margin-top:10px;background:var(--inset);border-radius:10px;padding:12px 14px}summary{cursor:pointer;font-weight:700;color:var(--ice);overflow-wrap:anywhere}details pre{margin-top:8px}
 details>b{display:block;margin-top:8px}.bad{color:var(--bad)}.dim{color:var(--muted)}#sessions pre,#crashes pre{margin:8px 0 0}
-[role=status]{font-size:14px;color:var(--acc);min-height:21px;margin-top:8px}[role=status]:empty{min-height:0;margin:0}
+[role=status]{font-size:14px;color:var(--ice);min-height:21px;margin-top:8px}[role=status]:empty{min-height:0;margin:0}
 #off,#lock{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;padding:24px;overflow:auto}body.off,body.locked{overflow:hidden}body.locked #lock{display:flex}body.locked .app{visibility:hidden}#lock{z-index:29}#lock input{text-align:center;font-size:26px;letter-spacing:.2em}body.off #off{display:flex}body.off .dot{background:var(--bad)}
 .offc{max-width:440px;margin:auto;text-align:center}#lock button{margin:0}.offc h2{font-size:22px;margin:18px 0 6px}.offc ol{text-align:left;color:var(--soft);padding-left:22px;margin:18px 0}.offc li{margin:8px 0}.offc b{color:var(--text)}
-.offc img{display:block;margin:0 auto 18px;border-radius:15px}.spin{width:44px;height:44px;margin:0 auto;border-radius:50%;border:4px solid var(--card2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
+.spin{width:44px;height:44px;margin:0 auto;border-radius:50%;border:4px solid var(--card2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:0 12px}
 .plot{display:flex;gap:8px;margin:14px 0 4px}
 .scale{display:flex;flex-direction:column;justify-content:space-between;height:144px;margin:-7px 0;font-size:12px;line-height:14px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -64,18 +78,18 @@ details>b{display:block;margin-top:8px}.bad{color:var(--bad)}.dim{color:var(--mu
 .chart>div{flex:1;min-width:0;display:flex;justify-content:center;align-items:end;padding:0 2px}
 .chart span{width:100%;max-width:22px;min-height:2px;background:var(--card2);border-radius:3px}
 .reading{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
-.reading span:first-of-type{color:var(--acc)}.reading span:last-of-type{color:RADIO_COLOR}
+.reading span:first-of-type{color:TV_COLOR}.reading span:last-of-type{color:RADIO_COLOR}
 #peers .hrow{flex-wrap:wrap;gap:8px}#peers .hrow>div{flex-basis:180px}
-@media(max-width:820px){body{background:var(--bg)}.app{display:block}aside{height:auto;z-index:5;background:var(--bg);background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:14px 16px 10px;border-bottom:1px solid var(--line)}
-.brand b{font-size:20px}.hint{margin:4px 0 8px}nav{flex-direction:row;align-items:center;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav span{padding:0 8px}
+@media(max-width:820px){body{background:var(--bg)}.app{display:block}aside{height:auto;z-index:5;box-shadow:none;background:var(--bg);background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.brand b{font-size:20px}.brand{padding-left:0}.tv{margin:10px 0 8px;padding:6px 12px}nav{flex-direction:row;align-items:center;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav span{padding:0 8px}
 nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;height:20px}main{padding:12px 16px 70px}h1{font-size:26px}}
 </style></head><body>
-<div class='app'><aside><div class='brand'><img class='logo' src='/worldtv/icon.png' alt=''><div translate='no'><b>WorldTV</b><small id='tvName'></small><small id='tvModel'></small></div></div>
-<div class='hint'><i class='dot'></i>{{Connected}}</div>
+<div class='app'><aside><div class='brand'>LOGO_SVG<b translate='no'>WorldTV</b></div>
+<div class='tv'><b id='tvName' translate='no'></b><span id='tvModel' translate='no'></span><div><i class='dot'></i>{{Connected}}</div></div>
 <nav id='nav'><a href='#channels'><i>➕</i>{{Add channels}}</a><a href='#diagnostics'><i>🩺</i>{{Diagnostics}}</a><a href='#stats'><i>📊</i>{{Stats}}</a><span>{{Settings}}</span></nav></aside><main>
 
-<section id='t_channels' hidden><h1>{{Add channels}}</h1><p class='desc'>{{Add your own TV channels and radio stations. They appear in My channels and My stations on the TV.}}</p>
-<div class='card'><fieldset class='seg' aria-label='{{What to add}}'><label><input type='radio' name='kind' value='tv' checked> {{TV channel}}</label><label><input type='radio' name='kind' value='radio'> {{Radio station}}</label></fieldset>
+<section id='t_channels' hidden><h1><i>➕</i>{{Add channels}}</h1><p class='desc'>{{Add your own TV channels and radio stations. They appear in My channels and My stations on the TV.}}</p>
+<div class='card'><div class='opts kind' role='radiogroup' aria-label='{{What to add}}'><label><input type='radio' name='kind' value='tv' checked><span>{{TV channel}}</span></label><label><input type='radio' name='kind' value='radio'><span>{{Radio station}}</span></label></div>
 <label class='lbl' for='link'>{{Link}}</label><input id='link' type='url' placeholder='https://…' autocomplete='off' autocapitalize='none' spellcheck='false'>
 <p style='margin-top:6px'>{{A stream link or an .m3u playlist to add many at once}}</p>
 <label class='lbl' for='name'>{{Name (optional)}}</label><input id='name' type='text' maxlength='120' autocomplete='off'>
@@ -88,8 +102,8 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <div id='mine'></div></section>
 
 <section id='t_stats' hidden><button class='plain' style='float:right;margin:4px 0 0' id='refreshStats'>{{Refresh}}</button>
-<h1>{{Stats}}</h1><p>{{Time spent watching and listening on this TV}}</p><div id='statsMsg' role='status'></div><div id='statsRows'></div></section>
-<section id='t_settings' hidden><h1 id='setTitle'></h1>
+<h1><i>📊</i>{{Stats}}</h1><p>{{Time spent watching and listening on this TV}}</p><div id='statsMsg' role='status'></div><div id='statsRows'></div></section>
+<section id='t_settings' hidden><h1><i id='setIcon'></i><span id='setTitle'></span></h1>
 <div id='setup' hidden>
 <div class='grp'>{{Sync with another TV}}</div>
 <div class='card' id='syncBox'><h2>{{Other TVs on your home network}}</h2>
@@ -100,15 +114,15 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <div class='card'><h2>{{Download a backup}}</h2><p>{{Saves your settings and groups and your own channels and stations. Recent and stats are saved too. Keep the file somewhere safe. It includes your own channels' links and what was watched. Links from paid services can contain your password.}}</p>
 <button id='save'>{{Download a backup}}</button></div>
 <div class='grp'>{{Restore from a file}}</div>
-<div class='card'><h2>{{Restore a backup}}</h2><p>{{From a backup of this TV or another one. Replaces what's on this TV.}}</p>
+<div class='card'><h2>{{Restore a backup}}</h2><p>{{Replaces what's on this TV with a backup from this TV or another one}}</p>
 <div class='pick'><button id='file-pick' aria-describedby='file-name'>{{Choose file}}</button><span id='file-name'>{{No file chosen}}</span></div>
 <input id='file' type='file' hidden autocomplete='off' accept='.json,application/json' aria-label='{{Backup file}}'>
 <button id='restore' class='plain'>{{Upload and restore}}</button></div>
 <div id='backupMsg' role='status'></div></div>
 <div id='setRows'></div><div id='setMsg' role='status'></div></section>
 
-<section id='t_diagnostics' hidden><h1>{{Diagnostics}}</h1>
-<p class='desc'>{{Crash reports and a log of what WorldTV did that you can look at or add to a problem report. They stay on the TV until you download them.}}</p>
+<section id='t_diagnostics' hidden><h1><i>🩺</i>{{Diagnostics}}</h1>
+<p class='desc'>{{See and download the session logs and crash reports. They stay on the TV until you download them.}}</p>
 <div class='card'><h2>{{Download diagnostics}}</h2><p>{{Includes details about the TV and the channels played with their stream ids and addresses. The names and addresses of your own channels and stations are hidden.}}</p>
 <button id='export'>{{Download}}</button>
 <div id='diagMsg' role='status'></div>
@@ -120,10 +134,10 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 </div></section>
 </main></div>
 
-<div id='off'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'><div class='spin'></div><h2>{{Reconnecting to the TV…}}</h2><p role='status'>{{The TV isn't answering. This page reconnects by itself.}}</p>
-<ol><li>{{Turn on the TV and open WorldTV.}}</li><li>{{Keep WorldTV open. This page works only while it is open.}}</li><li>{{Make sure the companion website is turned on in the TV's settings.}}</li><li>{{Make sure this phone or computer is on the same home network as the TV.}}</li><li>{{The TV's address may have changed if it still doesn't connect. See %s on the TV}}</li></ol>
+<div id='off'><div class='offc'>LOGO_SVG<div class='spin'></div><h2>{{Reconnecting to the TV…}}</h2><p role='status'>{{The TV isn't answering. This page reconnects by itself.}}</p>
+<ol><li>{{Turn on the TV and open WorldTV.}}</li><li>{{This page only works when WorldTV is open on the TV.}}</li><li>{{Make sure the companion website is enabled in the TV's settings.}}</li><li>{{Make sure this phone or computer is on the same home network as the TV.}}</li><li>{{The TV's address may have changed if it still doesn't connect. See %s on the TV}}</li></ol>
 <p id='offt' translate='no'></p><button id='now'>{{Try now}}</button></div></div>
-<div id='lock'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'><h2>{{Enter the code from the TV}}</h2>
+<div id='lock'><div class='offc'>LOGO_SVG<h2>{{Enter the code from the TV}}</h2>
 <ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Enter the code you see there}}</li></ol>
 <p><input id='code' type='text' inputmode='numeric' autocomplete='off' autocorrect='off' spellcheck='false' data-1p-ignore data-lpignore='true' data-bwignore data-form-type='other' aria-label='{{Code}}'></p><button id='unlock'>{{Continue}}</button><div id='lockMsg' role='status'></div></div></div>
 <script>
@@ -131,11 +145,11 @@ const $=id=>document.getElementById(id);
 // The TV writes its icons as emojis: each is drawn as the TV's own picture for it, in the text's colour.
 const ICONS=ICON_TABLE,EMOJI=new RegExp('('+Object.keys(ICONS).join('|')+')\\uFE0F?');
 const svg=(tag,set)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in set)e.setAttribute(k,set[k]);return e};
-const icon=emoji=>{const e=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});e.append(svg('path',{d:ICONS[emoji]}));return e};
+const icon=emoji=>{const e=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});for(const d of ICONS[emoji])if(d)e.append(svg('path',{d}));return e};
 const put=(e,text)=>e.replaceChildren(...String(text??'').split(EMOJI).map((part,i)=>i%2?icon(part):part));
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)put(e,text);if(cls)e.className=cls;return e};
-for(const i of document.querySelectorAll('nav i'))put(i,i.textContent);
-const REFUSED='{{The TV refused. Reload this page and try again.}}',LOST='{{No answer from the TV.}}',FAILED='{{That did not work.}}';
+for(const i of document.querySelectorAll('nav i,.tv>i,h1 i'))put(i,i.textContent);
+const REFUSED='{{The TV refused. Reload this page and try again.}}',LOST='{{No answer from the TV.}}',FAILED="{{That didn't work.}}";
 // The TV wrote this page's texts in its menu language, LANG. f fills in what a text leaves open (%s, %d; %2$s for the second).
 const LANG='PAGE_LANG';
 function f(text,...values){let i=0;return text.replace(/%(?:(\\d)\\$)?[sd]/g,(all,n)=>values[n?n-1:i++])}
@@ -205,7 +219,7 @@ function chart(title,{bars:series,step},monthly){
   const col=el('div'),bar=el('span'),tv='{{TV}} '+duration(a),radio='{{Radio}} '+duration(b);
   col.setAttribute('role','img');col.setAttribute('aria-label',day+' · '+tv+' · '+radio);
   bar.style.height=100*(a+b)/peak+'%';
-  if(a+b)bar.style.background='linear-gradient(to top,var(--acc) '+100*a/(a+b)+'%,RADIO_COLOR 0)';
+  if(a+b)bar.style.background='linear-gradient(to top,TV_COLOR '+100*a/(a+b)+'%,RADIO_COLOR 0)';
   col.append(bar);bars.append(col);
   if(i===now)reading.append(el('b',day),el('span',tv),el('span',radio))});
  plot.append(scale,bars);box.append(plot,reading);return box}
@@ -253,7 +267,7 @@ async function loadSettings(signal){
 // The TV this page belongs to, beside the name, as on Rewind's website.
 function showTv(tv){
  if(!tv||!differs('tv',tv))return;
- put($('tvName'),'📺 '+tv.name);
+ put($('tvName'),tv.name);
  $('tvModel').textContent=tv.model+(tv.ip?' · '+tv.ip:'');
  document.title='WorldTV · '+tv.name}
 // The list of choices that is being picked from, or null. One that only has the focus, as after a choice, isn't.
@@ -265,12 +279,33 @@ function rowNode(r,i){
  if(r.type==='heading')return {node:el('div',r.title,'grp')};
  if(r.type==='notes'){const c=el('div',undefined,'card');for(const n of r.notes){const d=el('div',undefined,'item');d.append(el('h2',n[0]),el('p',n[1]));c.append(d)}return {node:c}}
  const about=el('p',r.desc),id='r'+i;let row,c=null,sync;
+ // Many switches in one setting, folded away until they are asked for: a box to tick for each.
+ if(r.type==='switches'){
+  row=el('details',undefined,'set many');const top=el('summary'),text=el('div',r.title),box=el('div',undefined,'ticks'),n=r.options.filter(o=>o[2]).length;
+  text.append(about);top.dataset.id=r.id;top.append(text,el('span',n+' / '+r.options.length,'count'));row.append(top,box);
+  // Where their order can be changed they stand under each other, each with a button up and one down.
+  if(r.ordered)box.classList.add('ordered');
+  const moves=[],all=r.options.map((o,k)=>{const l=el('label'),b=el('input');b.type='checkbox';b.dataset.id=o[0];b.checked=o[2];b.onchange=()=>change('/settings/set',{id:o[0],value:b.checked?'on':'off'});l.append(b,el('span',o[1]));
+   if(!r.ordered){box.append(l);return b}
+   const line=el('div');line.append(l);box.append(line);
+   for(const [to,sign,says,end] of [['up','▲','{{Move up}}',0],['down','▼','{{Move down}}',r.options.length-1]]){
+    const m=el('button',sign,'plain');m.dataset.id=o[0]+'.'+to;m.disabled=k===end;m.title=says;m.setAttribute('aria-label',says+': '+o[1]);m.onclick=()=>change('/settings/set',{id:o[0],value:to});line.append(m);moves.push(m)}
+   return b});
+  // The button that was pressed keeps the focus; at the end of the list, where it can't be, the one beside it.
+  return {node:row,sync:()=>r.options.forEach((o,k)=>{if(all[k].checked!==o[2])all[k].checked=o[2]}),at:id=>{if(id===r.id)return top;const k=moves.findIndex(m=>m.dataset.id===id);return k<0?all.find(b=>b.dataset.id===id):moves[k].disabled?moves[k^1]:moves[k]}}}
  if(r.type==='choice'){
   const set=value=>change('/settings/set',{id:r.id,value});
   if(r.options.length===2&&r.options.every(o=>o[0]==='on'||o[0]==='off')){
    row=el('label',undefined,'set');c=el('input',undefined,'sw');c.type='checkbox';c.onchange=()=>set(c.checked?'on':'off');
    sync=()=>{const on=r.now==='on';if(c.checked!==on)c.checked=on};sync();
    const text=el('div',r.title);text.append(about);row.append(text,c)
+  }else if(r.beside){
+   // The TV shows these beside each other too: the one in use on a blue tile (owner, 2026-12-29).
+   row=el('div',undefined,'set one wide');const name=el('b',r.title),text=el('div'),box=el('div',undefined,'opts');name.id=id;text.append(name,about);
+   box.setAttribute('role','radiogroup');box.setAttribute('aria-labelledby',id);
+   const all=r.options.map(o=>{const l=el('label'),b=el('input');b.type='radio';b.name=id;b.value=o[0];b.dataset.id=r.id;b.onchange=()=>set(b.value);l.append(b,el('span',o[1]));box.append(l);return b});
+   sync=()=>{for(const b of all)if(b.checked!==(b.value===r.now))b.checked=b.value===r.now};sync();
+   row.append(text,box);return {node:row,sync,at:()=>all.find(b=>b.checked)||all[0]}
   }else{
    row=el('div',undefined,'set one');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.onchange=()=>{picking=null;return set(c.value)};
    c.onpointerdown=c.onkeydown=()=>{picking=c};c.onblur=()=>{picking=null};
@@ -297,13 +332,14 @@ function drawSettings(n){
  const at=document.activeElement&&document.activeElement.dataset.id;
  const kinds=s.rows.map(r=>r.type==='heading'||r.type==='notes'?r.type:'row').join();
  const made=(r,i,from)=>Object.assign(rowNode(r,i),{from});
- const focus=(r,row)=>{if(at!==r.id)return;const c=row.node.querySelector('[data-id]');if(c)c.focus({preventScroll:true})};
+ const focus=(r,row)=>{if(at!==r.id&&!(at&&at.startsWith(r.id+'.')))return;const c=row.at?row.at(at):row.node.querySelector('[data-id]');if(c)c.focus({preventScroll:true})};
  if(differs('title',s.title))$('setTitle').textContent=s.title;
+ if(differs('titleIcon',s.icon))put($('setIcon'),s.icon);
  if($('setup').hidden===!!s.setup)$('setup').hidden=!s.setup; // syncing, backups
  if(section&&section.kinds===kinds){
   s.rows.forEach((r,i)=>{const was=section.rows[i],from=JSON.stringify(r);
    if(was.from===from){if(was.sync)was.sync();return}
-   const now=made(r,i,from);was.node.replaceWith(now.node);section.rows[i]=now;focus(r,now)});
+   const now=made(r,i,from);if(was.node.open)now.node.open=true;was.node.replaceWith(now.node);section.rows[i]=now;focus(r,now)});
   return}
  // Rows of other kinds: all of it, the page no shorter meanwhile. Should a row fail to draw, nothing is taken
  // for drawn.
@@ -414,7 +450,7 @@ $('restore').onclick=async()=>{const f=$('file').files[0],m=$('backupMsg');if(!f
  const body=await whileSending(()=>read(f,'text'));if(body===null){done('file',f);m.textContent=READ;return}
  const r=await get('/restore','backupMsg',{method:'POST',headers:{'Content-Type':'application/json'},body});
  if(r&&(r.ok||r.status===400))done('file',f);
- if(r&&r.status!==403)m.textContent=r.ok?'{{Restored. WorldTV is reloading on the TV.}}':'{{That file could not be restored.}}'};
+ if(r&&r.status!==403)m.textContent=r.ok?'{{Restored. WorldTV is reloading on the TV.}}':"{{Couldn't restore that file}}"};
 
 // Only the newest answer counts: one asked for before something was deleted still has it.
 let diagAsked=0,diagShown=0,diag=null;
@@ -461,7 +497,7 @@ function lock(on){if(on===locked)return;locked=on;document.body.classList.toggle
 function clearViews(){
  locks++;settings=[];section=picking=diag=null;revision.settings=revision.channels='';for(const part in drawn)delete drawn[part];
  document.title='WorldTV';$('diag').hidden=true;$('refreshStats').disabled=false; // one still asking for Stats doesn't hold up the next
- for(const id of ['tvName','tvModel','mine','addMsg','statsRows','statsMsg','setTitle','setRows','setMsg','peers','syncMsg','backupMsg','sessions','sessionsMsg','crashes','crashesMsg','system','diagMsg'])$(id).textContent=''}
+ for(const id of ['tvName','tvModel','mine','addMsg','statsRows','statsMsg','setIcon','setTitle','setRows','setMsg','peers','syncMsg','backupMsg','sessions','sessionsMsg','crashes','crashesMsg','system','diagMsg'])$(id).textContent=''}
 // Pasted with spaces too: only its digits stay, and no more than it has. The box has no maxlength, which would cut it with them.
 $('code').oninput=()=>{const i=$('code'),code=i.value.replace(/\\D/g,'').slice(0,CODE_DIGITS);if(i.value!==code)i.value=code};
 $('unlock').onclick=async()=>{$('code').oninput();const code=$('code').value;if(code.length<CODE_DIGITS){if(code)$('lockMsg').textContent=WRONG;$('code').focus();return}$('unlock').disabled=true;$('lockMsg').textContent='';
@@ -490,17 +526,17 @@ show();poll();
 </script></body></html>
 """).replace("MAX_BYTES", String.valueOf(BackupServer.MAX_BODY_BYTES)).replace("CODE_DIGITS", String.valueOf(WebAccess.DIGITS))
             // Its own menu's, the TV's name's, Settings' sections' and, in what it says about TVs and channels, 📁 and 🔒.
-            .replace("ICON_TABLE", Icons.script("➕📁📡💾🗄🩺📊📺🌐🔎🎬💬ℹ🔒"));
+            .replace("LOGO_SVG", LOGO).replace("FAVICON", FAVICON).replace("ICON_TABLE", Icons.script("➕📁📡💾🗄🩺📊🎚📋🎬💬ℹ🔒"));
 
     /**
      * What the address opens while the website is turned off (owner, 2026-12-29): the way to the setting step by step,
      * like Sidestream's page. It looks again by itself, for when it is turned on.
      */
     static final String OFF_TEMPLATE = TEMPLATE.substring(0, TEMPLATE.indexOf("</head>"))
-            + "</head><body class='off'><div id='off'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'>"
-            + "<h2>{{The companion website is turned off}}</h2><p>{{Turn it on on the TV:}}</p>"
-            + "<ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Turn on %s}}</li>"
-            + "<li>{{Enter the code the TV shows when this page asks for it}}</li></ol><p>{{The companion website will load automatically once it's on}}</p>"
+            + "</head><body class='off'><div id='off'><div class='offc'>" + LOGO
+            + "<h2>{{The companion website is turned off}}</h2><p>{{Enable it on the TV:}}</p>"
+            + "<ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Choose %s}}</li>"
+            + "<li>{{If prompted, enter the code shown on the TV}}</li></ol><p>{{The companion website will load automatically once it's on}}</p>"
             + "</div></div><script>let asking=false;const look=async()=>{if(document.hidden||asking)return;asking=true;"
             + "const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);" // one at a time: a TV that is gone may never answer
             + "try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(r.ok||r.status===401)location.reload()}catch(e){}"
@@ -517,7 +553,7 @@ show();poll();
     }
 
     static String offHtml() {
-        return html(OFF_TEMPLATE, I18n.t("Settings"), I18n.t("Companion website"), I18n.t("Use the companion website"));
+        return html(OFF_TEMPLATE, I18n.t("Settings"), I18n.t("Companion website"), I18n.t("Enable the companion website"));
     }
 
     /** @param names what each %s of the page's HTML stands for, in turn: entries of the TV's menus, or the way to one, in the menu language */
@@ -548,12 +584,16 @@ show();poll();
     }
 
     /**
-     * The highlights are the app's blue, and so are the buttons, as its chosen pills (owner, 2026-12-17, after 1.4.0);
-     * TV and radio in the charts are coloured as in the app's Stats. The rest of the look (the near-black surfaces,
-     * type, sizes and layout) is that of Rewind's website. Each colour is named once, in :root.
+     * The app's own colours, taken from its Palette (owner, 2026-12-29: the website goes together with the app's new
+     * look): slate surfaces, ice for highlights and words, TV and radio in the charts as in its Stats. The sizes and
+     * layout are still those of Rewind's website. Each colour is named once, in :root, with the
+     * few shades only the page has, but for the charts' two.
      */
     private static String colours(String page) {
-        return page.replace("ACCENT_COLOR", Palette.css(Palette.ACCENT)).replace("BUTTON_COLOR", Palette.css(Palette.PILL_ON))
-                .replace("RADIO_COLOR", Palette.css(Palette.RADIO));
+        Object[][] names = {{"BG", Palette.BG}, {"MENU", Palette.MENU}, {"CARD", Palette.PANEL}, {"OPEN", Palette.PANEL2},
+                {"LINE", Palette.MENU_EDGE}, {"TEXT", Palette.TEXT}, {"MUTED", Palette.MUTED}, {"ACCENT", Palette.ACCENT},
+                {"VALUE", Palette.VALUE}, {"BUTTON", Palette.PILL_ON}, {"TV", Palette.TV}, {"RADIO", Palette.RADIO}};
+        for (Object[] name : names) page = page.replace(name[0] + "_COLOR", Palette.css((int) name[1]));
+        return page.replace("ARROW_COLOR", Palette.css(Palette.MUTED).replace("#", "%23")); // inside an image's address
     }
 }

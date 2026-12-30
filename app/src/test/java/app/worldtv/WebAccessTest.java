@@ -121,7 +121,7 @@ public class WebAccessTest {
             assertTrue(ask(port, "POST /worldtv/unlock", "", "{\"code\":\"" + server.webAccess.code + "\"}").startsWith("HTTP/1.1 404"));
             String off = ask(port, "GET /worldtv", "", "");
             assertTrue(off, off.startsWith("HTTP/1.1 200") && off.contains("<h2>The companion website is turned off</h2>"));
-            assertTrue(off, off.contains("Turn on <b>Use the companion website</b>"));
+            assertTrue(off, off.contains("Choose <b>Enable the companion website</b>"));
             assertFalse("the website itself", off.contains("id='app'") || off.contains("X-WorldTV-Page") || off.contains("{{"));
             WebAccess.turnSite(prefs, true);
             assertTrue("turned on, it asks for the code", ask(port, "GET /worldtv/status", "", "").startsWith("HTTP/1.1 401"));

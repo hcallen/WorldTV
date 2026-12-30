@@ -309,4 +309,17 @@ public class AuditFixesTest {
         base.add("DE", Arrays.asList(Fakes.station("jazz")));
         assertEquals(1, base.stations.size());
     }
+
+    /** Going from TV to Radio or back, what played before is kept without the long list it played from. */
+    @Test
+    public void whatPlayedBeforeInTheOtherModeKeepsNoLongList() {
+        java.util.List<Channel> long3000 = new java.util.ArrayList<>();
+        for (int i = 0; i < 3000; i++) long3000.add(new Channel(false, "c" + i, "Channel " + i));
+        MainActivity.Played near = new MainActivity.Played(long3000.get(2000), long3000, 2000).kept();
+        assertEquals(1000, near.list.size());
+        assertSame("the same channel at its place", long3000.get(2000), near.list.get(near.index));
+        assertEquals("no longer in the list", null, new MainActivity.Played(long3000.get(0), long3000, -1).kept().list);
+        java.util.List<Channel> few = long3000.subList(0, 20);
+        assertSame("a short one stays", few, new MainActivity.Played(few.get(3), few, 3).kept().list);
+    }
 }

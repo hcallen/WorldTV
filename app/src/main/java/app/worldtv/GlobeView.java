@@ -198,8 +198,8 @@ final class GlobeView extends View {
         final float size, halfW, halfH, roomW, roomH;
         /**
          * A time is written on every country large enough on screen for it, and always on the chosen one; with the
-         * Prime time filter on, only where it is prime time, in amber (owner, 2026-12-20; until then only where it was
-         * prime time, in amber). A rank always is.
+         * Prime time filter on, only where it is prime time, in Palette.RADIO (owner, 2026-12-20; until then only where it was
+         * prime time). A rank always is.
          */
         final boolean time, prime;
         /** The time zone inside the country that the time is of; null for the whole country. */
@@ -226,11 +226,22 @@ final class GlobeView extends View {
     }
 
     private double viewLon, viewLat, zoom = 1;
-    /** How long a hop's turn takes. A held arrow hops no faster (MainActivity.heldKeyActs), so each turn ends first. */
+    /**
+     * How far apart a held arrow's hops are (MainActivity.heldKeyActs), and how long a turn takes at least and at most. The next
+     * hop comes before a turn has ended: the globe goes on at the speed it has, without a stop at every country (owner,
+     * 2026-12-30: "not so jerky"; until then each turn began at full speed and was all but over in half its time).
+     */
     static final int HOP_MS = 400;
-    private double fromLon, fromLat, fromZoom, toLon, toLat, toZoom;
+    static final int TURN_MS = 550, LONG_TURN_MS = 850;
+    /** What moves on a turn: longitude, latitude, the zoom's logarithm (evenly in scale), and {@link #shiftX}, {@link #shiftY}. */
+    private static final int MOVES = 5;
+    private final double[] turnFrom = new double[MOVES], turnBy = new double[MOVES], startSpeed = new double[MOVES], speed = new double[MOVES];
+    private double toZoom;
+    private int turnMs = TURN_MS;
+    /** Whether the turn has yet to be drawn: its time starts with its first frame, or that would skip a piece of the way. */
+    private boolean turnUnseen;
     /** Where the globe's centre (so the chosen country) sits, from the view's centre, in pixels: the middle of what the panels leave free. */
-    private float shiftX, shiftY, fromShiftX, fromShiftY, toShiftX, toShiftY;
+    private float shiftX, shiftY;
     /** The panels drawn over the globe, and the part of the view they leave free as last aimed at. */
     private View[] covers = new View[0];
     private final Rect free = new Rect(), aimedAt = new Rect();
@@ -307,25 +318,47 @@ final class GlobeView extends View {
         return turnStart >= 0;
     }
 
-    /** How far along its turn the globe is at this frame's time, eased to slow down at the end: 0 to 1. */
-    static float turned(long start, long now) {
-        float t = Math.min(1f, Math.max(0f, (now - start) / (float) HOP_MS));
-        float left = 1 - t;
-        return 1 - left * left * left * left; // as DecelerateInterpolator(2) did
+    /**
+     * How far something has come at a part t (0 to 1) of its way {@code by}: it starts at the speed it had (per whole turn) and comes
+     * to rest at the end, without a jump in its speed at either.
+     */
+    static double glide(double by, double startSpeed, double t) {
+        return startSpeed * t * (1 - t) * (1 - t) + by * t * t * (3 - 2 * t);
+    }
+
+    /** The speed there, per whole turn: {@link #glide}'s slope. */
+    static double glideSpeed(double by, double startSpeed, double t) {
+        return startSpeed * (1 - t) * (1 - 3 * t) + by * 6 * t * (1 - t);
     }
 
     /** Moves the view along the turn to the time now; on, a frame later, until it is there. */
     private void stepTurn(long now) {
         if (turnStart < 0) return;
-        float t = turned(turnStart, now);
-        double dLon = wrap180(toLon - fromLon);
-        viewLon = wrap180(fromLon + dLon * t);
-        viewLat = fromLat + (toLat - fromLat) * t;
-        zoom = fromZoom * Math.pow(toZoom / fromZoom, t); // evenly in scale: a zoom from 7x out doesn't rush
-        shiftX = fromShiftX + (toShiftX - fromShiftX) * t;
-        shiftY = fromShiftY + (toShiftY - fromShiftY) * t;
+        double t = Math.min(1, Math.max(0, (now - turnStart) / (double) turnMs));
+        viewLon = wrap180(turnFrom[0] + glide(turnBy[0], startSpeed[0], t));
+        viewLat = turnFrom[1] + glide(turnBy[1], startSpeed[1], t);
+        zoom = t >= 1 ? toZoom : Math.exp(turnFrom[2] + glide(turnBy[2], startSpeed[2], t));
+        shiftX = (float) (turnFrom[3] + glide(turnBy[3], startSpeed[3], t));
+        shiftY = (float) (turnFrom[4] + glide(turnBy[4], startSpeed[4], t));
+        for (int i = 0; i < MOVES; i++) speed[i] = glideSpeed(turnBy[i], startSpeed[i], t) / turnMs;
         if (t >= 1) turnStart = -1;
         else postInvalidateOnAnimation();
+    }
+
+    /** Starts a turn from where the globe is, at the speed it has. */
+    private void startTurn(double lon, double lat, double zoom, float shiftX, float shiftY) {
+        toZoom = zoom;
+        double[] from = {viewLon, viewLat, Math.log(this.zoom), this.shiftX, this.shiftY};
+        double[] by = {wrap180(lon - viewLon), lat - viewLat, Math.log(zoom) - from[2], shiftX - this.shiftX, shiftY - this.shiftY};
+        turnMs = (int) Math.min(LONG_TURN_MS, TURN_MS + 5 * Math.hypot(by[0] * Math.cos(Math.toRadians(lat)), by[1])); // a little longer for a long way
+        for (int i = 0; i < MOVES; i++) {
+            turnFrom[i] = from[i];
+            turnBy[i] = by[i];
+            startSpeed[i] = speed[i] * turnMs;
+        }
+        turnStart = AnimationUtils.currentAnimationTimeMillis();
+        turnUnseen = true;
+        invalidate();
     }
 
     /**
@@ -600,8 +633,8 @@ final class GlobeView extends View {
     }
 
     /**
-     * With the Prime time filter on, only prime time's times are written, in amber, and the chosen country's (owner,
-     * 2026-12-20); with it off, every country's, all in white: amber would mean nothing then.
+     * With the Prime time filter on, only prime time's times are written, in Palette.RADIO, and the chosen country's (owner,
+     * 2026-12-20); with it off, every country's, all in white: a colour would mean nothing then.
      */
     void setPrimeTimesOnly(boolean only) {
         if (only == primeTimesOnly) return;
@@ -772,27 +805,31 @@ final class GlobeView extends View {
      * listener hears it) or the same one re-aimed after a panel moved.
      */
     private void select(Country c, boolean animate, boolean tell) {
+        boolean turning = turning(), other = c != selected, had = selected != null;
         stepTurn(AnimationUtils.currentAnimationTimeMillis()); // where a turn under way has got to is where the next starts
+        if (!turning) java.util.Arrays.fill(speed, 0);
         selected = c;
+        if (other && animate) opening = false;
+        boolean exact = exactZoom || opening;
         Rect area = freeArea();
         aimedAt.set(area);
         double tLon = c != null ? c.lon : viewLon, tLat = c != null ? Math.max(-75, Math.min(75, c.lat)) : viewLat;
-        double tZoom = c != null ? targetZoom(c, area) : wholeEarth(area);
+        double tZoom = c != null ? targetZoom(c, area, closeUp) : wholeEarth(area);
+        // The same country again, after a filter or a new list, never jumps to another zoom.
+        if (c != null && closeUp && (exactZoom || other)) {
+            double own = targetZoom(c, area, false);
+            boolean goesOn = !exactZoom && animate && had;
+            if (!exactZoom) farZoom = goesOn ? steadyZoom(farZoom, c, area, own) : own; // for the way out again
+            double close = closer(farZoom, own, tZoom);
+            tZoom = goesOn ? steadyClose(turning ? toZoom : zoom, close, tZoom) : close;
+        } else if (c != null && closeUp) tZoom = turning ? toZoom : zoom;
+        else if (c != null && exactZoom) tZoom = steadyZoom(farZoom, c, area, tZoom);
+        else if (c != null && (animate || !other) && !exact && had) tZoom = steadyZoom(turning ? toZoom : zoom, c, area, tZoom);
+        if (other) chosenZoom = Math.max(zoom, tZoom);
         float tShiftX = area.exactCenterX() - w() / 2f, tShiftY = area.exactCenterY() - h() / 2f;
         turnStart = -1;
         if (animate && getWidth() > 0) {
-            fromLon = viewLon;
-            fromLat = viewLat;
-            fromZoom = zoom;
-            fromShiftX = shiftX;
-            fromShiftY = shiftY;
-            toLon = tLon;
-            toLat = tLat;
-            toZoom = tZoom;
-            toShiftX = tShiftX;
-            toShiftY = tShiftY;
-            turnStart = AnimationUtils.currentAnimationTimeMillis();
-            invalidate();
+            startTurn(tLon, tLat, tZoom, tShiftX, tShiftY);
         } else {
             viewLon = tLon;
             viewLat = tLat;
@@ -809,7 +846,7 @@ final class GlobeView extends View {
      * Zooms so the country fills a comfortable part of the free area, with the land around it: in for Luxembourg, out
      * for Russia, never more than {@link #MAX_ZOOM} (owner, 2026-12-21: half as far in as before, when it went up to 7).
      */
-    private double targetZoom(Country c, Rect area) {
+    private double targetZoom(Country c, Rect area, boolean closeUp) {
         double base = baseRadius(w(), h());
         // Closer to one whose time zones show, so that their times have room.
         double wantPx = Math.min(area.width(), area.height()) * (showsZones(c) ? 0.28 : 0.085);
@@ -820,6 +857,46 @@ final class GlobeView extends View {
         // (owner, 2026-12-21: a bit more for small countries).
         return Math.max(wholeEarth(area), Math.min(closeUp ? 2 * MAX_ZOOM : MAX_ZOOM, want)) * (closeUp ? CLOSE_UP : 1);
     }
+
+    /**
+     * The zoom to go on to a country with from the one there is: the same, as long as the country can be seen well at it, else only as
+     * far in or out as that takes. Each country at a zoom of its own had the globe zooming in and out at every hop (owner, 2026-12-30).
+     *
+     * @param ideal its own zoom, {@link #targetZoom}
+     */
+    private double steadyZoom(double now, Country c, Rect area, double ideal) {
+        double whole = 0.4 * Math.min(area.width(), area.height()) / (baseRadius(w(), h()) * Math.sin(Math.toRadians(Math.min(90, Math.max(c.radiusDeg, 0.3)))));
+        return steady(now, ideal, whole, showsZones(c), wholeEarth(area));
+    }
+
+    /** @param whole at which all of the country is in view; {@code zones}: the times inside it need their room; {@code least}: at which the whole earth is */
+    static double steady(double now, double ideal, double whole, boolean zones, double least) {
+        double most = Math.max(ideal, Math.min(2 * ideal, whole)), fewest = Math.max(least, ideal / (zones ? 1.3 : 2));
+        return Math.max(fewest, Math.min(most, now));
+    }
+
+    /**
+     * The close-up from the distance there is: as much closer as the country's own close-up is than its own distance, and
+     * never past the closest there is.
+     */
+    static double closer(double far, double own, double ownClose) {
+        return Math.min(2 * MAX_ZOOM * CLOSE_UP, far * ownClose / own);
+    }
+
+    /**
+     * The close-up to go on to another country with: the one there is, like {@link #steady}, unless the country would be small
+     * or large in it. A country's own went in and out at every hop, as a small one comes closer than others (review of 2026-12-30).
+     *
+     * @param close the close-up from where the globe would be without it; {@code own}: the country's own
+     */
+    static double steadyClose(double now, double close, double own) {
+        return Math.max(Math.min(close, own / 1.3), Math.min(2 * own, now));
+    }
+
+    /** While Hold OK's close-up comes or goes: so much closer than it was, and back to that. */
+    private boolean exactZoom;
+    /** The distance the close-up is taken from: the one there would be without it (review of 2026-12-30: it could come six times closer, and went back to another one). */
+    private double farZoom;
 
     /** The closest the globe zooms in to a country, but for a small one's close-up. */
     static final double MAX_ZOOM = 3.5;
@@ -837,14 +914,21 @@ final class GlobeView extends View {
     /** Hold OK: {@link #CLOSE_UP} times closer to the chosen country, or back out again; false with none chosen (All countries). */
     boolean toggleCloseUp() {
         if (selected == null) return false;
+        if (!closeUp) farZoom = turning() ? toZoom : zoom;
         closeUp = !closeUp;
+        exactZoom = true;
         select(selected, true, false);
+        exactZoom = false;
         return true;
     }
+
+    /** From opening until the first turn to another country: at the country's own zoom, also when the card beside it finds its place only after that. */
+    private boolean opening;
 
     /** The globe opens at the usual distance again. */
     void farView() {
         closeUp = false;
+        opening = true;
     }
 
     /** Whether a country is drawn as the time zones inside it. */
@@ -1017,7 +1101,10 @@ final class GlobeView extends View {
     protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
-        stepTurn(AnimationUtils.currentAnimationTimeMillis());
+        long now = AnimationUtils.currentAnimationTimeMillis();
+        if (turnUnseen && turning()) turnStart = now;
+        turnUnseen = false;
+        stepTurn(now);
         drawnSinceJump = true;
         float cx = w / 2f + shiftX, cy = h / 2f + shiftY;
         float R = (float) (baseRadius(w, h) * zoom);
@@ -1120,7 +1207,7 @@ final class GlobeView extends View {
 
     /**
      * Where the chosen country lies this frame, as path has it drawn: no other country's time goes over it, and its
-     * own only where it covers none of its borders (owner, 2026-12-21).
+     * own not where it is too small for one.
      */
     private void noteChosenArea(int w, int h) {
         areaOfPath(chosenArea, chosenBounds, w, h);
@@ -1141,14 +1228,12 @@ final class GlobeView extends View {
         return false;
     }
 
-    /**
-     * Whether a box on screen lies wholly on the chosen country, at least gap inside every border it has: then its
-     * own time can sit on it without covering a border (owner, 2026-12-21).
-     */
-    private boolean insideChosen(float left, float top, float right, float bottom, float gap) {
-        if (chosenArea.isEmpty()) return false;
-        scratchArea.set((int) Math.floor(left - gap), (int) Math.floor(top - gap), (int) Math.ceil(right + gap), (int) Math.ceil(bottom + gap));
-        return !scratchArea.op(chosenArea, android.graphics.Region.Op.DIFFERENCE);
+    /** How close the globe came to the chosen country, or was as it was chosen, whichever is closer: what is decided by it stays so. */
+    private double chosenZoom = 1;
+
+    /** Half the width c takes on screen with its middle in view, about. */
+    private double halfWidth(Country c, double zoom) {
+        return Math.sin(Math.toRadians(Math.min(90, c.radiusDeg))) * baseRadius(w(), h()) * zoom;
     }
 
     /** Whether a box on screen would cover any of the chosen country. */
@@ -1163,7 +1248,7 @@ final class GlobeView extends View {
     }
 
     /**
-     * Where the chosen country's own time goes when it would cover a border on the country, in at: under the country
+     * Where the chosen country's own time goes when the country is too small for it, in at: under the country
      * (or the ring round a tiny one), else over it, else to one side (owner, 2026-12-21). Only where none of those has
      * room is it left on the country.
      */
@@ -1260,7 +1345,9 @@ final class GlobeView extends View {
                 // The chosen country's always has the main one, and those of its other time zones large enough.
                 if (primeTimesOnly && c != selected && !label.prime
                         || index != selectedIndex && size * point[2] < (c == selected ? CHOSEN_FIT * across : across)) continue;
-                if (c == selected && z == null && !insideChosen(x - across, y - up, x + across, y + up, 2 * density)) { // beside, off its borders
+                // On a country large enough for a time it stays where it was before it was chosen (owner, 2026-12-30: "I don't
+                // like that the timezone for the country I select moves"); one too small for one had none, and gets it beside.
+                if (c == selected && z == null && halfWidth(c, chosenZoom) < across) {
                     spot[0] = x;
                     spot[1] = y;
                     besideChosen(spot, across, up, 4 * density);
@@ -1304,7 +1391,7 @@ final class GlobeView extends View {
         placedCount = used + LABEL;
         fill.setColor(0xFA101927);
         canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, fill);
-        boolean plain = label.time && !primeTimesOnly; // prime time's amber only with its filter on
+        boolean plain = label.time && !primeTimesOnly; // prime time's teal only with its filter on
         marker.setColor(c == selected ? Color.WHITE : plain ? BORDER : label.edge);
         canvas.drawRoundRect(x - across, y - up, x + across, y + up, up, up, marker);
         labelText.setColor(plain ? Color.WHITE : label.ink);

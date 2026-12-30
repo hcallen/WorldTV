@@ -116,12 +116,12 @@ public class PrimeTimeDeviceTest {
     public void noRowIsMarkedWhereItIsPrimeTimeNow() {
         try (ActivityScenario<MainActivity> scenario = launch()) {
             String france = line(scenario, "FR");
-            assertTrue(france, france.startsWith("🇫🇷 France  ·  "));
+            assertTrue(france, france.startsWith("🇫🇷 France"));
             assertFalse("no icon in the list: " + france, france.contains(MARK));
             scenario.onActivity(a -> Reach.chip(a, "browseCountryRow", "country").performClick());
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             String row = pickerRow(scenario, "FR");
-            assertTrue("its flag, name and number, nothing after: " + row, row.matches("🇫🇷 +France  ·  \\d+"));
+            assertTrue("its flag and name, nothing after: " + row, row.matches("🇫🇷 +France")); // its number is a badge at the row's end
             for (String code : new String[]{"DE", "IT", "ES", "US", "*"}) { // 9 PM in the first three too
                 String other = pickerRow(scenario, code);
                 assertFalse("an icon in the country filter: " + other, other.contains(MARK));
@@ -129,7 +129,7 @@ public class PrimeTimeDeviceTest {
             scenario.onActivity(a -> Reach.call(a, "hideListPicker"));
             try {
                 String found = countryRow(scenario, "France", "FR");
-                assertTrue("what it is, how many, and what OK does, nothing after: " + found, found.matches("Country  ·  \\d+ channels  ·  OK to open"));
+                assertTrue("what it is and how many, nothing after: " + found, found.matches("Country  ·  \\d+ channels"));
             } finally {
                 noSearch(scenario);
             }
@@ -209,7 +209,6 @@ public class PrimeTimeDeviceTest {
                 assertTrue("lit", Reach.chip(a, "browseCountryRow", "prime").isSelected());
                 assertTrue("the highlight stays on it", Reach.chip(a, "browseCountryRow", "prime").isFocused());
                 assertNotNull("✕ clears it", Reach.chip(a, "browseCountryRow", "clear"));
-                assertTrue(((TextView) Reach.field(a, "middleTitle")).getText().toString().endsWith("Prime time"));
             });
             // The pop-up starts with it, and turning it off there turns it off here.
             scenario.onActivity(a -> {
@@ -396,7 +395,7 @@ public class PrimeTimeDeviceTest {
                 List<String[]> items = (List<String[]>) Reach.field(a, "listPickerItems");
                 assertTrue("countries to choose from", items.size() > 2);
                 for (String[] item : items.subList(1, items.size())) assertTrue(item[1], PrimeTime.now(item[0]));
-                assertTrue("All countries has as many as are listed: " + items.get(0)[1], items.get(0)[1].endsWith(" " + shown(a).size()));
+                assertEquals("All countries has as many as are listed", String.valueOf(shown(a).size()), items.get(0)[3]);
                 Reach.call(a, "hideListPicker");
             });
         }
@@ -441,10 +440,10 @@ public class PrimeTimeDeviceTest {
     public void itsSettingsAreAllThereUnderTheirOwnHeading() {
         try (ActivityScenario<MainActivity> scenario = launch()) {
             scenario.onActivity(a -> Reach.call(a, "showSettings"));
-            List<String> titles = Arrays.asList("Prime time starts", "Prime time ends");
+            List<String> titles = Arrays.asList("Prime time start", "Prime time end");
             scenario.onActivity(a -> {
                 ViewGroup section = (ViewGroup) settingRow(a, titles.get(0)).getParent();
-                assertEquals("in Browsing", "Browsing", ((TextView) section.getChildAt(0)).getText().toString());
+                assertEquals("in Browsing", "WHAT TO LIST", ((TextView) section.getChildAt(1)).getText().toString()); // its first heading, under its title: a section has no name over it
                 int at = section.indexOfChild(settingRow(a, titles.get(0)));
                 assertEquals("PRIME TIME", ((TextView) section.getChildAt(at - 1)).getText().toString());
                 assertEquals("nothing else under it", at + titles.size(), section.getChildCount());
@@ -568,7 +567,7 @@ public class PrimeTimeDeviceTest {
         PrimeTime.clock = () -> from + SystemClock.elapsedRealtime() - at;
     }
 
-    /** The globe's time for a country (where most people live, if it has several time zones), and whether it is prime time there (amber with that filter on); null for none. */
+    /** The globe's time for a country (where most people live, if it has several time zones), and whether it is prime time there (teal with that filter on); null for none. */
     private static String globeTime(MainActivity a, String code) {
         for (Object label : (List<?>) Reach.field(Reach.field(a, "globe"), "timeLabels")) {
             if (!code.equals(Reach.field(label, "code")) || !(boolean) Reach.field(label, "main")) continue;
@@ -607,10 +606,10 @@ public class PrimeTimeDeviceTest {
                 assertEquals("after Clear", "clear", clear.getTag());
                 assertFalse("not lit", zones.isSelected());
                 zones.requestFocus();
-                assertEquals("OK Show time zones ◀ Navigate filters ▲ ▼ ▶ Navigate to the globe", keys(a));
+                assertEquals("▼ Go to globe", keys(a));
                 zones.performClick();
                 assertTrue("lit", zones.isSelected());
-                assertEquals("OK Hide time zones ◀ Navigate filters ▲ ▼ ▶ Navigate to the globe", keys(a));
+                assertEquals("▼ Go to globe", keys(a));
                 assertTrue("kept", Reach.prefs("worldtv_state").contains("globeZones"));
                 Reach.call(a, "lightGlobe"); // a filter changed before the time zones are there
                 assertNull("no times until the zones inside countries are loaded", globeTime(a, "US"));

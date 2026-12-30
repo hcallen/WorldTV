@@ -45,7 +45,7 @@ test('turned off on the TV, an open page is loaded again for what the TV says th
     $('link').value = 'http://a';
     await $('now').onclick();
     assert.equal(log.reloaded, 0);
-    assert.match(page.split('<script>')[0], /Make sure the companion website is turned on in the TV's settings/); // what it shows meanwhile
+    assert.match(page.split('<script>')[0], /Make sure the companion website is enabled in the TV's settings/); // what it shows meanwhile
     $('link').value = '';
     await $('now').onclick();
     assert.equal(log.reloaded, 1);
@@ -71,7 +71,7 @@ test('a page that lost the TV and is asked for the code is loaded anew once it i
 });
 
 /** The script of the page that says the website is off, out of the Java texts it is put together from. */
-const offScript = () => page.slice(page.indexOf('OFF_TEMPLATE')).match(/<script>([\s\S]*?)<\/script>/)[1].replace(/"(?:\s*\/\/[^\n]*)?\s*\+\s*"/g, '');
+const offScript = () => page.slice(page.indexOf('OFF_TEMPLATE')).match(/<script>([\s\S]*?)<\/script>/i)[1].replace(/"(?:\s*\/\/[^\n]*)?\s*\+\s*"/g, '');
 
 test('the page that says the website is off looks again, also after the TV was gone for a while', async () => {
     let tick, reloaded = 0, answer = 404;

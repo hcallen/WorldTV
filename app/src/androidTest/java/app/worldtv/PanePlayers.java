@@ -123,7 +123,33 @@ final class PanePlayers {
      */
     static java.net.ServerSocket serveLive(java.util.concurrent.ExecutorService workers) throws IOException {
         long began = android.os.SystemClock.elapsedRealtime();
-        return serve("hls/muxed", workers, path -> true, name -> name.equals("live.m3u8") ? live(android.os.SystemClock.elapsedRealtime() - began, 0, true) : null);
+        return serve("hls/muxed", workers, path -> true, name -> name.endsWith("live.m3u8") ? live(android.os.SystemClock.elapsedRealtime() - began, 0, true) : null);
+    }
+
+    /**
+     * Serves the tests' stream with its sound apart, told as one in two qualities (96p and 48p) and two languages
+     * (English and Deutsch), with captions, at "every-row.m3u8": one that has each of the options' rows about a stream.
+     */
+    static java.net.ServerSocket serveEveryRow(java.util.concurrent.ExecutorService workers) throws IOException {
+        String everyRow = "#EXTM3U\n#EXT-X-VERSION:3\n"
+                + "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,URI=\"1.m3u8\"\n"
+                + "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Deutsch\",LANGUAGE=\"de\",DEFAULT=NO,AUTOSELECT=YES,URI=\"other-sound.m3u8\"\n"
+                + "#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=\"cc\",NAME=\"English\",LANGUAGE=\"en\",INSTREAM-ID=\"CC1\"\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=79200,RESOLUTION=160x96,CODECS=\"avc1.42c00b,mp4a.40.2\",AUDIO=\"a\",CLOSED-CAPTIONS=\"cc\"\n0.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=40000,RESOLUTION=80x48,CODECS=\"avc1.42c00b,mp4a.40.2\",AUDIO=\"a\",CLOSED-CAPTIONS=\"cc\"\nsmaller.m3u8\n";
+        // The player takes two playlists at one address for one: each again under a name of its own.
+        java.util.Map<String, String> written = new java.util.HashMap<>();
+        written.put("every-row.m3u8", everyRow);
+        written.put("smaller.m3u8", text("hls/separate/0.m3u8"));
+        written.put("other-sound.m3u8", text("hls/separate/1.m3u8"));
+        return serve("hls/separate", workers, path -> true, written::get);
+    }
+
+    /** A channel of that server's with two streams, the first with every row the options have about a stream. */
+    static Channel everyRow(java.net.ServerSocket server, String id, String name) throws IOException {
+        Channel c = channel(server, id, name, "every-row.m3u8");
+        c.sources.add(channel(server, "other", "other", "index.m3u8").sources.get(0));
+        return c;
     }
 
     /** A channel whose one stream is this file of that server's. */

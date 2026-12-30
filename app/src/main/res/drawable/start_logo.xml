@@ -1,0 +1,8 @@
+<!-- Made by tools/make_icons.py from LogoDrawable's lines and Palette's colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="192" android:viewportHeight="192">
+    <!-- Android 12 shows only what is in a circle two thirds as wide as this. -->
+    <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="96" android:pivotY="96">
+        <path android:pathData="M88,40A56,56 0 0 0 88,152M88,40A30,56 0 0 0 88,152M88,40V152M34,96H88" android:strokeColor="#F2F4F5" android:strokeWidth="8" android:strokeLineCap="round" />
+        <path android:pathData="M106,78A24,24 0 0 1 106,114M120,60A46,46 0 0 1 120,132M134,42A70,70 0 0 1 134,150" android:strokeColor="#74BEFF" android:strokeWidth="8" android:strokeLineCap="round" />
+    </group>
+</vector>

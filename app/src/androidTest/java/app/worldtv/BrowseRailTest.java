@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.graphics.Bitmap;
@@ -65,7 +66,30 @@ public class BrowseRailTest {
         }
     }
 
-    /** Owner (2026-12-17): the globe over the menu is one of its icons: in their colour, centred over them, open and folded. */
+    /** Owner (2026-12-29: "the logo is a bit cut off"): the whole mark is within its own bounds, where a view would cut off the rest, and it fills them. */
+    @Test
+    public void theLogoIsWhole() {
+        int side = 200, room = 50;
+        android.graphics.Bitmap drawn = android.graphics.Bitmap.createBitmap(side + 2 * room, side + 2 * room, android.graphics.Bitmap.Config.ARGB_8888);
+        LogoDrawable logo = new LogoDrawable();
+        logo.setBounds(room, room, room + side, room + side);
+        logo.draw(new android.graphics.Canvas(drawn));
+        int left = side + 2 * room, right = 0, top = left, bottom = 0;
+        for (int y = 0; y < drawn.getHeight(); y++) {
+            for (int x = 0; x < drawn.getWidth(); x++) {
+                if (drawn.getPixel(x, y) >>> 24 < 0x40) continue;
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
+            }
+        }
+        String at = left + "-" + right + " across, " + top + "-" + bottom + " down";
+        assertTrue(at, left >= room && right < room + side && top >= room && bottom < room + side);
+        assertTrue("smaller than its room: " + at, right - left > side * 0.95f);
+    }
+
+    /** The logo over the menu (owner: 2026-12-17 a globe among its icons, 2026-12-29 half a globe and half a signal) is centred over them, open and folded. */
     @Test
     public void theGlobeOverTheMenuLinesUpWithItsIcons() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -78,7 +102,7 @@ public class BrowseRailTest {
                         && hasLetters(labels(a).get(0)) != folded));
                 float off = Reach.read(scenario, a -> {
                     View logo = ((ViewGroup) Reach.field(a, "menuHeader")).getChildAt(0);
-                    assertTrue("a globe without a tile", logo.getBackground() instanceof GlyphDrawable);
+                    assertTrue("the logo without a tile", logo.getBackground() instanceof LogoDrawable);
                     TextView entry = ((TextView[]) Reach.leftMenu(a).getChildAt(1).getTag())[0];
                     int[] over = new int[2], at = new int[2];
                     logo.getLocationInWindow(over);
@@ -100,7 +124,7 @@ public class BrowseRailTest {
             Reach.tv(scenario);
             // Seed a recent search so we can verify Random sits right after Recent searches.
             scenario.onActivity(a -> {
-                Reach.call(a, "rememberSearch", "news");
+                Reach.call(a, "rememberSearch", "news", false);
                 Reach.call(a, "runSearch", "");
             });
             Reach.focusTopChannel(scenario);
@@ -155,9 +179,9 @@ public class BrowseRailTest {
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ didn't open the box again", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "searchBox")).hasFocus()));
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertTrue("▶ left the box open the second time", Reach.waitFor(scenario, a ->
-                    filters(a, "browseCountryRow").getChildAt(0).hasFocus()
-                            && ((View) Reach.field(a, "searchBox")).getVisibility() == View.GONE));
+            boolean folded = Reach.waitFor(scenario, a -> filters(a, "browseCountryRow").getChildAt(0).hasFocus()
+                    && ((View) Reach.field(a, "searchBox")).getVisibility() == View.GONE);
+            assertTrue("▶ left the box open the second time, the highlight on " + Reach.lit(scenario), folded);
             // So does leaving the row from the box itself.
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ didn't open the box a third time", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "searchBox")).hasFocus()));
@@ -197,9 +221,9 @@ public class BrowseRailTest {
         }
     }
 
-    /** ▲ from the top of the list reaches the filter row; ◀ to the start expands searchBox; ◀ again opens the menu. */
+    /** ▲ from the top of the list reaches the filter row; ◀ to the start expands searchBox; ◀ again stays, and BACK opens the menu. */
     @Test
-    public void upFromTheListReachesSearchAndLeftOpensTheMenu() {
+    public void upFromTheListReachesSearchAndBackOpensTheMenu() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Reach.focusTopChannel(scenario);
@@ -208,7 +232,9 @@ public class BrowseRailTest {
             if (!"searchBox".equals(focused(scenario))) Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertEquals("reaching the left end of the filter row should expand and focus searchBox", "searchBox", focused(scenario));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("← from searchBox should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus() && menuOver(a) > 0));
+            assertEquals("◀ left the box", "searchBox", focused(scenario));
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus() && menuOver(a) > 0));
         }
     }
 
@@ -243,30 +269,93 @@ public class BrowseRailTest {
         }
     }
 
-    /** Owner (2026-12-17): BACK with the menu open closes it, also when its list is empty; only with it closed does it leave. */
+    /** Owner (2026-12-29): BACK opens the menu from a list, and twice leaves WorldTV from the open menu, on its entries or on the switch, over an empty list too. */
     @Test
-    public void backClosesTheOpenMenuAndLeavesOnlyFromTheClosedOne() {
+    public void backLeavesOnlyFromTheOpenMenu() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openMenuOverSearch(scenario);
-            Reach.press(KeyEvent.KEYCODE_BACK);
-            assertTrue("BACK should close the menu", Reach.waitFor(scenario, a -> menuOver(a) <= 0));
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("OK should close the menu", Reach.waitFor(scenario, a -> menuOver(a) <= 0));
             assertEquals("the highlight goes to the list", "channelList", focused(scenario));
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            assertTrue("BACK should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus()));
             assertEquals("WorldTV stays open", Lifecycle.State.RESUMED, scenario.getState());
 
-            // From the TV / Radio switch, over a list with nothing in it.
+            // From the TV / Radio switch, over an empty list nothing is remembered of: it folds onto the text that says so.
             scenario.onActivity(a -> {
-                Reach.call(a, "setResults", "", new ArrayList<Group>(), new ArrayList<Channel>(), "");
+                Reach.call(a, "setResults", new ArrayList<Group>(), new ArrayList<Channel>(), "");
                 Reach.set(a, "currentGroup", recent(a));
-                Reach.set(a, "returnControl", null);
                 Reach.call(a, "focusLeft");
                 ((View) Reach.field(a, "modeTv")).requestFocus();
+                Reach.set(a, "returnControl", null);
             });
+            foldsAndCounts(scenario);
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("another key should take it back", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "mayLeave"), 1000));
+            opensAgain(scenario);
+            // A few seconds take it back too (owner, 2026-12-29: "press back twice to leave").
+            foldsAndCounts(scenario);
+            assertTrue("it should be over after a few seconds", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "mayLeave"), 5000));
+            opensAgain(scenario);
+            foldsAndCounts(scenario);
             Reach.press(KeyEvent.KEYCODE_BACK);
-            assertTrue("BACK should close the menu over an empty list", Reach.waitFor(scenario, a -> menuOver(a) <= 0));
-            assertEquals("WorldTV stays open", Lifecycle.State.RESUMED, scenario.getState());
+            assertTrue("BACK twice in the open menu should leave WorldTV", Reach.waitUntil(() -> scenario.getState() != Lifecycle.State.RESUMED, 5000));
+        }
+    }
 
-            Reach.press(KeyEvent.KEYCODE_BACK);
-            assertTrue("BACK with the menu closed should leave WorldTV", Reach.waitUntil(() -> scenario.getState() != Lifecycle.State.RESUMED, 5000));
+    /** BACK in the open menu: folded, the highlight out of it, and the next one would leave. */
+    private static void foldsAndCounts(ActivityScenario<MainActivity> scenario) {
+        Reach.press(KeyEvent.KEYCODE_BACK);
+        boolean counts = Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "mayLeave"));
+        assertTrue("BACK doesn't count, the highlight on " + Reach.lit(scenario), counts);
+        assertTrue("the menu is still open", Reach.waitFor(scenario, a -> menuOver(a) <= 0 && !(boolean) Reach.call(a, "menuHasFocus")));
+        assertEquals("the first BACK left WorldTV", Lifecycle.State.RESUMED, scenario.getState());
+    }
+
+    private static void opensAgain(ActivityScenario<MainActivity> scenario) {
+        Reach.press(KeyEvent.KEYCODE_BACK);
+        assertTrue("BACK should open the menu again", Reach.waitFor(scenario, a -> menuOver(a) > 0 && (boolean) Reach.call(a, "menuHasFocus")));
+        assertEquals("a late BACK left WorldTV", Lifecycle.State.RESUMED, scenario.getState());
+    }
+
+    /** Found 2026-12-30: with the lists there before the screen was up, a start put the highlight in the list and left the menu open over it. */
+    @Test
+    public void aStartThatGoesToTheListFoldsTheMenuEvenUntoldOfTheHighlight() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenuOverSearch(scenario);
+            scenario.onActivity(a -> {
+                android.view.ViewTreeObserver.OnGlobalFocusChangeListener watch = (android.view.ViewTreeObserver.OnGlobalFocusChangeListener) Reach.field(a, "focusWatch");
+                android.view.ViewTreeObserver tells = Reach.leftMenu(a).getViewTreeObserver();
+                tells.removeOnGlobalFocusChangeListener(watch); // as before the screen is up
+                try {
+                    Reach.call(a, "foldUnlessIn");
+                    assertTrue("folded under the highlight", menuOver(a) > 0 || !(boolean) Reach.field(a, "leftCollapsed"));
+                    Reach.set(a, "resumedLast", false);
+                    Reach.set(a, "leftOff", new org.json.JSONObject().put("list", "search").put("radio", false).put("row", ""));
+                    Reach.call(a, "setGroups", Reach.field(a, "groups"), "search", true);
+                } catch (org.json.JSONException e) {
+                    throw new AssertionError(e);
+                } finally {
+                    tells.addOnGlobalFocusChangeListener(watch);
+                }
+                assertEquals("the highlight isn't in the menu", false, Reach.call(a, "menuHasFocus"));
+                assertEquals("the menu is open over it", true, Reach.field(a, "leftCollapsed"));
+            });
+        }
+    }
+
+    /** BACK in the open menu folds it and says nothing: the menu's keys tell of the second one (owner, 2026-12-30: "can that toast message not pop-up"). */
+    @Test
+    public void backInTheMenuShowsNoNote() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenuOverSearch(scenario);
+            for (String told : new String[]{"Close menu", "BACK 2x"}) {
+                assertTrue("the menu's keys don't tell of it: " + told, Reach.waitFor(scenario, a -> Reach.words(a, "hintsView").contains(told)));
+            }
+            assertEquals("a note popped up", new ArrayList<String>(), Reach.messages(scenario, () -> {
+                Reach.press(KeyEvent.KEYCODE_BACK);
+                assertTrue("BACK should fold the menu", Reach.waitFor(scenario, a -> !Reach.leftMenu(a).hasFocus()));
+            }));
         }
     }
 

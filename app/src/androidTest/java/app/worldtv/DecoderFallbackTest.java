@@ -40,7 +40,7 @@ public class DecoderFallbackTest {
     private Handler handler;
     private final List<MediaCodec> taken = new ArrayList<>();
     private ExoPlayer player;
-    /** Held here: the surface doesn't keep it, and once it is collected no decoder can use the surface (seen on the Bedroom Fire TV, 2026-12-28). */
+    /** Held here: the surface doesn't keep it, and once it is collected no decoder can use the surface (seen on a Fire TV with Android 9, 2026-12-28). */
     private SurfaceTexture texture;
     private Surface surface;
     private volatile String decoder;

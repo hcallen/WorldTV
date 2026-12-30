@@ -216,8 +216,9 @@ public class Channel {
         final int i18n, sourceCount;
         final long hiddenMask;
         final String country, countryName, tags, value;
+        final Row row;
 
-        MetaCache(int i18n, int sourceCount, long hiddenMask, String country, String countryName, String tags, String value) {
+        MetaCache(int i18n, int sourceCount, long hiddenMask, String country, String countryName, String tags, String value, Row row) {
             this.i18n = i18n;
             this.sourceCount = sourceCount;
             this.hiddenMask = hiddenMask;
@@ -225,7 +226,176 @@ public class Channel {
             this.countryName = countryName;
             this.tags = tags;
             this.value = value;
+            this.row = row;
         }
+    }
+
+    /**
+     * What a row of a list tells besides the name (owner, 2026-12-29, "D3"): a line under it, and a badge at the right end.
+     * Which details, and in which order, is chosen for each of the two (Settings, Browsing); one can be in both (owner, 2026-12-30).
+     */
+    static final class Row {
+        /** What a row can tell of, and what it does until someone chooses. */
+        static final int KIND = 1, LOCK = 2, STREAMS = 4, GROUP = 8, ADDED = 16, QUALITY = 32, PLACE = 64, LANGUAGE = 128, FLAG = 256,
+                USUAL = FLAG | PLACE, USUAL_IN_BADGE = KIND | LOCK | GROUP | QUALITY, USUAL_IN_GUIDE = FLAG | PLACE | KIND | LOCK | STREAMS;
+        /** The order they come in until someone moves them: Region lock at the end (owner, 2026-12-30). */
+        static final int[] ORDER = {FLAG, PLACE, LANGUAGE, KIND, STREAMS, QUALITY, GROUP, ADDED, LOCK};
+        /** In a badge these are icons, which stand together; a thin line is only beside words. */
+        private static final int ICONS = FLAG | LOCK | STREAMS | GROUP | ADDED;
+        final String place, kind;
+        private final String stream, which;
+        private final String[] languages;
+        private final String quality;
+        private final boolean locked;
+        private final int streams;
+
+        /**
+         * @param place  its flag and country
+         * @param stream which of a channel's streams it is, where the row is of one
+         * @param which  the same as a badge has it ({@link Channel#streamPlace})
+         */
+        Row(String place, String stream, String which, String[] languages, String kind, boolean locked, int streams, String quality) {
+            this.place = place;
+            this.stream = stream;
+            this.which = which;
+            this.languages = languages;
+            this.kind = kind;
+            this.quality = quality;
+            this.locked = locked;
+            this.streams = streams;
+        }
+
+        /** These details, in the usual order. */
+        static int[] usual(int tells) {
+            return without(ORDER, ~tells);
+        }
+
+        /** The same but for these, in the same order. */
+        static int[] without(int[] tells, int but) {
+            int left = 0;
+            for (int of : tells) if ((of & but) == 0) left++;
+            if (left == tells.length) return tells;
+            int[] out = new int[left];
+            int i = 0;
+            for (int of : tells) if ((of & but) == 0) out[i++] = of;
+            return out;
+        }
+
+        /** All of them in one number. */
+        static int all(int[] tells) {
+            int all = 0;
+            for (int of : tells) all |= of;
+            return all;
+        }
+
+        /** {@link #badge(String, String, String, String, int[])} with all its qualities, in the usual order. */
+        String badge(String country, String language, String kind, int tells) {
+            return badge(country, language, kind, quality, usual(tells));
+        }
+
+        /**
+         * The badge's text; empty when there is nothing to tell.
+         *
+         * @param country its country's name, or as much of it as there is room for
+         * @param language its languages ({@link #language})
+         * @param kind  as much of the row's kind as there is room for
+         * @param quality its qualities, or as many of them as there is room for ({@link #quality})
+         * @param tells what it may tell of, in this order: GROUP and ADDED only for a channel that is in a group or new
+         */
+        String badge(String country, String language, String kind, String quality, int[] tells) {
+            StringBuilder out = new StringBuilder();
+            int before = 0;
+            for (int of : tells) {
+                String what = of == PLACE ? country : of == LANGUAGE ? language : of == KIND ? kind : of == QUALITY ? quality
+                        : of == LOCK ? locked ? "🔒" : "" : of == STREAMS ? streams > 1 ? "📡 " + streams : which.isEmpty() ? "" : "📡 " + which : words(of, "");
+                if (what.isEmpty()) continue;
+                if (before != 0) out.append(flagAndName(before, of) ? " " : (before & ICONS) != 0 && (of & ICONS) != 0 ? GAP : GAP + ArrowText.RULE + GAP);
+                out.append(what);
+                before = of;
+            }
+            return out.toString();
+        }
+
+        /** {@link #line(int[])} in the usual order. */
+        String line(int tells) {
+            return line(usual(tells));
+        }
+
+        /** What is under the name, nothing that isn't chosen (owner, 2026-12-30: "always controlled by the channel / guide details"). */
+        String line(int[] tells) {
+            return line(!stream.isEmpty() ? stream : streams > 1 ? I18n.f("%d streams", streams) : "", tells);
+        }
+
+        private String line(String stream, int[] tells) {
+            StringBuilder out = new StringBuilder();
+            int before = 0;
+            for (int of : tells) {
+                String what = words(of, stream);
+                if (what.isEmpty()) continue;
+                (flagAndName(before, of) ? out.append(' ') : sep(out)).append(what);
+                before = of;
+            }
+            return out.toString();
+        }
+
+        /** A detail as the line under a name has it. */
+        private String words(int of, String stream) {
+            switch (of) {
+                case FLAG: return flag();
+                case PLACE: return country();
+                case LANGUAGE: return language(true);
+                case KIND: return kind;
+                case STREAMS: return stream;
+                case QUALITY: return quality;
+                case LOCK: return locked ? lockedText() : "";
+                case GROUP: return "📁";
+                case ADDED: return "🆕";
+                default: throw new IllegalArgumentException(String.valueOf(of));
+            }
+        }
+
+        /** A flag right beside its country's name belongs to it: nothing is between them. */
+        private static boolean flagAndName(int one, int next) {
+            return (one | next) == (FLAG | PLACE);
+        }
+
+        /**
+         * The languages it is in, by name (owner, 2026-12-30: "display the actual language", never a code): "English / Spanish",
+         * or the first and how many more ("English +1") for a badge with no room for all.
+         */
+        String language(boolean all) {
+            StringBuilder out = new StringBuilder();
+            int more = 0;
+            for (String code : languages) {
+                String name = I18n.languageName(code);
+                if (name.isEmpty()) continue;
+                if (out.length() == 0 || all) out.append(out.length() > 0 ? BETWEEN : "").append(name);
+                else more++;
+            }
+            return more > 0 ? out.append(" +").append(more).toString() : out.toString();
+        }
+
+        /** All qualities it comes in, or the best and how many more ("2160p +4") for a badge that would take the name's room. */
+        String quality(boolean all) {
+            int more = all ? 0 : quality.split(BETWEEN).length - 1;
+            return more == 0 ? quality : quality.substring(0, quality.indexOf(BETWEEN)) + " +" + more;
+        }
+
+        /** Its flag and its country's name are details of their own (owner, 2026-12-30: "separate the Country Name and Flag"). */
+        String flag() {
+            return place.substring(0, Math.max(0, place.indexOf(' ')));
+        }
+
+        String country() {
+            return place.substring(place.indexOf(' ') + 1);
+        }
+
+        /** Two parts of a badge with the thin line between them, or the one there is. */
+        static String beside(String a, String b) {
+            return a.isEmpty() ? b : b.isEmpty() ? a : a + GAP + ArrowText.RULE + GAP + b;
+        }
+
+        static final String GAP = "  ";
     }
 
     private volatile MetaCache metaCache;
@@ -271,6 +441,12 @@ public class Channel {
         return I18n.f("Stream %d of %d", streams.indexOf(stream) + 1, streams.size());
     }
 
+    /** The same in a badge: "2 / 5", or nothing for a channel's only stream. */
+    String streamPlace(int stream) {
+        List<Integer> streams = streams(stream);
+        return streams.size() < 2 || !streams.contains(stream) ? "" : streams.indexOf(stream) + 1 + " / " + streams.size();
+    }
+
     /** Bitmask of hidden streams for channels with up to 64 streams; 0 when no streams can be hidden. */
     private long hiddenMask(Hidden h, int n) {
         if (n <= 1 || h == NONE) return 0L;
@@ -283,6 +459,15 @@ public class Channel {
 
     /** The line under the name in lists: what the channel has to offer, the same whatever filters are in use (owner). */
     public String meta() {
+        return told().value;
+    }
+
+    /** The same for a row of a list, in its two places. */
+    Row row() {
+        return told().row;
+    }
+
+    private MetaCache told() {
         int n = sources.size();
         Hidden h = hidden;
         boolean cacheable = n <= 64 || h == NONE;
@@ -294,13 +479,19 @@ public class Channel {
                     && java.util.Objects.equals(m.country, country)
                     && java.util.Objects.equals(m.countryName, countryName)
                     && java.util.Objects.equals(m.tags, tags)) {
-                return m.value;
+                return m;
             }
         }
         String value;
+        Row row;
         int gs = groupStream();
-        if (gs >= 0) {
+        if (gs >= 0 && gs < n) {
             value = meta(gs);
+            Source s = sources.get(gs);
+            StringBuilder line = new StringBuilder();
+            if (n > 1) sep(line).append(streamNumber(gs));
+            if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(line).append(s.label);
+            row = new Row(place().toString(), line.toString(), streamPlace(gs), languages, kind(), s.geoBlocked, 1, s.quality == null ? "" : s.quality);
         } else {
             StringBuilder sb = about();
             List<Integer> streams = streams(-1);
@@ -310,9 +501,32 @@ public class Channel {
             boolean locked = !streams.isEmpty();
             for (int i : streams) locked &= sources.get(i).geoBlocked;
             value = locked(sb, locked);
+            row = new Row(place().toString(), "", "", languages, kind(), locked, streams.size(), qualities);
         }
-        if (cacheable) metaCache = new MetaCache(i18n, n, mask, country, countryName, tags, value);
-        return value;
+        MetaCache now = new MetaCache(i18n, n, mask, country, countryName, tags, value, row);
+        if (cacheable) metaCache = now;
+        return now;
+    }
+
+    /** {@link #guideLine(int[])} in the usual order. */
+    String guideLine(int tells) {
+        return guideLine(Row.usual(tells));
+    }
+
+    /** The line under a name in the Guide, where rows have no badge: {@link #meta()}, of what is chosen (Settings, Guide details). */
+    String guideLine(int[] tells) {
+        Row row = row();
+        int at = groupStream();
+        String stream;
+        if (at < 0 || at >= sources.size()) {
+            int n = streams(-1).size();
+            stream = n > 1 ? I18n.f("%d streams", n) : "";
+        } else {
+            String label = sources.get(at).label;
+            boolean own = label != null && !label.isEmpty() && !label.equals(name);
+            stream = sources.size() > 1 ? streamNumber(at) + KINDS + (own ? label : name) : own ? label : "";
+        }
+        return row.line(stream, tells);
     }
 
     /** The line under the name while it plays: only what is true of the stream on screen. */
@@ -324,6 +538,15 @@ public class Channel {
         if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(sb).append(s.label);
         if (s.quality != null && !s.quality.isEmpty()) sep(sb).append(s.quality);
         return locked(sb, s.geoBlocked);
+    }
+
+    /**
+     * What the cards under the preview and in the Guide tell besides its name (owner, 2026-12-30: "just have the title, country,
+     * category, quality"): of a stream its own quality, of a channel with none chosen (-1) all that its streams come in.
+     */
+    Row inCard(int stream) {
+        String quality = stream < 0 || stream >= sources.size() ? qualities() : sources.get(stream).quality;
+        return new Row(place().toString(), "", "", new String[0], kind(), false, 1, quality == null ? "" : quality);
     }
 
     /**
@@ -343,11 +566,22 @@ public class Channel {
     }
 
     private StringBuilder about() {
+        StringBuilder sb = place();
+        String kind = kind();
+        if (!kind.isEmpty()) sep(sb).append(kind);
+        return sb;
+    }
+
+    private StringBuilder place() {
         StringBuilder sb = new StringBuilder();
         if (!countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
-        // Channels saved by older versions have commas between their categories.
-        if (!tags.isEmpty()) sep(sb).append(radio && !Customs.isOwn(id) ? genres(tags) : tags.replace(", ", BETWEEN));
         return sb;
+    }
+
+    /** Its categories or genres: "Documentary / Nature". */
+    private String kind() {
+        // Channels saved by older versions have commas between their categories.
+        return tags.isEmpty() ? "" : radio && !Customs.isOwn(id) ? genres(tags) : tags.replace(", ", BETWEEN);
     }
 
     /**
@@ -390,6 +624,16 @@ public class Channel {
 
     /** Between several values of one kind, such as categories. */
     static final String BETWEEN = " / ";
+
+    /** Values cut short right after one of them, or a few letters into the next, end with it: "News…", not "News /…" or "News / Mo…". */
+    static String neatCut(String cut) {
+        int end = cut.length() - 1;
+        if (end < 0 || cut.charAt(end) != '…') return cut;
+        int last = cut.lastIndexOf(BETWEEN);
+        if (last > 0 && end - last - BETWEEN.length() < 4) end = last;
+        while (end > 0 && BETWEEN.indexOf(cut.charAt(end - 1)) >= 0) end--;
+        return cut.substring(0, end) + "…";
+    }
 
     /** Every quality its streams come in, best first: "1080p / 720p". */
     String qualities() {

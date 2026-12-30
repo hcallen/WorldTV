@@ -35,7 +35,7 @@ final class ImageLoader {
     static final int ART_KEPT = 4;
     /** What each view would fall back to: a picture is kept while the next one loads when that's the same. */
     private final java.util.Map<ImageView, String> fallbacks = new java.util.WeakHashMap<>();
-    /** The size logos are loaded at for the tiles in lists: only these are trimmed and looked at for a dark tile. */
+    /** The size logos are loaded at for the tiles in lists: only these are trimmed and looked at for the tile they need. */
     static final int TILE_PX = 160;
     /** The longest side and the most pixels a picture may have to be decoded at all: a larger one is taken as none. */
     static final int MAX_SIDE = 8192, MAX_PIXELS = 25_000_000;
@@ -48,7 +48,8 @@ final class ImageLoader {
     /**
      * Told each time a picture (or none) is shown, with the tile it needs behind it ({@link LogoShade#tile}): the
      * dark one for a white or cyan logo on a see-through background, the deep one for a logo in pale and middling
-     * colours alike, worked out once per picture as it is loaded; the dark one for the light icon in place of a
+     * colours alike, a tile in its own colour for one that brings a ground with it ({@link LogoShade#ground}, a colour and so
+     * below 0), worked out once per picture as it is loaded; the dark one for the light icon or the initials in place of a
      * missing logo; otherwise the light one.
      */
     volatile java.util.function.BiConsumer<ImageView, Integer> onShown;
@@ -174,12 +175,26 @@ final class ImageLoader {
                         o.inSampleSize = sample;
                         bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
                     }
-                    if (bmp != null && maxPx <= TILE_PX && bmp.hasAlpha()) {
+                    boolean keepSmall = bmp != null && store && files.needsSmallCopy(url, maxPx, data.length);
+                    if (bmp != null && maxPx <= TILE_PX) {
+                        // Kept with its margins: cut to its drawing, a logo that touches an edge had no ground of its own when it was read again (review of 2026-12-30).
+                        if (keepSmall) keepSmall(url, maxPx, bmp);
                         int w = bmp.getWidth(), h = bmp.getHeight(); // each under 2 * TILE_PX, so 400 KB at most, for a moment
                         int[] px = new int[w * h];
                         bmp.getPixels(px, 0, w, 0, 0, w, h);
-                        int[] box = LogoShade.drawing(px, w, h);
-                        int tile = LogoShade.tile(px, w, box);
+                        int ground = LogoShade.ground(px, w, h);
+                        int[] box = ground != 0 ? LogoShade.drawing(px, w, h, ground) : LogoShade.drawing(px, w, h);
+                        int tile = LogoShade.LIGHT_TILE;
+                        if (ground == 0) {
+                            if (bmp.hasAlpha()) tile = LogoShade.tile(px, w, box);
+                        } else if (LogoShade.white(ground)) {
+                            LogoShade.onLight(px, ground);
+                            Bitmap light = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888); // first: without the memory for it the one there is stays
+                            bmp.recycle();
+                            bmp = light;
+                        } else {
+                            tile = ground;
+                        }
                         if (tile != LogoShade.LIGHT_TILE) tiles.put(key, tile);
                         bmp = trimmed(bmp, box);
                     }
@@ -188,12 +203,7 @@ final class ImageLoader {
                         files.forget(url, maxPx);
                     } else {
                         bmp = fitted(bmp, maxPx);
-                        if (store && files.needsSmallCopy(url, maxPx, data.length)) {
-                            Bitmap small = bmp; // kept without loss, see-through parts and all
-                            files.keepSmall(url, maxPx, out -> {
-                                if (!small.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException("Not kept");
-                            });
-                        }
+                        if (keepSmall && maxPx > TILE_PX) keepSmall(url, maxPx, bmp);
                     }
                 } catch (IOException e) {
                     forGood = Http.isGone(e);
@@ -225,6 +235,13 @@ final class ImageLoader {
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             pending.finish(key);
         }
+    }
+
+    /** Without loss, see-through parts and all. */
+    private void keepSmall(String url, int maxPx, Bitmap small) {
+        files.keepSmall(url, maxPx, out -> {
+            if (!small.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException("Not kept");
+        });
     }
 
     /** The picture at {@link #fittedSize}: the picture itself when it is no larger. */

@@ -167,7 +167,7 @@ public class AuditPopupTest {
                     List<?> rows = (List<?>) Reach.field(a, "shownCountries");
                     return !rows.isEmpty() && "AT".equals(((Group) rows.get(0)).id);
                 }, 30_000));
-                String plain = I18n.t("Country") + Channel.KINDS + I18n.t("OK to open");
+                String plain = I18n.t("Country");
                 scenario.onActivity(a -> {
                     String with = line(a);
                     assertTrue("no station count for Austria at all: " + with, with.length() > plain.length() && with.startsWith(I18n.t("Country")));

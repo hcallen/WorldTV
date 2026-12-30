@@ -1,7 +1,6 @@
 These parts of WorldTV are under the Apache License, Version 2.0, which follows:
 
 - AndroidX, with Media3 (Copyright The Android Open Source Project)
-- Material icons (Copyright Google LLC)
 - Guava (Copyright The Guava Authors)
 - Kotlin standard library (Copyright JetBrains s.r.o. and Kotlin Programming Language contributors)
 - JSpecify (Copyright The JSpecify Authors)

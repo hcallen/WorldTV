@@ -109,6 +109,11 @@ public class AllStationsDeviceTest {
         return ((TextView) Reach.field(a, pop ? "splitPickerCount" : "middleCount")).getText().toString();
     }
 
+    /** How many there are, without which of them has the highlight. */
+    static String total(MainActivity a, boolean pop) {
+        return count(a, pop).replaceAll("^\\d+ of ", "");
+    }
+
     static void loaded(ActivityScenario<MainActivity> scenario, boolean pop) {
         assertTrue("the stations never came", Reach.waitFor(scenario, a -> !list(a, pop).isEmpty()
                 && !(boolean) Reach.field(a, pop ? "pickerLoading" : "loadingMore"), LOAD_MS));
@@ -134,7 +139,7 @@ public class AllStationsDeviceTest {
         scenario.onActivity(a -> {
             int all = (int) Reach.call(a, "listTotal", pop);
             assertTrue("only " + all, all > 50_000);
-            assertEquals("all of them, not only those loaded", String.valueOf(all), count(a, pop));
+            assertEquals("all of them, not only those loaded", String.valueOf(all), total(a, pop));
         });
 
         scenario.onActivity(a -> rows(a, pop).setSelectionFromTop(row + 60, 200));
@@ -150,7 +155,7 @@ public class AllStationsDeviceTest {
             assertNotNull(at);
             assertEquals("its row jumped", 200, at.getTop() - rows.getPaddingTop());
             aToZ(list(a, pop));
-            assertEquals("the title holds the whole number still", String.valueOf((int) Reach.call(a, "listTotal", pop)), count(a, pop));
+            assertEquals("the title holds the whole number still", String.valueOf((int) Reach.call(a, "listTotal", pop)), total(a, pop));
         });
     }
 
@@ -158,11 +163,11 @@ public class AllStationsDeviceTest {
         return ((Object[]) Reach.field(a, "allLists"))[pop ? 1 : 0];
     }
 
-    /** The number in front of the highlighted row. */
+    /** The highlighted row's number, as the count after the title tells it: "3 of 877". */
     private static int numberOf(MainActivity a, boolean pop) {
-        View row = rows(a, pop).getSelectedView();
-        assertNotNull(row);
-        return Integer.parseInt(((TextView) Reach.field(row.getTag(), "number")).getText().toString());
+        String said = count(a, pop);
+        assertTrue("no number of the highlighted row: " + said, said.contains(" of "));
+        return Integer.parseInt(said.substring(0, said.indexOf(' ')));
     }
 
     private static char letterAt(MainActivity a, boolean pop, int row) {
@@ -210,7 +215,7 @@ public class AllStationsDeviceTest {
             assertTrue("no station of the letter before above it", row > 0 && LetterJump.before(letterAt(a, pop, row - 1), letter));
             assertTrue("all the stations before it were loaded: " + list(a, pop).size(), list(a, pop).size() < 3 * RadioRepository.PAGE);
             assertTrue("the list doesn't know of the stations before these", (boolean) Reach.call(all(a, pop), "before"));
-            assertEquals("the number is still all of them", String.valueOf((int) Reach.call(a, "listTotal", pop)), count(a, pop).replaceAll("\\D.*", ""));
+            assertEquals("the number is still all of them", String.valueOf((int) Reach.call(a, "listTotal", pop)), total(a, pop).replaceAll("\\D.*", ""));
             assertTrue((int) Reach.call(a, "listTotal", pop) > 50_000);
             aToZ(list(a, pop));
             first[0] = (Channel) rows.getAdapter().getItem(row);
@@ -347,7 +352,7 @@ public class AllStationsDeviceTest {
                 assertTrue("listed twice: " + c.name, metal.add(c.id));
             }
             aToZ(list(a, pop));
-            assertEquals("the count is what is listed", String.valueOf(metal.size()), count(a, pop));
+            assertEquals("the count is what is listed", String.valueOf(metal.size()), total(a, pop));
         });
         choose(scenario, pop, "metal", true);
         Set<String> added = new HashSet<>();
@@ -400,7 +405,7 @@ public class AllStationsDeviceTest {
                     // The directory's own numbers for those countries; a stream it lists twice is here once.
                     assertTrue(listed.size() + " listed, the directory has " + directorys[0], listed.size() > 300
                             && listed.size() > directorys[0] * 0.9 && listed.size() <= directorys[0]);
-                    assertEquals("the count is what is listed", String.valueOf(listed.size()), count(a, false));
+                    assertEquals("the count is what is listed", String.valueOf(listed.size()), total(a, false));
                     aToZ(listed);
                     assertEquals("kept by country while the filter is on", listed.size(), (int) Reach.call(Reach.field(a, "radio"), "severalKept"), listed.size() / 10);
                     Reach.call(a, "setPrimeOnly", false);
@@ -520,5 +525,140 @@ public class AllStationsDeviceTest {
     /** Whether a letter to jump by is one of the Greek alphabet's. */
     private static boolean isGreek(char letter) {
         return letter >= 'Α' && letter <= 'Ω';
+    }
+
+    /** Choices that open while a letter's stations are on their way are about a row that is there: the letter goes, and the list stays (review of 2026-12-30). */
+    @Test
+    public void choicesOverTheListGiveUpALetterStillLoading() {
+        inRadio(scenario -> givesUpTheLetter(scenario, false));
+    }
+
+    /** The same in the Change station pop-up. */
+    @Test
+    public void choicesOverThePopUpGiveUpALetterStillLoading() {
+        inRadio(scenario -> {
+            scenario.onActivity(a -> Reach.call(a, "play", new ArrayList<>(list(a, false).subList(1000, 1003)), 0, true));
+            assertTrue("full screen didn't open", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
+            scenario.onActivity(a -> Reach.call(a, "showSplitPicker", false));
+            loaded(scenario, true);
+            givesUpTheLetter(scenario, true);
+        });
+    }
+
+    private static void givesUpTheLetter(ActivityScenario<MainActivity> scenario, boolean pop) {
+        assertTrue("where the letters start was never asked", Reach.waitFor(scenario, a -> Reach.field(Reach.field(a, "radio"), "marks") != null, LOAD_MS));
+        scenario.onActivity(a -> {
+            rows(a, pop).requestFocus();
+            rows(a, pop).setSelection(0);
+        });
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        Reach.hold(scenario, android.view.KeyEvent.KEYCODE_DPAD_DOWN, 3_600, a -> rows(a, pop));
+        Channel[] first = {null};
+        scenario.onActivity(a -> {
+            assertTrue("the held key came to no letter beyond what is loaded", (char) Reach.field(all(a, pop), "pending") != LetterJump.NONE);
+            first[0] = list(a, pop).get(0);
+            if (pop) Reach.call(a, "pickerRowOptions");
+            else Reach.call(a, "longPressRow", rows(a, pop).getSelectedItemPosition());
+            assertTrue("Hold OK opened nothing", (boolean) Reach.call(a, "listPickerShowing"));
+            assertNotEquals("the letter lies over the choices", View.VISIBLE, ((View) Reach.field(a, "letterBadge")).getVisibility());
+        });
+        long until = android.os.SystemClock.elapsedRealtime() + 15_000; // a letter's stations take a few seconds
+        while (android.os.SystemClock.elapsedRealtime() < until) {
+            scenario.onActivity(a -> {
+                assertNotEquals("the letter came over the choices", View.VISIBLE, ((View) Reach.field(a, "letterBadge")).getVisibility());
+                assertEquals("other stations came under the choices", first[0].key(), list(a, pop).get(0).key());
+            });
+            android.os.SystemClock.sleep(250);
+        }
+        scenario.onActivity(a -> {
+            assertFalse("still loading, so nothing further would be loaded", (boolean) Reach.field(all(a, pop), "loading"));
+            Reach.call(a, "hideListPicker");
+        });
+    }
+
+    /**
+     * A part that was on its way when a jump began, and that the list was never told of as the jump was given up: its stations
+     * come above the others with the next part, and the rows keep their places among them all (review of 2026-12-30: up to
+     * 2,000 too high).
+     */
+    @Test
+    public void aPartLeftForAJumpDoesntPutTheNumbersOut() {
+        afterAPartIsLeft((scenario, at, place) -> {
+            scenario.onActivity(a -> Reach.call(a, "loadFurther", false, rows(a, false).getCount() - 1));
+            comesAboveInItsPlace(scenario, at, place);
+        });
+    }
+
+    /** The same when the list is filled again before the next part comes, as when something in Settings changes. */
+    @Test
+    public void norWhenTheListIsFilledAgainMeanwhile() {
+        afterAPartIsLeft((scenario, at, place) -> {
+            scenario.onActivity(a -> Reach.call(a, "showListsAnew"));
+            comesAboveInItsPlace(scenario, at, place);
+        });
+    }
+
+    /** With nothing before the part that was left, ▲ at the top of the list still brings it. */
+    @Test
+    public void aLeftPartAtTheStartComesByScrollingUp() {
+        afterAPartIsLeft((scenario, at, place) -> {
+            scenario.onActivity(a -> {
+                Object from = Reach.field(all(a, false), "from");
+                Reach.set(from, "low", 0); // as if it had been the directory's first
+                Reach.set(from, "before", false);
+                Reach.call(a, "loadFurther", false, 0);
+            });
+            assertTrue("▲ brings nothing", Reach.waitFor(scenario, a -> rowOf(a, at) > 100, 30_000));
+            assertTrue(Reach.waitFor(scenario, a -> !(boolean) Reach.field(all(a, false), "loading"), 30_000));
+            scenario.onActivity(a -> {
+                assertEquals("the first of them all", 0, (int) Reach.field(all(a, false), "base"));
+                assertFalse("asked for again and again", (boolean) Reach.field(all(a, false), "missed"));
+            });
+        });
+    }
+
+    private interface Left {
+        /** @param at the list's first station, {@code place}: how many come before it among them all */
+        void run(ActivityScenario<MainActivity> scenario, Channel at, int place);
+    }
+
+    /** After a jump to a letter, with the part before it read for the list and left for another jump that was given up. */
+    private static void afterAPartIsLeft(Left then) {
+        inRadio(scenario -> {
+            aHeldKeyGoesStraightToALetter(scenario, false);
+            assertTrue("never at rest", Reach.waitFor(scenario, a -> !(boolean) Reach.field(all(a, false), "loading"), 30_000));
+            RadioRepository.AllStations from = Reach.read(scenario, a -> (RadioRepository.AllStations) Reach.field(all(a, false), "from"));
+            int told = Reach.read(scenario, a -> (int) Reach.field(all(a, false), "told")), low = from.low();
+            Channel at = Reach.read(scenario, a -> list(a, false).get(0));
+            int place = Reach.read(scenario, a -> (int) Reach.field(all(a, false), "base"));
+            try {
+                from.loadBefore(told, page -> true); // read, and never told of
+            } catch (java.io.IOException e) {
+                throw new AssertionError(e);
+            }
+            assertTrue("nothing came before it", from.low() < low);
+            scenario.onActivity(a -> {
+                Object all = all(a, false);
+                Reach.set(all, "loading", true); // as while that part was read
+                Reach.set(all, "pending", 'Z');
+                Reach.call(a, "jumpToPlace", false);
+                Reach.call(a, "giveUpJumps");
+                assertFalse((boolean) Reach.field(all, "loading"));
+            });
+            then.run(scenario, at, place);
+        });
+    }
+
+    private static int rowOf(MainActivity a, Channel c) {
+        for (int i = 0; i < list(a, false).size(); i++) if (list(a, false).get(i).key().equals(c.key())) return i;
+        return -1;
+    }
+
+    private static void comesAboveInItsPlace(ActivityScenario<MainActivity> scenario, Channel at, int place) {
+        assertTrue("none came above it", Reach.waitFor(scenario, a -> rowOf(a, at) > 100 && !(boolean) Reach.field(all(a, false), "loading"), 30_000));
+        scenario.onActivity(a -> {
+            int now = (int) Reach.field(all(a, false), "base") + rowOf(a, at);
+            assertTrue("its place went from " + place + " to " + now, Math.abs(now - place) < 150); // give or take those listed twice or left out
+        });
     }
 }

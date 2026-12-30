@@ -41,7 +41,7 @@ public class WatchedLineTest {
         assertEquals("unter einer Minute gehört  ·  einmal", MainActivity.watchedLine(true, 1, 30_000));
         assertEquals("Einmal", MainActivity.watchedLine(true, 1, 0));
         I18n.set("ja");
-        assertEquals("10 分視聴  ·  3回", MainActivity.watchedLine(false, 3, 10 * 60_000));
+        assertEquals("10 分視聴  ·  3 回", MainActivity.watchedLine(false, 3, 10 * 60_000));
         I18n.set("el");
         assertEquals("Μία φορά", MainActivity.watchedLine(false, 1, 0));
     }

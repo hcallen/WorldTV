@@ -8,6 +8,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
 /**
@@ -33,6 +34,8 @@ final class WebAccess {
     final String code = String.format(Locale.ROOT, "%0" + DIGITS + "d", random.nextInt(1_000_000));
     private int wrong;
     private long wrongAt;
+    /** Counts how often access was taken away: a request let in before that, whose upload was still coming, changes nothing any more. */
+    private static final AtomicInteger REVOKED = new AtomicInteger();
 
     WebAccess(SharedPreferences prefs, LongSupplier nanos) {
         this.prefs = prefs;
@@ -45,6 +48,12 @@ final class WebAccess {
 
     static void turnSite(SharedPreferences prefs, boolean on) {
         prefs.edit().putBoolean(SITE, on).apply();
+        if (!on) REVOKED.incrementAndGet(); // after it is stored: a request that reads the count first can't miss both
+    }
+
+    /** Read before a request is let in, and again once its body has arrived: another number means it may be let in no more. */
+    static int revoked() {
+        return REVOKED.get();
     }
 
     static boolean codeOn(SharedPreferences prefs) {
@@ -56,6 +65,7 @@ final class WebAccess {
         synchronized (WebAccess.class) { // not between enter()'s look and what it stores
             prefs.edit().putBoolean(CODE, on).remove(BROWSERS).apply();
         }
+        if (on) REVOKED.incrementAndGet();
     }
 
     /** Whether a request has what the code asks for. @param cookies its Cookie header, or null */

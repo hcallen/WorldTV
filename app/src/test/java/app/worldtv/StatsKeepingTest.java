@@ -178,8 +178,8 @@ public class StatsKeepingTest {
         st.worked(two, 0);
         st.tried(two);
         st.streamFailed(two, 0, "First");
-        Stats.Failing f = null;
-        for (Stats.Failing x : st.failing(5)) if (x.stream != null) f = x;
+        Fakes.Failed f = null;
+        for (Fakes.Failed x : Fakes.failed(st)) if (x.stream != null) f = x;
         assertNotNull("the stream isn't listed as failing", f);
         assertEquals(1, f.fails);
         assertEquals(2, f.tries);

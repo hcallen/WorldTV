@@ -133,7 +133,7 @@ public class OnScreenKeysTest {
                 assertFalse("the keys: " + hints(scenario), hints(scenario).contains("Hold OK"));
                 Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
                 assertTrue("the keys: " + hints(scenario), Reach.waitFor(scenario, a -> text(a, "hintsView").startsWith("OK Play in the preview\n")
-                        && text(a, "hintsView").contains("Hold OK Change its groups, or remove it")));
+                        && text(a, "hintsView").contains("Hold OK Change its groups or remove it")));
             } finally {
                 scenario.onActivity(a -> Reach.call(Reach.field(a, "customs"), "remove", made));
             }
@@ -310,8 +310,9 @@ public class OnScreenKeysTest {
                         : "Your " + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + " in WorldTV; Countries explored; ", opens);
                 assertTrue(page + ": the channels are listed", Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "statsCol")).contains("4.  ")));
                 if (!recap) {
-                    assertTrue("Stats: failing streams are listed (read-only)",
-                            Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "statsCol")).contains("Failed 1 of 1 tries")));
+                    // Not useful there (owner, 2026-12-29); the stats made for this test have one.
+                    assertFalse("Stats: streams that failed are listed",
+                            Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "statsCol")).contains("Failed ")));
                 }
                 assertTrue("the keys: " + keys(scenario, "statsKeys"), keys(scenario, "statsKeys").contains("OK Open"));
 
@@ -651,11 +652,12 @@ public class OnScreenKeysTest {
             openMenu(scenario);
             choose(scenario, Group.SETTINGS);
             assertTrue("Settings never opened", in(scenario, "settingsOverlay"));
-            for (int i = 0; i < 3; i++) Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            int playback = 2; // the longest section
+            for (int i = 0; i < playback; i++) Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             for (int i = 0; i < 8; i++) Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertEquals("◀ goes back to the sections", 3, section(scenario));
+            assertEquals("◀ goes back to the sections", playback, section(scenario));
             int scrolled = Reach.read(scenario, a -> ((View) Reach.field(a, "settingsScroll")).getScrollY());
             assertTrue("the section isn't long enough to scroll: " + scrolled, scrolled > 0);
             List<String> strayed = new ArrayList<>();
@@ -1545,7 +1547,7 @@ public class OnScreenKeysTest {
                 return ((List<?>) Reach.field(a, "settingsSections")).size();
             });
             int opened = 0;
-            for (int section = 1; section < sections; section++) {
+            for (int section = 0; section < sections; section++) {
                 int at = section;
                 scenario.onActivity(a -> ((View) ((List<?>) Reach.field(a, "settingsNavItems")).get(at)).requestFocus());
                 int rows = Reach.read(scenario, a -> ((List<?>) Reach.call(a, "sectionRows")).size());
@@ -1573,7 +1575,7 @@ public class OnScreenKeysTest {
     }
 
     /**
-     * About & updates' sources, privacy notice and this TV are only to read (owner, 2026-12-26: "don't have entries
+     * About & updates' sources and privacy notice are only to read (owner, 2026-12-26: "don't have entries
      * in sources and privacy selectable"): none takes the highlight, ▼ from the last setting scrolls through them
      * to the very end, with keys that say so, and ▲ scrolls back to that setting, which has the highlight again.
      */
@@ -1586,8 +1588,8 @@ public class OnScreenKeysTest {
                 List<?> sections = (List<?>) Reach.field(a, "settingsSections");
                 ((View) ((List<?>) Reach.field(a, "settingsNavItems")).get(sections.size() - 1)).requestFocus();
                 List<?> rows = (List<?>) Reach.call(a, "sectionRows");
-                Reach.call(a, "focusSettingsRow", rows.size() - 1);
-                return rows.size() - 1;
+                Reach.call(a, "focusSettingsRow", rows.size() - 2); // WorldTV on GitHub: Read the licenses comes after the notes
+                return rows.size() - 2;
             });
             // The cards with the notes: there, with their texts, and none can have the highlight.
             String notes = Reach.read(scenario, a -> {
@@ -1601,39 +1603,69 @@ public class OnScreenKeysTest {
                 }
                 return all.toString();
             });
-            for (String text : new String[]{"radio-browser.info", "WorldTV hosts no video or audio", "No accounts, ads or tracking", "Other TVs"}) {
+            for (String text : new String[]{"radio-browser.info", "WorldTV hosts no video or audio", "No accounts, ads or tracking", "Other TVs", "Open-source parts", "PolyForm Noncommercial License 1.0.0"}) {
                 assertTrue(text + " in: " + notes, notes.contains(text));
             }
             assertFalse(notes, notes.contains("CAN BE CHOSEN"));
             assertEquals("OK Select ◀ or BACK Go back", keys(scenario, "settingsKeys"));
 
-            // ▼ from the last setting: the page goes on, no row has the highlight, the keys say what ▲ ▼ do.
+            // ▼ from the setting above them: the page goes on, no row has the highlight, the keys say what ▲ ▼ do.
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("no setting keeps the highlight while reading", Reach.waitFor(scenario,
                     a -> a.getCurrentFocus() == Reach.field(a, "settingsScroll")));
             assertEquals("▲ ▼ Scroll ◀ or BACK Go back", keys(scenario, "settingsKeys"));
-            int down = 1;
-            for (int before = -1; down < 40; down++) {
-                int at = settled(scenario);
-                if (at == before) break;
-                before = at;
+            // OK does nothing there: nothing is chosen.
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertFalse(Reach.read(scenario, a -> (boolean) Reach.call(a, "listPickerShowing") || (boolean) Reach.call(a, "backupShowing")));
+            // Read to the end, nothing is jumped over: the page moves by less than its height each time.
+            int down = 1, at = settled(scenario), most = 0;
+            while (down < 40 && !(boolean) Reach.read(scenario, a -> ((View) ((List<?>) Reach.call(a, "sectionRows")).get(last + 1)).hasFocus())) {
                 Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+                int now = settled(scenario);
+                most = Math.max(most, now - at);
+                at = now;
+                down++;
             }
             assertTrue("it took " + down + " presses to read it all", down > 3 && down < 40);
-            // The very end: the last card whole above the page's own bottom padding, not just near it.
-            assertTrue("the last card should be whole at the end", Reach.read(scenario, a -> {
-                View page = (View) Reach.field(a, "settingsScroll");
-                ViewGroup section = (ViewGroup) ((View) ((List<?>) Reach.call(a, "sectionRows")).get(0)).getParent();
-                View lastCard = section.getChildAt(section.getChildCount() - 1);
-                return Reach.place(lastCard).bottom <= Reach.place(page).bottom - page.getPaddingBottom();
+            int page = Reach.read(scenario, a -> ((View) Reach.field(a, "settingsScroll")).getHeight());
+            assertTrue("it moved by " + most + " of " + page, most < page);
+            assertTrue("Read the licenses should be whole at the end", Reach.read(scenario, a -> {
+                View scroll = (View) Reach.field(a, "settingsScroll");
+                View licenses = (View) ((List<?>) Reach.call(a, "sectionRows")).get(last + 1);
+                return Reach.place(licenses).bottom <= Reach.place(scroll).bottom;
             }));
             assertTrue("the setting is out of sight above by then", Reach.read(scenario, a -> {
                 View setting = (View) ((List<?>) Reach.call(a, "sectionRows")).get(last);
                 return !setting.getGlobalVisibleRect(new android.graphics.Rect());
             }));
-            // OK does nothing there: nothing is chosen.
-            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
-            assertFalse(Reach.read(scenario, a -> (boolean) Reach.call(a, "listPickerShowing") || (boolean) Reach.call(a, "backupShowing")));
+
+            // OK opens a pop-up of the licenses: each opens whole, ▼ scrolls, BACK leads to the list and then the setting.
+            for (int i = 0; i < Licenses.ALL.length; i++) {
+                int which = i;
+                if (i == 0) Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+                else Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+                assertTrue("the list never stood on license " + i, Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "listPickerShowing")
+                        && ((android.widget.ListView) Reach.field(a, "listPickerList")).getSelectedItemPosition() == which));
+                Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+                assertTrue("license " + i + " never opened", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "licensesShowing")));
+                scenario.onActivity(a -> {
+                    TextView text = (TextView) Reach.field(a, "licenseText");
+                    try {
+                        assertEquals(Licenses.text(a.getAssets()::open, which), text.getText().toString());
+                    } catch (java.io.IOException e) {
+                        throw new AssertionError(e);
+                    }
+                    assertEquals(Licenses.ALL[which][0], ((TextView) Reach.field(a, "licenseName")).getText().toString());
+                    assertEquals("from its start", 0, ((View) Reach.field(a, "licenseScroll")).getScrollY());
+                });
+                Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+                if (i < 3) assertTrue("▼ never scrolled", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "licenseScroll")).getScrollY() > 0));
+                Reach.press(KeyEvent.KEYCODE_BACK);
+                assertTrue("BACK never led to the list", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "backupShowing") && (boolean) Reach.call(a, "listPickerShowing")));
+            }
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            assertTrue("back on Read the licenses", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "listPickerShowing")
+                    && ((View) ((List<?>) Reach.call(a, "sectionRows")).get(last + 1)).hasFocus()));
 
             // ▲ all the way back: the same setting has the highlight again, in sight.
             int up = 0;
@@ -1642,7 +1674,7 @@ public class OnScreenKeysTest {
                 settled(scenario);
                 up++;
             }
-            assertTrue("▲ pressed " + up + " times, ▼ " + down, up > 2 && up <= down);
+            assertTrue("▲ pressed " + up + " times, ▼ " + down, up > 1 && up <= down + 1);
             assertEquals("OK Select ◀ or BACK Go back", keys(scenario, "settingsKeys"));
             assertTrue("the setting is in sight", Reach.read(scenario, a -> {
                 android.graphics.Rect seen = new android.graphics.Rect();

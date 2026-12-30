@@ -12,6 +12,11 @@ final class LoadWait {
         this.load = load;
     }
 
+    /** Waits no longer: something else was chosen meanwhile. */
+    void cancel() {
+        load = -1;
+    }
+
     /** Whether it waited for this load, which has now come (or ended): it waits no longer. */
     boolean arrived(int load) {
         if (this.load != load) return false;

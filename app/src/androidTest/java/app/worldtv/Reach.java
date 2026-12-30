@@ -77,16 +77,61 @@ final class Reach {
 
     /**
      * For a test that plays real channels: what playing changes (Recent, Stats, the last channel, the streams
-     * chosen and the multi-view streams kept for next time), to put back once the test's activity has closed (from an @After).
+     * chosen and the multi-view streams kept for next time) and what {@link #startOnTheMenu} forgets, to put back once the test's activity has closed (from an @After).
      */
     static Runnable keepPlays() {
         Runnable played = keep(prefs("worldtv"), "recents"), stats = keep(statsPrefs(), Stores.STATS);
-        Runnable state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff");
+        Runnable state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff", "browseCountry", "browseCategory");
+        Runnable filter = keep(prefs("worldtv"), "set_broadcastLang");
         return () -> {
             played.run();
             stats.run();
             state.run();
+            filter.run();
         };
+    }
+
+    /**
+     * Session logs and crash reports in an empty folder of the test's own ({@link #logFolder}), five of each kept,
+     * whatever Settings says. @return what goes back to the folder all tests share ({@link KeepDevice})
+     */
+    static Runnable ownLogs() {
+        logsWritten();
+        Runnable kept = keep(prefs("worldtv"), "set_keepSessions", "set_keepCrashes");
+        java.io.File folder = new java.io.File(InstrumentationRegistry.getInstrumentation().getTargetContext().getCacheDir(), "test-logs-" + System.nanoTime());
+        Diagnostics.open(folder);
+        prefs("worldtv").edit().putString("set_keepSessions", "5").putString("set_keepCrashes", "5").commit();
+        Diagnostics.keep(prefs("worldtv"));
+        return () -> {
+            kept.run();
+            logsWritten(); // nothing is left to do in the folder
+            Diagnostics.open(KeepDevice.logs);
+            Diagnostics.keep(prefs("worldtv"));
+            KeepDevice.empty(folder);
+        };
+    }
+
+    static java.io.File logFolder() {
+        return (java.io.File) ofDiagnostics("dir");
+    }
+
+    /** Waits until all that was asked of the log's thread so far is done. */
+    static void logsWritten() {
+        try {
+            ((java.util.concurrent.ExecutorService) ofDiagnostics("writer")).submit(() -> { }).get(15, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static Object ofDiagnostics(String name) {
+        try {
+            Field f = Diagnostics.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(null);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     static Runnable keep(SharedPreferences prefs, String... keys) {
@@ -282,13 +327,9 @@ final class Reach {
 
     // ------------------------------------------------------------------ the app's parts
 
-    /** A text's weight as drawn: "bold", "medium" (titles, headings, row titles, menu entries) or "regular". */
+    /** A text's weight as drawn: "bold" (titles, headings, row titles, menu entries) or "regular". */
     static String weight(TextView t) {
-        android.graphics.Typeface f = t.getTypeface();
-        if (f == null) return "regular";
-        if (f.isBold()) return "bold";
-        if (android.os.Build.VERSION.SDK_INT >= 28) return f.getWeight() >= 500 ? "medium" : "regular";
-        return f.equals(Palette.Type.MEDIUM) ? "medium" : "regular";
+        return t.getTypeface() != null && t.getTypeface().isBold() ? "bold" : "regular";
     }
 
     /** A text's size and weight, to compare with another's. */
@@ -602,6 +643,16 @@ final class Reach {
         }
     }
 
+    static void setStatic(Class<?> c, String name, Object value) {
+        try {
+            Field f = c.getDeclaredField(name);
+            f.setAccessible(true);
+            f.set(null, value);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(name, e);
+        }
+    }
+
     static void set(Object o, String name, Object value) {
         try {
             Field f = o.getClass().getDeclaredField(name);
@@ -644,7 +695,7 @@ final class Reach {
         return out;
     }
 
-    private static List<TextView> textsIn(View v) {
+    static List<TextView> textsIn(View v) {
         List<TextView> out = new ArrayList<>();
         if (v instanceof TextView) out.add((TextView) v);
         else if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) out.addAll(textsIn(((ViewGroup) v).getChildAt(i)));

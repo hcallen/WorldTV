@@ -4,15 +4,19 @@ import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -21,6 +25,8 @@ import java.util.regex.Pattern;
  * link or imported from an .m3u / .pls playlist. Stored whole on the device, like groups.
  */
 final class Customs {
+    static final String PREFIX = "custom:"; // before the hash of its link
+
     private static final int MAX_IMPORT = 2000;
     /** As much of a playlist as is read: room for MAX_IMPORT streams with long descriptions. */
     static final int MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
@@ -52,10 +58,26 @@ final class Customs {
         save();
     }
 
-    /** Adds (or replaces, for the same link) and saves. */
-    void addAll(List<Channel> list) {
-        for (Channel c : list) map.put(c.key(), c);
-        save();
+    /**
+     * Adds (or replaces, for the same link) and saves.
+     *
+     * @return those that are new or not as they were; with none, as when the same playlist is added again, nothing is saved
+     */
+    List<Channel> addAll(List<Channel> list) {
+        LinkedHashMap<String, Channel> given = new LinkedHashMap<>(); // a link listed twice: the last one counts
+        for (Channel c : list) given.put(c.key(), c);
+        List<Channel> changed = new ArrayList<>();
+        for (Channel c : given.values()) {
+            Channel had = map.put(c.key(), c);
+            if (had == null || !text(had).equals(text(c))) changed.add(c);
+        }
+        if (!changed.isEmpty()) save();
+        return changed;
+    }
+
+    /** All that is stored of a channel. */
+    private static String text(Channel c) {
+        return Channel.listToJson(java.util.Collections.singletonList(c));
     }
 
     private void save() {
@@ -63,12 +85,112 @@ final class Customs {
         prefs.edit().putString(Stores.CUSTOM, Channel.listToJson(map.values())).apply();
     }
 
+    /** An own channel's id as this version makes it; the log and the lists know own channels by it. */
+    private static final String ID = PREFIX + "[0-9a-f]{64}";
+    private static final Pattern OTHER_ID = Pattern.compile("\"id\":\"(?!" + ID + "\")");
+
+    /**
+     * Gives the own channels whose id is of another kind the one their link has, and their copies in groups, Recent
+     * and the like too: a backup can hold any id, and one without {@link #PREFIX} isn't known as the viewer's own.
+     * A copy is one with the same id and the same link: a listed channel that only shares the id stays as it is.
+     *
+     * @return whether any had to be changed
+     */
+    static boolean fixIds(JSONArray custom, Object... copies) throws JSONException {
+        Map<String, List<String>> links = new HashMap<>();
+        for (int i = 0; i < custom.length(); i++) {
+            JSONObject o = custom.optJSONObject(i);
+            String link = o == null ? "" : link(o);
+            if (link.isEmpty() || Util.opt(o, "id").matches(ID)) continue;
+            links.computeIfAbsent(idIn(o), k -> new ArrayList<>()).add(link);
+            o.put("id", streamId(link));
+        }
+        if (!links.isEmpty()) for (Object copy : copies) fixCopies(copy, links);
+        return !links.isEmpty();
+    }
+
+    private static void fixCopies(Object at, Map<String, List<String>> links) throws JSONException {
+        if (at instanceof JSONArray) {
+            for (int i = 0; i < ((JSONArray) at).length(); i++) fixCopies(((JSONArray) at).opt(i), links);
+        } else if (at instanceof JSONObject) {
+            JSONObject o = (JSONObject) at;
+            List<String> own = o.has("id") ? links.get(idIn(o)) : null;
+            String link = own == null ? "" : link(o);
+            if (own != null && (own.contains(link) || (link.isEmpty() && own.size() == 1))) o.put("id", streamId(link.isEmpty() ? own.get(0) : link));
+            if (o.has("k") && o.has("j")) { // a channel in the stats, which is stored as a text under its key
+                JSONObject copy;
+                try {
+                    copy = new JSONObject(o.getString("j"));
+                } catch (JSONException e) {
+                    return; // unreadable: its times stay
+                }
+                String before = Util.opt(copy, "id");
+                fixCopies(copy, links);
+                if (!before.equals(Util.opt(copy, "id"))) o.put("j", copy.toString()).put("k", Channel.fromJson(copy).key());
+                return;
+            }
+            for (Iterator<String> keys = o.keys(); keys.hasNext(); ) fixCopies(o.opt(keys.next()), links);
+        }
+    }
+
+    private static String idIn(JSONObject o) {
+        return o.optBoolean("radio") + " " + Util.opt(o, "id");
+    }
+
+    private static String link(JSONObject o) {
+        JSONArray sources = o.optJSONArray("sources");
+        JSONObject first = sources == null ? null : sources.optJSONObject(0);
+        return first == null ? "" : Util.opt(first, "url");
+    }
+
+    /** The same for what is stored: an older version restored such a backup as it was. Before anything of it is read. */
+    static void fixStored(SharedPreferences saved, SharedPreferences... copies) {
+        String stored = saved.getString(Stores.CUSTOM, "[]");
+        if (!OTHER_ID.matcher(stored).find()) return; // as on nearly every start
+        try {
+            JSONArray custom = new JSONArray(stored);
+            Map<SharedPreferences, Map<String, Object>> held = new LinkedHashMap<>();
+            List<Object> all = new ArrayList<>();
+            for (SharedPreferences file : copies) {
+                Map<String, Object> values = new HashMap<>();
+                for (String key : new String[]{"groups", "favorites", "recents", "last", "leftOff", Stores.STATS}) {
+                    Object value = json(file, key);
+                    if (value != null) values.put(key, value);
+                }
+                held.put(file, values);
+                all.addAll(values.values());
+            }
+            if (!fixIds(custom, all.toArray())) return;
+            for (Map.Entry<SharedPreferences, Map<String, Object>> file : held.entrySet()) {
+                SharedPreferences.Editor e = file.getKey().edit();
+                for (Map.Entry<String, Object> value : file.getValue().entrySet()) {
+                    Object fixed = value.getValue();
+                    if (fixed instanceof JSONArray) fixed = ChannelGroups.once(value.getKey(), (JSONArray) fixed);
+                    e.putString(value.getKey(), fixed.toString());
+                }
+                e.apply();
+            }
+            saved.edit().putString(Stores.CUSTOM, ChannelGroups.once(Stores.CUSTOM, custom).toString()).apply(); // last: until then the next start does it again
+        } catch (JSONException ignored) { // damaged: read as far as it goes, as before
+        }
+    }
+
+    /** A stored list or object, or null when there is none. */
+    private static Object json(SharedPreferences file, String key) {
+        try {
+            Object value = new org.json.JSONTokener(file.getString(key, "")).nextValue();
+            return value instanceof JSONArray || value instanceof JSONObject ? value : null;
+        } catch (JSONException | ClassCastException e) {
+            return null;
+        }
+    }
+
     static boolean isLink(String link) {
         return link.matches("(?i)https?://\\S+");
     }
 
     static String streamId(String url) {
-        return "custom:" + Util.sha256Hex(url);
+        return PREFIX + Util.sha256Hex(url);
     }
 
     static Channel make(boolean radio, String name, String url, String logo) {
@@ -286,6 +408,11 @@ final class Customs {
             out.set(0, make(radio, name, only.sources.get(0).url, only.logo, null));
         }
         return out;
+    }
+
+    /** Whether a channel or station with this id is one of the owner's own, not from a list. */
+    static boolean isOwn(String id) {
+        return id.startsWith(PREFIX);
     }
 
     /** The server a link is on, without "www."; the link itself when it names none. */

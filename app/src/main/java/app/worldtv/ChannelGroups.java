@@ -112,12 +112,37 @@ final class ChannelGroups {
             String mode = !group.has("radio") ? "" : group.getBoolean("radio") ? "radio\n" : "tv\n";
             if (name.isEmpty() || !names.add(mode + name)) throw new JSONException("Invalid group name");
             JSONArray channels = group.getJSONArray("channels");
-            Set<String> entries = new HashSet<>();
-            for (int j = 0; j < channels.length(); j++) {
-                Channel c = validChannel(channels.getJSONObject(j));
-                if (!entries.add(entryKey(c))) throw new JSONException("Duplicate group entry");
-            }
+            for (int j = 0; j < channels.length(); j++) validChannel(channels.getJSONObject(j)); // one twice: see once()
         }
+    }
+
+    /**
+     * A stored list of channels ("groups": each group's) with every entry in it once, in the place it first has: an
+     * own channel saved under two ids has one from now on ({@link Customs#fixIds}), and a group or Recent that held
+     * both held the same entry twice. Of two the later counts, as where they are read; in Recent the first, the newest.
+     */
+    static JSONArray once(String key, JSONArray list) throws JSONException {
+        if ("groups".equals(key)) {
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject group = list.optJSONObject(i);
+                JSONArray channels = group == null ? null : group.optJSONArray("channels");
+                if (channels != null) group.put("channels", once("", channels));
+            }
+            return list;
+        }
+        LinkedHashMap<String, Object> kept = new LinkedHashMap<>();
+        for (int i = 0; i < list.length(); i++) {
+            Object item = list.get(i);
+            String entry;
+            try {
+                entry = entryKey(Channel.fromJsonWithStream((JSONObject) item));
+            } catch (JSONException | ClassCastException e) {
+                entry = "\n" + i; // unreadable: left as it is
+            }
+            if ("recents".equals(key)) kept.putIfAbsent(entry, item);
+            else kept.put(entry, item);
+        }
+        return kept.size() == list.length() ? list : new JSONArray(kept.values());
     }
 
     /**

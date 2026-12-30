@@ -31,6 +31,8 @@ final class PlayCounter {
     private final Map<String, Long> streamMs = new HashMap<>();
     /** Of that, what each played since it was last started by somebody, or after a stop, by year: see {@link #settle}. */
     private final Map<String, Map<Integer, Long>> startedMs = new HashMap<>();
+    /** And how much of that nothing moved in: see {@link #stoodStill}. */
+    private final Map<String, Long> stillMs = new HashMap<>();
 
     /**
      * Adds the time since the last call to what was playing, then counts what plays now.
@@ -69,6 +71,14 @@ final class PlayCounter {
     }
 
     /**
+     * For this long the stream had stood still altogether while the player said that it played. It stays in the times
+     * people see, but doesn't help to make up the minute that shows that a stream works ({@link #failed}).
+     */
+    void stoodStill(String stream, long ms) {
+        stillMs.merge(stream, ms, Long::sum);
+    }
+
+    /**
      * The stream was given up as not working. Unless it had played for a while, it wasn't watched: a short clip in
      * place of a channel that is off the air, or a picture that stood still through every try, "plays" for more than
      * ten seconds too (owner, 2026-12-28: failed streams mustn't add to the times watched, nor to the time a group is
@@ -80,10 +90,11 @@ final class PlayCounter {
      */
     boolean failed(Stats stats, Channel failed, String stream) {
         Map<Integer, Long> years = failed.key().equals(visit) ? startedMs.remove(stream) : null;
+        Long still = stillMs.remove(stream);
         if (years == null) return false;
         long ms = 0;
         for (long inYear : years.values()) ms += inYear;
-        if (ms >= StallWatch.PLAYED_A_WHILE_MS) return false;
+        if (ms - (still == null ? 0 : still) >= StallWatch.PLAYED_A_WHILE_MS) return false;
         years.forEach((year, inYear) -> stats.takeBack(failed, stream, inYear, year)); // it may have played past midnight on New Year's Eve
         long before = streamMs.merge(stream, -ms, Long::sum) + ms;
         if (stream != null && before >= COUNTS_AFTER_MS && before - ms < COUNTS_AFTER_MS) stats.countView(failed, stream, -1);
@@ -101,6 +112,7 @@ final class PlayCounter {
      */
     void settle() {
         startedMs.clear();
+        stillMs.clear();
     }
 
     /**

@@ -126,8 +126,10 @@ final class RadioRepository {
 
     /** The countries in memory, named as the menu names them now; null until loaded, or when due. */
     List<Group> cachedCountries() {
-        List<Group> found = directoryCountries;
-        return found != null && fresh(COUNTRIES) ? named(found) : null;
+        if (directoryCountries == null || !fresh(COUNTRIES)) return null;
+        synchronized (this) { // looked at again: newer ones may just have come, and aren't replaced by these
+            return named(directoryCountries);
+        }
     }
 
     /**
@@ -140,12 +142,17 @@ final class RadioRepository {
             namedWith = names;
             return countries;
         }
-        List<Group> out = new ArrayList<>(found.size());
-        for (Group g : found) out.add(new Group(Group.COUNTRY, g.id, Util.flag(g.id) + "  " + I18n.country(g.id, g.label), g.count));
-        Collections.sort(out, (x, y) -> I18n.compare(x.name(), y.name()));
+        List<Group> out = inMenuLanguage(found);
         directoryCountries = found;
         namedWith = names;
         countries = out;
+        return out;
+    }
+
+    private static List<Group> inMenuLanguage(List<Group> found) {
+        List<Group> out = new ArrayList<>(found.size());
+        for (Group g : found) out.add(new Group(Group.COUNTRY, g.id, Util.flag(g.id) + "  " + I18n.country(g.id, g.label), g.count));
+        Collections.sort(out, (x, y) -> I18n.compare(x.name(), y.name()));
         return out;
     }
 
@@ -163,15 +170,37 @@ final class RadioRepository {
             f.setLastModified(0);
     }
 
+    /**
+     * Takes a list into memory and notes it, unless Refresh came since it was asked for: a page that comes late would
+     * take the place of the newer list, or count as what Refresh asked for (found by the review of 2026-12-29).
+     *
+     * @param due {@link #madeDue} before the list was asked for
+     * @return whether it was taken
+     */
+    private synchronized boolean unlessRefreshed(int due, Runnable take) {
+        if (due != madeDue.get()) return false;
+        take.run();
+        return true;
+    }
+
+    /** Takes an older list into memory, which stays due: not in place of a new one that came meanwhile. */
+    private synchronized void takeOlder(String key, Runnable take) {
+        if (!fresh(key)) take.run();
+    }
+
     /** The countries with stations; older ones when they are due and can't be had ({@link #cachedCountries} is null then). */
     List<Group> countries() throws IOException {
+        int due = madeDue.get();
         List<Group> c = cachedCountries();
         if (c != null) return c;
         List<Group> found = saved(COUNTRIES, RadioRepository::readCountries, false);
-        if (found == null) {
+        if (found != null) {
+            List<Group> read = found;
+            unlessRefreshed(due, () -> named(read));
+        } else {
             try {
                 List<Group> downloaded = found = fetchCountries();
-                save(COUNTRIES, true, out -> {
+                save(COUNTRIES, due, true, () -> named(downloaded), out -> {
                     out.writeInt(downloaded.size());
                     for (Group g : downloaded) {
                         out.writeUTF(g.id);
@@ -180,10 +209,13 @@ final class RadioRepository {
                     }
                 });
             } catch (IOException e) {
-                found = older(e, directoryCountries, COUNTRIES, RadioRepository::readCountries);
+                List<Group> had = found = older(e, directoryCountries, COUNTRIES, RadioRepository::readCountries);
+                takeOlder(COUNTRIES, () -> named(had));
             }
         }
-        return named(found);
+        synchronized (this) {
+            return found == directoryCountries ? named(found) : inMenuLanguage(found); // else newer ones have come
+        }
     }
 
     private static List<Group> readCountries(java.io.DataInputStream in) throws IOException {
@@ -285,39 +317,65 @@ final class RadioRepository {
 
     /**
      * Notes a list just downloaded, and keeps it for the next starts (when {@code keep}: not an empty one); one that
-     * can't be kept is downloaded again then.
+     * can't be kept is downloaded again then. When Refresh came since it was asked for, it is
+     * neither noted nor kept.
+     *
+     * @param due    {@link #madeDue} before it was asked for
+     * @param memory takes it into memory: before it is noted as new, as another screen that asks for it meanwhile
+     *               would get the one before as the new one
      */
-    private void save(String key, boolean keep, DataFile.Body body) {
-        long now = clock.getAsLong();
-        fetched.put(key, now);
-        if (key.equals(COUNTRIES)) updated(now);
+    private void save(String key, int due, boolean keep, Runnable memory, DataFile.Body body) {
+        long now;
+        synchronized (this) {
+            if (due != madeDue.get()) return;
+            memory.run();
+            now = clock.getAsLong();
+            fetched.put(key, now);
+            if (key.equals(COUNTRIES)) updated(now);
+        }
         if (dir == null || !keep) return;
-        // Dated by the time of its last use, for {@link #prune}, as in saved().
-        writeDated(file(key), SAVED_FORMAT, key, now, out -> {
-            out.writeLong(now);
-            body.write(out);
-        }, "A radio list");
-        prune(now);
+        synchronized (WRITING) {
+            if (due != madeDue.get()) return; // while another was written: the newer list may be there already
+            // Dated by the time of its last use, for {@link #prune}, as in saved().
+            writeDated(file(key), SAVED_FORMAT, key, now, due, out -> {
+                out.writeLong(now);
+                body.write(out);
+            }, "A radio list");
+            prune(now);
+        }
     }
 
-    /** Writes one of its files and dates it; false when it couldn't be (logged as what it is). */
-    private static boolean writeDated(File f, int format, String tag, long at, DataFile.Body body, String what) {
-        try {
-            DataFile.write(f, format, tag, body);
-            //noinspection ResultOfMethodCallIgnored: only a date
-            f.setLastModified(at);
-            return true;
-        } catch (IOException e) {
-            Diagnostics.log(what + " couldn't be kept: " + e);
-            return false;
+    /** One file is written or trimmed at a time; not this: the screen asks for what is in memory. */
+    private static final Object WRITING = new Object();
+
+    /**
+     * Writes one of its files and dates it, as due when Refresh came since {@code due}; false when it couldn't be
+     * (logged as what it is). It has its date before it takes the old one's place: a large list takes a while to
+     * write, and Refresh must find either the old file or the new one, never one that is dated after it.
+     */
+    private boolean writeDated(File f, int format, String tag, long at, int due, DataFile.Body body, String what) {
+        File part = new File(f.getPath() + Util.PART);
+        synchronized (WRITING) {
+            try {
+                DataFile.write(part, format, tag, body);
+                synchronized (this) {
+                    //noinspection ResultOfMethodCallIgnored: only a date
+                    part.setLastModified(due == madeDue.get() ? at : 0);
+                    if (!part.renameTo(f)) throw new IOException("Can't save " + f.getName());
+                }
+                return true;
+            } catch (IOException e) {
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();
+                Diagnostics.log(what + " couldn't be kept: " + e);
+                return false;
+            }
         }
     }
 
     /** Drops the station lists used least recently beyond the limits, and writes a closed WorldTV left unfinished. */
-    private static final Object PRUNING = new Object(); // not this: the screen asks for what is in memory
-
     private void prune(long now) {
-        synchronized (PRUNING) {
+        synchronized (WRITING) {
             Util.trim(dir, f -> f.getName().startsWith(LIST) && f.getName().endsWith(".bin"),
                     MAX_SAVED_LISTS, MAX_SAVED_BYTES, MAX_SAVED_BYTES, now);
         }
@@ -330,7 +388,7 @@ final class RadioRepository {
             Channel c = DataFile.getChannel(in, true, same);
             c.tags = DataFile.get(in, same);
             c.genreMask = in.readInt();
-            l.add(c);
+            if (TvRepository.keepPlayable(c)) l.add(c);
         }
         return RadioNames.named(l); // a list kept from before streams were asked for their names
     }
@@ -345,8 +403,8 @@ final class RadioRepository {
         }
     }
 
-    private void saveStations(String key, List<Channel> l) {
-        save(key, !l.isEmpty(), out -> writeStations(out, l));
+    private void saveStations(String key, int due, Runnable memory, List<Channel> l) {
+        save(key, due, !l.isEmpty(), memory, out -> writeStations(out, l));
     }
 
     /**
@@ -383,13 +441,14 @@ final class RadioRepository {
     List<Channel> byCountry(String code, PageListener listener) throws IOException {
         // Downloaded for Prime time's list a moment ago: those are its stations, as old as they are there, and they
         // aren't asked for a second time (found in the audit of 2026-12-28; the other way round it was so already).
+        int due = madeDue.get();
         String own = COUNTRY + code, lentBy = SEVERAL + code;
         List<Channel> lent = !fresh(own) && fresh(lentBy) ? several.get(code) : null;
         Long at = lent == null ? null : fetched.get(lentBy);
-        if (at != null) {
+        if (at != null) unlessRefreshed(due, () -> {
             keep(byCountry, COUNTRY, code, lent);
             fetched.put(own, at);
-        }
+        });
         return stationList(byCountry, COUNTRY, code, true, listener, page -> allPages(countryPath(code), page));
     }
 
@@ -401,17 +460,26 @@ final class RadioRepository {
     }
 
     List<Channel> popular() throws IOException {
+        int due = madeDue.get();
         List<Channel> l = fresh("popular") ? popular : null;
-        if (l == null) l = saved("popular", RadioRepository::readStations, false);
-        if (l == null) {
-            try {
-                saveStations("popular", l = stations("/json/stations/search?" + FILTER + "&limit=300"));
-            } catch (IOException e) {
-                l = older(e, popular, "popular", RadioRepository::readStations);
-            }
+        if (l != null) {
+            RadioNames.askAgain(l);
+            return l;
         }
-        popular = l;
-        return l;
+        List<Channel> read = saved("popular", RadioRepository::readStations, false);
+        if (read != null) {
+            unlessRefreshed(due, () -> popular = read);
+            return read;
+        }
+        try {
+            List<Channel> found = stations("/json/stations/search?" + FILTER + "&limit=300");
+            saveStations("popular", due, () -> popular = found, found);
+            return found;
+        } catch (IOException e) {
+            List<Channel> had = older(e, popular, "popular", RadioRepository::readStations);
+            takeOlder("popular", () -> popular = had);
+            return had;
+        }
     }
 
     /** Every station worldwide in a broadcast language (ISO 639-1 code), fetched in pages. Cached once complete. */
@@ -555,9 +623,9 @@ final class RadioRepository {
                 missing.add(g);
                 continue;
             }
-            keepSeveral(g.id, l);
             there.addAll(l);
         }
+        RadioNames.askAgain(there);
         parts.add(there);
         parts.tell();
         List<java.util.concurrent.Future<?>> jobs = new ArrayList<>();
@@ -582,18 +650,16 @@ final class RadioRepository {
         if (failed != null) throw failed;
     }
 
-    /** One country's stations for {@link #inCountries} as they are there: those kept, or its own list where that was opened; null when neither is. */
+    /** One country's stations for {@link #inCountries} as they are there: those kept, or its own list where that was opened (kept from now on); null when neither is. */
     private List<Channel> had(String code) {
-        String key = SEVERAL + code, own = COUNTRY + code;
-        List<Channel> l = fresh(key) ? several.get(code) : null;
-        if (l == null) {
-            l = fresh(own) ? byCountry.get(code) : null;
-            if (l == null) l = saved(own, RadioRepository::readStations, false);
-            Long at = l == null ? null : fetched.get(own);
-            if (at != null) fetched.put(key, at); // as old as it is there
-            else l = null;
-        }
-        return l;
+        int due = madeDue.get();
+        String own = COUNTRY + code;
+        List<Channel> kept = fresh(SEVERAL + code) ? several.get(code) : null;
+        if (kept != null) return kept;
+        List<Channel> opened = fresh(own) ? byCountry.get(code) : null;
+        List<Channel> l = opened != null ? opened : saved(own, RadioRepository::readStations, false);
+        Long at = l == null ? null : fetched.get(own);
+        return at != null && unlessRefreshed(due, () -> keepSeveral(code, l, at)) ? l : null; // as old as it is there
     }
 
     /** One country's stations for {@link #inCountries}, downloaded. */
@@ -606,8 +672,7 @@ final class RadioRepository {
                 shown[0] = true;
                 return parts.add(page);
             });
-            if (due == madeDue.get()) fetched.put(key, clock.getAsLong()); // else Refresh, while it came: it stays due
-            keepSeveral(code, l);
+            unlessRefreshed(due, () -> keepSeveral(code, l, clock.getAsLong()));
         } catch (IOException e) {
             if (shown[0] || parts.stopped()) throw e;
             parts.add(older(e, several.get(code), key, RadioRepository::readStations)); // the one kept, though due; none is on disk
@@ -617,9 +682,12 @@ final class RadioRepository {
     /**
      * A country's stations are kept for the lists to come, unless they were let go of while they came, or the list
      * asked for since has other countries (found by the review of 2026-12-28: they came back after being let go of).
+     *
+     * @param at when they were downloaded
      */
-    private void keepSeveral(String code, List<Channel> l) {
+    private void keepSeveral(String code, List<Channel> l, long at) {
         several.put(code, l);
+        fetched.put(SEVERAL + code, at);
         if (!severalWanted.contains(code)) letGoOf(code); // looked at once it is kept: let go of here, or by whoever no longer wants it
     }
 
@@ -747,6 +815,7 @@ final class RadioRepository {
         }
         try {
             if (!wanted.getAsBoolean()) throw left(); // since; from here on they are asked for whole: every later jump uses them
+            int due = madeDue.get();
             List<String> had;
             synchronized (this) {
                 had = marks;
@@ -756,7 +825,7 @@ final class RadioRepository {
             if (found == null) {
                 try {
                     List<String> asked = found = askedMarks();
-                    save(MARKS, true, out -> {
+                    save(MARKS, due, true, () -> marks = asked, out -> {
                         out.writeInt(asked.size());
                         for (String name : asked) out.writeUTF(name);
                     });
@@ -1079,12 +1148,18 @@ final class RadioRepository {
         private List<Channel> signLed() throws IOException {
             List<Channel> kept = fresh(SIGN_LED) ? signLed.get() : null;
             if (kept != null) return kept;
-            kept = new ArrayList<>();
-            for (Channel c : firstPart(false)) if (LetterJump.letter(c.name) != LetterJump.DIGITS) kept.add(c);
-            signLed = new java.lang.ref.SoftReference<>(kept);
-            fetched.put(SIGN_LED, clock.getAsLong());
-            return kept;
+            int due = madeDue.get();
+            List<Channel> found = new ArrayList<>();
+            for (Channel c : firstPart(false)) if (LetterJump.letter(c.name) != LetterJump.DIGITS) found.add(c);
+            if (!olderPart) unlessRefreshed(due, () -> { // an older part's do for now: asked for again at the next jump
+                signLed = new java.lang.ref.SoftReference<>(found);
+                fetched.put(SIGN_LED, clock.getAsLong());
+            });
+            return found;
         }
+
+        /** The first part couldn't be had just now: it is the older one. */
+        private boolean olderPart;
 
         /**
          * The directory's first part. From disk while that is fresh, and also when the directory can't be reached.
@@ -1092,15 +1167,18 @@ final class RadioRepository {
          * @param read whether the list has it now: one that is all there is ends it then
          */
         private List<Channel> firstPart(boolean read) throws IOException {
+            int due = madeDue.get();
+            olderPart = false;
             List<Channel> part = saved(ALL, RadioRepository::readStations, false);
             if (part == null) {
                 try {
                     JSONArray a = fetchArray(ALL_PATH + "&offset=0&limit=" + PAGE);
                     part = stations(a, new HashSet<>(), new HashMap<>());
-                    if (a.length() >= PAGE) saveStations(ALL, part);
+                    if (a.length() >= PAGE) saveStations(ALL, due, () -> { }, part);
                     else if (read) ended = true; // not saved: a part read back wouldn't say that it is all there is
                 } catch (IOException e) {
                     part = older(e, null, ALL, RadioRepository::readStations);
+                    olderPart = true;
                 }
             }
             fetched.remove(ALL); // not a list that is kept in memory
@@ -1179,11 +1257,11 @@ final class RadioRepository {
      */
     List<Channel> added() throws IOException {
         synchronized (addedLock) { // the list and the globe's counts ask at once: downloaded once, for both
+            int due = madeDue.get();
             if (addedKept == null) readKept();
             long now = clock.getAsLong();
             if (!fresh(ADDED_KEY)) {
                 IOException failed = null;
-                int due = madeDue.get();
                 // Its log can be megabytes: when no server could tell, not downloaded again at every list for a while.
                 if (addedHeldBack()) failed = new IOException("The new stations couldn't be had a moment ago");
                 else try {
@@ -1192,14 +1270,14 @@ final class RadioRepository {
                     List<Channel> found = fetchAdded(times, current, now);
                     if (keepAdded(found, times, current, now) || keptUnread) writeKept(now);
                     else asked(now);
-                    if (due != madeDue.get()) dueAgain(); // Refresh, while it was asked: asked again
                 } catch (IOException e) {
-                    addedFailedAt = now;
+                    unlessRefreshed(due, () -> addedFailedAt = now); // Refresh asks at once
                     failed = e;
                 }
                 if (failed != null && addedKept.isEmpty()) throw failed;
             }
-            if (newForMs != keptForMs && !addedHeldBack()) keepFor(now);
+            if (newForMs != keptForMs && !addedHeldBack()) keepFor(now, due);
+            if (due != madeDue.get()) dueAgain(); // Refresh, while any of it was read, asked or written: asked again
             addedKept = RadioNames.named(addedKept); // the same list unless a stream has told a name since
             return shownAdded();
         }
@@ -1334,7 +1412,7 @@ final class RadioRepository {
      * Another Mark as new for: all about the stations kept only for those days. A longer one asks for the stations
      * added before that are only dated, by their ids; those the directory has no more are let go of.
      */
-    private void keepFor(long now) {
+    private void keepFor(long now, int due) {
         long forMs = newForMs;
         NewMarks marks = addedMarks;
         Set<String> have = new HashSet<>();
@@ -1346,7 +1424,7 @@ final class RadioRepository {
         try {
             got = byIds(wanted);
         } catch (IOException e) {
-            addedFailedAt = now;
+            unlessRefreshed(due, () -> addedFailedAt = now);
             Diagnostics.log("The new stations of before couldn't be had: " + e);
             return; // asked again later
         }
@@ -1437,7 +1515,7 @@ final class RadioRepository {
         List<Channel> l = addedKept;
         NewMarks marks = addedMarks;
         long keptFor = keptForMs;
-        if (writeDated(new File(dir, NEW_STATIONS), NEW_STATIONS_FORMAT, "", askedAt, out -> {
+        if (writeDated(new File(dir, NEW_STATIONS), NEW_STATIONS_FORMAT, "", askedAt, madeDue.get(), out -> {
             out.writeLong(askedAt);
             out.writeLong(keptFor);
             marks.write(out);
@@ -1506,7 +1584,7 @@ final class RadioRepository {
      *                they don't work now, or are gone
      * @param now     the log is asked from when it last was (at first, from as long ago as stations are marked new,
      *                or a refresh interval if longer), no further back than anything is kept; when that has more
-     *                changes than can be read at once, from a refresh interval ago
+     *                changes than can be read at once, from a refresh interval ago, or a week if that is shorter
      */
     private List<Channel> fetchAdded(Map<String, Long> addedAt, Map<String, Channel> current, long now) throws IOException {
         long since = Math.min(addedAskedAt > 0 ? Math.max(now - addedAskedAt, LOG_OVERLAP_MS)
@@ -1514,11 +1592,15 @@ final class RadioRepository {
         try {
             return fetchAddedSince(addedAt, current, since, now);
         } catch (TooManyChanges e) { // only then: no other failure is asked twice
-            if (since <= maxAgeMs) throw e;
-            Diagnostics.log("The new stations since the last time couldn't be had (" + e + "): an interval's");
-            return fetchAddedSince(addedAt, current, maxAgeMs, now);
+            long shorter = Math.min(maxAgeMs, LOG_FITS_MS);
+            if (since <= shorter) throw e;
+            Diagnostics.log("The new stations since the last time couldn't be had (" + e + "): fewer days'");
+            return fetchAddedSince(addedAt, current, shorter, now);
         }
     }
+
+    /** A week's changes (about 26,000) can be read at once; the 30 days Refresh lists can be set to may be too many. */
+    private static final long LOG_FITS_MS = 7 * Util.DAY_MS;
 
     /**
      * The least the log is asked back, however soon it is asked again (Refresh twice): the changes its servers copy
@@ -1705,36 +1787,37 @@ final class RadioRepository {
     private List<Channel> stationList(Map<String, List<Channel>> kept, String prefix, String id, boolean onDisk,
                                       PageListener listener, Fetch fetch) throws IOException {
         String key = prefix + id;
-        List<Channel> l = fresh(key) ? kept.get(id) : null;
-        if (l == null && onDisk && (l = saved(key, RadioRepository::readStations, false)) != null) keep(kept, prefix, id, l);
-        if (l != null) {
-            if (listener != null) tell(listener, l);
-            return l;
+        int due = madeDue.get();
+        List<Channel> there = fresh(key) ? kept.get(id) : null;
+        if (there != null) RadioNames.askAgain(there); // one read from disk has just been asked for
+        else if (onDisk) {
+            List<Channel> read = there = saved(key, RadioRepository::readStations, false);
+            if (read != null) unlessRefreshed(due, () -> keep(kept, prefix, id, read));
+        }
+        if (there != null) {
+            if (listener != null) tell(listener, there);
+            return there;
         }
         boolean[] shown = {false};
         try {
-            l = fetch.get(added -> {
+            List<Channel> l = fetch.get(added -> {
                 shown[0] = true;
                 return listener.onPage(added);
             });
-            if (onDisk) {
-                // In memory before it is noted as new: writing a large list takes a while, and another screen that
-                // asked for it meanwhile got the one before as the new one.
-                keep(kept, prefix, id, l);
-                saveStations(key, l);
-                return l;
-            } else if (l.size() > MAX_SEARCH_STATIONS) { // the newest always stays where lists are kept: not put there
-                kept.remove(id); // nor the one it was before
-                fetched.remove(key);
-                return l;
-            } else fetched.put(key, clock.getAsLong());
+            if (!onDisk && l.size() > MAX_SEARCH_STATIONS) { // the newest always stays where lists are kept: not put there
+                unlessRefreshed(due, () -> {
+                    kept.remove(id); // nor the one it was before
+                    fetched.remove(key);
+                });
+            } else save(key, due, onDisk && !l.isEmpty(), () -> keep(kept, prefix, id, l), out -> writeStations(out, l));
+            return l;
         } catch (IOException e) {
             if (shown[0]) throw e; // also when the listener stopped it
-            l = older(e, kept.get(id), key, RadioRepository::readStations);
+            List<Channel> l = older(e, kept.get(id), key, RadioRepository::readStations);
             if (listener != null) tell(listener, l);
+            takeOlder(key, () -> keep(kept, prefix, id, l));
+            return l;
         }
-        keep(kept, prefix, id, l);
-        return l;
     }
 
     /**
@@ -1843,8 +1926,8 @@ final class RadioRepository {
         String uuid = Util.opt(o, "stationuuid");
         String name = Util.opt(o, "name").trim();
         String url = Util.opt(o, "url_resolved");
-        if (url.isEmpty()) url = Util.opt(o, "url");
-        if (uuid.isEmpty() || name.isEmpty() || url.isEmpty()) return null;
+        if (!Http.isWebLink(url)) url = Util.opt(o, "url");
+        if (uuid.isEmpty() || name.isEmpty() || !Http.isWebLink(url)) return null;
         Channel c = new Channel(true, uuid, name);
         c.country = DataFile.same(same, Util.opt(o, "countrycode"));
         c.countryName = DataFile.same(same, Util.opt(o, "country"));

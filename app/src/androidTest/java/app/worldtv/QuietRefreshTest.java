@@ -317,7 +317,7 @@ public class QuietRefreshTest {
         @Override public boolean set(String id, String value) throws IOException { return real.set(id, value); }
         @Override public boolean run(String id) throws IOException { return real.run(id); }
         @Override public String channels() throws IOException { channels.incrementAndGet(); return real.channels(); }
-        @Override public int add(boolean radio, List<Channel> found) throws IOException { return real.add(radio, found); }
+        @Override public List<Channel> add(boolean radio, List<Channel> found) throws IOException { return real.add(radio, found); }
         @Override public boolean remove(String key) throws IOException { return real.remove(key); }
     }
 

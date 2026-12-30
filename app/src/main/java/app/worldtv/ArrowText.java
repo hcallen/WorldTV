@@ -32,6 +32,16 @@ final class ArrowText extends TextView {
         super(context);
     }
 
+    /** Its icons' size for text of size 1 (0: Icons.EM, as while TextView's own constructor sets its first text), and the room added after one, in pixels. */
+    private float iconEm;
+    private int iconRoom;
+
+    /** Icons of another size than the text's usual ones, further from the words: set before the text. */
+    void icons(float em, int room) {
+        iconEm = em;
+        iconRoom = room;
+    }
+
     /**
      * A title too long for its space scrolls instead of ending in "…": always (while it can be seen), or, in a
      * list, while its row is highlighted (focus selects the row, and so the title).
@@ -98,7 +108,7 @@ final class ArrowText extends TextView {
 
     @Override
     public void setText(CharSequence text, BufferType type) {
-        super.setText(decorate(text), type);
+        super.setText(decorate(text, iconEm > 0 ? iconEm : Icons.EM, iconRoom), type);
         if (window > 0) restartLines(); // 0 too while TextView's own constructor sets its first text
     }
 
@@ -108,6 +118,10 @@ final class ArrowText extends TextView {
 
     /** The text with its emojis as icons and its arrows in line; one with neither comes back as it is, not copied. */
     static CharSequence decorate(CharSequence text) {
+        return decorate(text, Icons.EM, 0);
+    }
+
+    private static CharSequence decorate(CharSequence text, float em, int room) {
         if (text == null) return null;
         SpannableString out = null;
         for (int i = 0, end; i < text.length(); i = end) {
@@ -120,7 +134,7 @@ final class ArrowText extends TextView {
             // A glyph drawn by a span of its own already places itself.
             if (text instanceof Spanned && ((Spanned) text).getSpans(i, end, ReplacementSpan.class).length > 0) continue;
             if (out == null) out = new SpannableString(text);
-            out.setSpan(arrow ? new Raise(c) : new Icon(icon), i, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(arrow ? new Raise(c) : new Icon(icon, em, end < text.length() ? room : 0), i, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return out == null ? text : out;
     }
@@ -128,21 +142,24 @@ final class ArrowText extends TextView {
     /** An emoji drawn as its icon, each as wide as any other, in the paint's colour: it follows the text's by itself. */
     private static final class Icon extends ReplacementSpan implements UiWrites.Decoration {
         private static final Rect CAPITAL = new Rect();
-        private final int icon;
+        private final int icon, room;
+        private final float em;
 
-        Icon(int icon) {
+        Icon(int icon, float em, int room) {
             this.icon = icon;
+            this.em = em;
+            this.room = room;
         }
 
         @Override
         public int getSize(Paint p, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
             if (fm != null) p.getFontMetricsInt(fm); // a line of only an icon is as high as one of words
-            return Math.round(p.getTextSize() * Icons.EM);
+            return Math.round(p.getTextSize() * em) + room;
         }
 
         @Override
         public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint p) {
-            float size = p.getTextSize() * Icons.EM, middle;
+            float size = p.getTextSize() * em, middle;
             if (end - start == text.length()) {
                 middle = (top + bottom) / 2f; // alone (a folded menu's, a chip's): in the middle of its line
             } else {

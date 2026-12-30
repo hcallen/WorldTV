@@ -170,7 +170,7 @@ public class RefreshTimeDeviceTest {
             scenario.onActivity(a -> assertEquals("still there out of the menu", View.GONE, Reach.menuNote(refreshRow(a)).getVisibility()));
 
             String row = Reach.read(scenario, a -> (String) Reach.call(a, "listsUpdated"));
-            assertTrue("Settings' Refresh lists now: " + row, row.startsWith("Last updated: TV ") && row.contains("9:05"));
+            assertTrue("Settings' Refresh lists now: " + row, row.startsWith("Last updated (TV ") && row.contains("9:05"));
 
             // Radio's, also with nothing in memory: as at a new start, or once Refresh lists now has made them due.
             long radioAt = Reach.read(scenario, a -> {

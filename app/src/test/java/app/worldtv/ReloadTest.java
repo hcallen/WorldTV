@@ -121,6 +121,18 @@ public class ReloadTest {
         return b.toString();
     }
 
+    /** Only the web's streams can be played: a station has the other address it was given, or isn't listed. */
+    @Test
+    public void stationsNothingHerePlaysAreLeftOut() throws Exception {
+        serveRadio();
+        String rtsp = station("a", "Only this", "pop").replace("http://s.example/a\"", "rtsp://s.example/a\"");
+        String both = station("b", "Both", "pop").replace("\"url_resolved\":\"http://s.example/b\"", "\"url_resolved\":\"mms://s.example/b\",\"url\":\"http://s.example/b2\"");
+        serve("/json/stations/bycountrycodeexact/DE", new String[]{"[" + rtsp + "," + both + "," + station("c", "Plain", "pop") + "]", null, null});
+        List<String> urls = new ArrayList<>();
+        for (Channel c : radio(Fakes.tempDir(), 60 * 60_000, null).byCountry("DE", added -> true)) urls.add(c.sources.get(0).url);
+        assertEquals(new HashSet<>(Arrays.asList("http://s.example/b2", "http://s.example/c")), new HashSet<>(urls));
+    }
+
     @Test
     public void radioListsAreReadFromDiskWhileFreshAndDownloadedWhenDue() throws Exception {
         serveRadio("DE");

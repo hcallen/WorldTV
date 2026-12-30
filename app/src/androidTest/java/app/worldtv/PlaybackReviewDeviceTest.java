@@ -218,6 +218,71 @@ public class PlaybackReviewDeviceTest {
         }
     }
 
+    /** While Switch stream's list is open, the other pane falls back to a stream in it: OK there leaves both as they are (release review of 2026-12-29). */
+    @Test
+    public void aStreamTheOtherPaneTookMeanwhileIsNotSwitchedTo() throws Exception {
+        Channel three = stream("three-a").get(0);
+        for (String f : new String[]{"three-b", "three-c"}) {
+            three.sources.add(new Channel.Source(three.sources.get(0).url.replace("three-a", f), null, null, null, null, false));
+        }
+        List<Channel> list = new ArrayList<>();
+        list.add(three);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 60_000));
+            scenario.onActivity(a -> Reach.call(a, "addMultiViewStream", list, 0));
+            assertTrue("multi-view didn't start", Reach.waitFor(scenario, a -> (int) Reach.field(a, "splitCount") == 2));
+            scenario.onActivity(a -> {
+                Object[] panes = (Object[]) Reach.field(a, "panes");
+                Object mine = pane(a), other = panes[0] == mine ? panes[1] : panes[0];
+                int here = (int) Reach.field(mine, "sourceIndex"), third = 3 - here - (int) Reach.field(other, "sourceIndex");
+                Reach.call(a, "showQuickMenu");
+                Reach.call(a, "chooseStreamSource");
+                android.view.ViewGroup rows = (android.view.ViewGroup) Reach.field(a, "quickMenuRows");
+                assertEquals("this pane's stream and the free one", 2, rows.getChildCount());
+                Reach.call(other, "switchTo", third);
+                Object chosen = Reach.call(a, "chosenStream", three);
+                rows.getChildAt(third > here ? 1 : 0).performClick();
+                assertEquals("the same stream in two panes", here, (int) Reach.field(mine, "sourceIndex"));
+                assertEquals(third, (int) Reach.field(other, "sourceIndex"));
+                assertEquals("it is remembered all the same", chosen, Reach.call(a, "chosenStream", three));
+                Reach.call(a, "exitSplitScreen", true);
+                PanePlayers.stop(a);
+            });
+        }
+    }
+
+    /** A stream found frozen altogether is loaded again, and the time it stood still is no time it played (release review of 2026-12-29). */
+    @Test
+    public void aFreezeIsNoTimePlayed() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            List<Channel> freezes = stream("freezes");
+            scenario.onActivity(a -> Reach.call(a, "play", freezes, 0, true));
+            playsAt(scenario, "freezes");
+            assertTrue("it never played on", Reach.waitFor(scenario, a -> counting(pane(a)), 20_000));
+            scenario.onActivity(a -> {
+                Object pane = pane(a), clock = Reach.field(pane, "played"), watch = Reach.field(pane, "stall");
+                Player player = (Player) Reach.field(pane, "player");
+                Reach.set(clock, "since", (long) Reach.field(clock, "since") - 20_000); // it has played for 20 seconds and more
+                long before = (long) Reach.call(pane, "playedMs");
+                // As if nothing had moved for nine seconds: tried until the position is still the one noted a moment before.
+                for (int i = 0; i < 100 && (long) Reach.field(watch, "stoodStillMs") == 0; i++) {
+                    long now = SystemClock.elapsedRealtime();
+                    Reach.set(watch, "frozenSeen", now);
+                    Reach.set(watch, "positionAt", now - 9_000);
+                    Reach.set(watch, "position", player.getCurrentPosition());
+                    Reach.call(pane, "checkFrozen");
+                }
+                assertTrue("the freeze wasn't noticed", (long) Reach.field(watch, "stoodStillMs") >= 9_000);
+                long after = (long) Reach.call(pane, "playedMs");
+                assertTrue("played " + before + " ms before and " + after + " after", after <= before - 8_000 && after >= before - 10_000);
+                PanePlayers.stop(a);
+            });
+        }
+    }
+
     /** Whether the server was asked for anything of this folder. */
     private boolean askedFor(String folder) {
         synchronized (asked) {
@@ -596,7 +661,7 @@ public class PlaybackReviewDeviceTest {
             }, 90_000));
             assertEquals("what it says", NO_NETWORK, Reach.read(scenario, PlaybackReviewDeviceTest::said));
             assertTrue("the log doesn't say why", Reach.waitUntil(() -> Reach.logged()
-                    .contains("No network: it plays again when there is one  [Channel: " + list.get(0).name + "]"), 5_000));
+                    .contains("No network: it plays again when there is one  [" + Diagnostics.named(list.get(0)) + "]"), 5_000));
             // Still no network: it waits, and asks the server for nothing meanwhile.
             asked.clear();
             assertFalse("tried again without a network: " + asked, Reach.waitUntil(() -> !asked.isEmpty(), 2_500));

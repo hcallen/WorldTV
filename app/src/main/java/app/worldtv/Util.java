@@ -345,4 +345,12 @@ final class Util {
     static long untilNext(long now, long step) {
         return Math.max(1000, step - Math.floorMod(now, step));
     }
+
+    /** The TV's memory: how much it has, how much is free. All 0 where Android doesn't say. */
+    static android.app.ActivityManager.MemoryInfo memory(android.content.Context c) {
+        android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(android.content.Context.ACTIVITY_SERVICE);
+        if (am != null) am.getMemoryInfo(info);
+        return info;
+    }
 }

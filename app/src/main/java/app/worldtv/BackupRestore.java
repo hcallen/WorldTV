@@ -28,41 +28,52 @@ final class BackupRestore {
         this.stats = stats;
     }
 
+    /** Whether a backup or another TV's setup holds this: the settings, but not the one that goes by the TV's own memory. */
+    static boolean isCopied(String key) {
+        return key.startsWith("set_") && !key.equals("set_lowMemory");
+    }
+
     /** A backup: everything it holds replaces what is here. */
     void apply(String raw) throws JSONException, IOException {
-        apply(raw, true);
+        apply(raw, true, () -> true);
+    }
+
+    /** @param allowed asked last, when all of it was read: false leaves everything as it is. @return whether it is in */
+    boolean apply(String raw, java.util.function.BooleanSupplier allowed) throws JSONException, IOException {
+        return apply(raw, true, allowed);
     }
 
     /**
      * Another TV's setup, from a sync: its settings, groups and own channels replace the ones here. What was played
-     * here (Recent, the stats) stays as it is, also when an older WorldTV still sends its own.
+     * here (Recent, the stats) stays as it is, also when an older WorldTV still sends its own. The stats go on being
+     * counted and saved by the screen's thread alone: this runs on another, while something may play.
      */
     void applySetup(String raw) throws JSONException, IOException {
-        stats.save(); // what was counted until now: saving stops while the setup goes in, until WorldTV opens anew
-        apply(raw, false);
+        apply(raw, false, () -> true);
     }
 
     boolean appliedSetup(String raw) {
         return applied(raw, false);
     }
 
-    private void apply(String raw, boolean played) throws JSONException, IOException {
+    private boolean apply(String raw, boolean played, java.util.function.BooleanSupplier allowed) throws JSONException, IOException {
         JSONObject root = new JSONObject(raw);
         if (!"WorldTV".equals(root.optString("app"))) throw new JSONException("Not a WorldTV backup");
         Map<String, String> changes = new HashMap<>();
         if (root.has("settings")) {
             JSONObject settings = root.getJSONObject("settings");
             for (String key : prefs.getAll().keySet()) {
-                if (key.startsWith("set_")) changes.put(key, null);
+                if (isCopied(key)) changes.put(key, null);
             }
             for (Iterator<String> it = settings.keys(); it.hasNext(); ) {
                 String key = it.next();
-                if (!key.startsWith("set_")) continue;
+                if (!isCopied(key)) continue;
                 if (key.length() > 64 || !(settings.get(key) instanceof String)
                         || settings.getString(key).length() > 256) throw new JSONException("Invalid setting");
                 changes.put(key, settings.getString(key));
             }
         }
+        Map<String, org.json.JSONArray> lists = new LinkedHashMap<>();
         for (String key : new String[]{"groups", "favorites", "custom", "recents"}) {
             if (!root.has(key) || (!played && key.equals("recents"))) continue;
             org.json.JSONArray list = root.getJSONArray(key);
@@ -77,8 +88,10 @@ final class BackupRestore {
                     if (ChannelGroups.validChannel(item).sources.isEmpty() && "custom".equals(key)) throw new JSONException("An own channel without a link");
                 }
             }
-            changes.put(key, list.toString());
+            lists.put(key, list);
         }
+        if (lists.containsKey("custom")) Customs.fixIds(lists.get("custom"), lists.get("groups"), lists.get("favorites"), lists.get("recents"), played ? root.optJSONObject("stats") : null);
+        for (Map.Entry<String, org.json.JSONArray> list : lists.entrySet()) changes.put(list.getKey(), ChannelGroups.once(list.getKey(), list.getValue()).toString());
         // Backups from older versions have favorites: they become a group when WorldTV reloads.
         if (root.has("groups")) changes.put("favorites", null);
         else if (root.has("favorites")) changes.put("groups", null);
@@ -89,7 +102,8 @@ final class BackupRestore {
             changes.put("stats", null);
         }
 
-        if (!stats.beginRestore()) throw new IOException("Restore already in progress");
+        if (!allowed.getAsBoolean()) return false;
+        if (!stats.beginRestore(changes.containsKey(Stores.STATS))) throw new IOException("Restore already in progress");
         boolean saved = false;
         // Each in the file it is kept in (Stores).
         Map<SharedPreferences, Map<String, String>> byFile = new LinkedHashMap<>(), previous = new LinkedHashMap<>();
@@ -118,6 +132,7 @@ final class BackupRestore {
             }
             // On success the recreated activity loads a fresh Stats instance, and reads the rest anew.
         }
+        return true;
     }
 
     /**

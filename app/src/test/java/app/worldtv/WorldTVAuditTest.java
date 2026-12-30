@@ -209,11 +209,13 @@ public class WorldTVAuditTest {
         Diagnostics.open(dir);
         Diagnostics.log("Loading https://cdn.example/secret.m3u8", "Example Channel");
         for (int i = 0; i < 12; i++) Diagnostics.saveCrash("main", new IllegalStateException("http://cdn.example/key" + i));
-        assertEquals(10, Diagnostics.crashes().length); // 12 saved, the newest 10 kept
+        assertEquals(5, Diagnostics.crashes().length); // 12 saved, the newest 5 kept
         Fakes.waitUntil(() -> sessionFiles(dir).length > 0, 15_000);
 
         MemoryPrefs prefs = new MemoryPrefs();
+        StubSite site = new StubSite(new BackupServer.Revisions(1));
         BackupServer srv = new BackupServer(Fakes.website(prefs), new BackupRestore(prefs, new Stats(prefs)), null, null);
+        srv.site = site;
         int port = srv.start(0);
         try {
             String page = " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nX-WorldTV-Page: 1\r\n";
@@ -227,11 +229,19 @@ public class WorldTVAuditTest {
             assertTrue(named.contains("Example Channel"));
             assertFalse(named.contains("cdn.example"));
 
-            assertTrue(sendRawHttp(port, "POST /worldtv/diagnostics/clear" + page
+            assertTrue(sendRawHttp(port, "POST /worldtv/diagnostics/clear/crashes" + page
                     + "Origin: https://evil.example\r\n\r\n").startsWith("HTTP/1.1 403"));
-            assertTrue(Diagnostics.crashes().length > 0);
-            assertTrue(sendRawHttp(port, "POST /worldtv/diagnostics/clear" + page + "\r\n").startsWith("HTTP/1.1 200"));
+            assertTrue(sendRawHttp(port, "POST /worldtv/diagnostics/clear/sessions" + page
+                    + "Origin: https://evil.example\r\n\r\n").startsWith("HTTP/1.1 403"));
+            assertTrue(Diagnostics.crashes().length > 0 && sessionFiles(dir).length > 0);
+            long shown = site.revisions().settings();
+            assertTrue(sendRawHttp(port, "POST /worldtv/diagnostics/clear/crashes" + page + "\r\n").startsWith("HTTP/1.1 200"));
+            assertTrue("the settings still say how many there were", site.revisions().settings() > shown);
             assertEquals(0, Diagnostics.crashes().length);
+            assertEquals(0, Diagnostics.count(false));
+            assertEquals(sessionFiles(dir).length, Diagnostics.count(true));
+            assertTrue("each kind by itself", sessionFiles(dir).length > 0);
+            assertTrue(sendRawHttp(port, "POST /worldtv/diagnostics/clear/sessions" + page + "\r\n").startsWith("HTTP/1.1 200"));
             assertEquals(0, sessionFiles(dir).length);
         } finally {
             srv.stop();
@@ -241,7 +251,7 @@ public class WorldTVAuditTest {
     /**
      * A line about a stream names it by its id and its address, after the channel's name (owner, 2026-12-26: "include
      * the stream id and stream url"; until then addresses were never written): the id as iptv-org writes it, with the
-     * feed when the stream has one. Own channels and stations too (the owner's choice). Each has
+     * feed when the stream has one. An own channel or station has neither name nor address, but a code (owner, 2026-12-29). Each has
      * what it is in front, with the status a server refused it with (owner, 2026-12-28). What an error says of an
      * address is still taken out.
      */
@@ -252,7 +262,7 @@ public class WorldTVAuditTest {
         listed.sources.add(new Channel.Source("https://tv.example/one/hd.m3u8?x=1", null, null, "1080p", null, false, "HD"));
         assertEquals("Channel: News One · Stream ID: NewsOne.uk · Stream URL: https://tv.example/one/sd.m3u8", Diagnostics.stream(listed, 0, 0));
         assertEquals("Channel: News One · Stream ID: NewsOne.uk@HD · Stream URL: https://tv.example/one/hd.m3u8?x=1", Diagnostics.stream(listed, 1, 0));
-        assertEquals("Station: Radio One", Diagnostics.named(new Channel(true, "r1", "Radio One")));
+        assertEquals("Station: Radio One", Diagnostics.named(new Channel(true, "960761d5-0601-11e8-ae97-52543be04c81", "Radio One")));
         assertEquals("no such stream: the name alone", "Channel: News One", Diagnostics.stream(listed, 2, 404));
         String link = "http://www.private.example:8080/key/live.m3u8";
         Channel own = Customs.make(false, "Harbour camera", link, null);
@@ -261,11 +271,349 @@ public class WorldTVAuditTest {
         Diagnostics.open(dir);
         Diagnostics.log("TV: loading stream 2 of 2", Diagnostics.stream(listed, 1, 0));
         Diagnostics.log("Error loading https://cdn.example/segment.ts?key=abc", Diagnostics.stream(own, 0, 403));
-        assertTrue(Fakes.waitUntil(() -> sessionFiles(dir).length > 0 && Diagnostics.report().contains("Harbour camera"), 15_000));
+        assertTrue(Fakes.waitUntil(() -> sessionFiles(dir).length > 0 && Diagnostics.report().contains("Own channel"), 15_000));
         String report = Diagnostics.report();
         assertTrue(report, report.contains("TV: loading stream 2 of 2  [Channel: News One · Stream ID: NewsOne.uk@HD · Stream URL: https://tv.example/one/hd.m3u8?x=1]"));
-        assertTrue(report, report.contains("Error loading (address)  [Channel: Harbour camera · Stream ID: " + own.id + " · Stream URL: " + link + " · Status code: 403]"));
+        assertTrue(report, report.contains("Error loading (address)  [Own channel · Code: " + own.id.substring(7, 11) + " · Address hidden · Status code: 403]"));
+        for (String secret : new String[]{"Harbour camera", "private.example", link, own.id}) assertFalse(secret, report.contains(secret));
+        assertEquals("Own channel · Code: " + own.id.substring(7, 11), Diagnostics.named(own));
+        assertTrue(Diagnostics.named(Customs.make(true, "My radio", link, null)).startsWith("Own station · Code: "));
         assertFalse("an address an error named was written", report.contains("cdn.example"));
+    }
+
+    /** What was saved while own channels were still named (until 2026.12.14) is hidden as well, and what was hidden stays so. */
+    @Test
+    public void ownChannelsSavedBeforeAreHiddenToo() throws Exception {
+        Channel own = Customs.make(false, "Harbour camera", "http://www.private.example:8080/key/live.m3u8", null);
+        String code = own.id.substring(7, 11), url = own.sources.get(0).url;
+        File dir = Fakes.tempDir();
+        String listed = "10:00\tTV: loading stream 1 of 1  [Channel: News One · Stream ID: NewsOne.uk · Stream URL: https://tv.example/one.m3u8]\n";
+        java.nio.file.Files.write(new File(dir, "session-1.txt").toPath(), (listed
+                + "10:01\tTV: loading stream 1 of 1  [Channel: Harbour camera · Stream ID: " + own.id + " · Stream URL: " + url + "]\n"
+                + "10:02\tPlays after 900 ms  [Channel: Harbour camera]\n"
+                + "10:03\tError  [Channel: Harbour camera · Stream ID: " + own.id + " · Stream URL: " + url + " · Status code: 403]\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(new File(dir, "crash-2.txt").toPath(), "Time: x\n\njava.lang.Error\n\nBefore the crash:\n10:02 Plays after 900 ms  [Channel: Harbour camera]\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(new File(dir, "session-1.txt").setLastModified(1_700_000_000_000L));
+        Diagnostics.open(dir);
+        java.lang.reflect.Method hide = Diagnostics.class.getDeclaredMethod("hideOwn"); // as the app's start does
+        hide.setAccessible(true);
+        hide.invoke(null);
+        String saved = new String(java.nio.file.Files.readAllBytes(new File(dir, "session-1.txt").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(listed + "10:01\tTV: loading stream 1 of 1  [Own channel · Code: " + code + " · Address hidden]\n"
+                + "10:02\tPlays after 900 ms  [Own channel · Code: " + code + "]\n"
+                + "10:03\tError  [Own channel · Code: " + code + " · Address hidden · Status code: 403]\n", saved);
+        assertEquals("when the session ended", 1_700_000_000_000L, new File(dir, "session-1.txt").lastModified());
+        String crash = new String(java.nio.file.Files.readAllBytes(new File(dir, "crash-2.txt").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(crash, crash.contains("  [Own channel · Code: " + code + "]") && !crash.contains("Harbour"));
+
+        // One that can't be read (here a folder): the next start tries again, also a name with a line separator of Unicode's.
+        File marker = new File(dir, "cleaned"), unreadable = new File(dir, "session-3.txt"), odd = new File(dir, "session-4.txt");
+        assertTrue(marker.delete() && unreadable.mkdir());
+        java.nio.file.Files.write(odd.toPath(), ("10:04\tError  [Channel: Harbour\u2028two · Stream ID: " + own.id + " · Stream URL: " + url + "]\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        hide.invoke(null);
+        assertFalse("counted as done", marker.exists());
+        assertTrue(unreadable.delete());
+        hide.invoke(null);
+        assertTrue(marker.exists());
+        assertEquals("10:04\tError  [Own channel · Code: " + code + " · Address hidden]\n",
+                new String(java.nio.file.Files.readAllBytes(odd.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** While an old log couldn't be gone through, none of an older version's is shown: another may name an own channel. */
+    @Test
+    public void oldLogsAreNotShownUntilOwnChannelsAreHiddenInThem() throws Exception {
+        Channel own = Customs.make(false, "Harbour camera", "http://www.private.example:8080/key/live.m3u8", null);
+        String url = own.sources.get(0).url;
+        File dir = Fakes.tempDir(), unreadable = new File(dir, "session-2.txt");
+        java.nio.file.Files.write(new File(dir, "session-1.txt").toPath(), ("10:00\tTV: loading stream 1 of 1  [Channel: News One · Stream ID: NewsOne.uk · Stream URL: https://tv.example/one.m3u8]\n"
+                + "10:01\tError  [Harbour camera · " + own.id + " · " + url + "]\n10:02\tPlays  [Only named there]\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.write(new File(dir, "crash-3.txt").toPath(), "Time: x\n\njava.lang.Error\n\nBefore the crash:\n10:02 Plays  [Channel: Harbour camera]\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(unreadable.mkdir());
+        Diagnostics.open(dir);
+        Diagnostics.log("Of this version");
+        assertTrue(Fakes.waitUntil(() -> Diagnostics.report().contains("Of this version"), 15_000)); // asked before and during
+        for (String shown : new String[]{Diagnostics.report(), Diagnostics.summary().toString().replace("\\/", "/")}) {
+            for (String secret : new String[]{"Harbour", "private.example", own.id, "Only named there"}) assertFalse(secret + " in " + shown, shown.contains(secret));
+            assertTrue(shown, shown.contains("Of this version"));
+        }
+        String cleaned = new String(java.nio.file.Files.readAllBytes(new File(dir, "session-1.txt").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse("one that can't be read held back the others", cleaned.contains("private.example"));
+        assertTrue(unreadable.delete());
+        String code = "Own channel · Code: " + own.id.substring(7, 11);
+        for (String shown : new String[]{Diagnostics.report(), Diagnostics.summary().toString().replace("\\/", "/")}) {
+            assertFalse(shown, shown.contains("Harbour") || shown.contains("private.example"));
+            assertTrue(shown, shown.contains("Error  [" + code + " · Address hidden]"));
+            assertTrue("the crash report", shown.contains("Plays  [" + code + "]"));
+            assertTrue("a listed channel's address", shown.contains("Stream URL: https://tv.example/one.m3u8"));
+        }
+    }
+
+    /** Hiding own channels goes over each line once, whatever number of names there are: it holds up whoever deletes the logs. */
+    @Test(timeout = 20_000)
+    public void manyOwnChannelsAreHiddenInOneGo() throws Exception {
+        File dir = Fakes.tempDir();
+        StringBuilder named = new StringBuilder(), alone = new StringBuilder();
+        String hash = Util.sha256Hex("x");
+        for (int i = 0; i < 3_000; i++) named.append("10:00\tE  [Name ").append(i).append(" · custom:").append(hash).append(" · http://a.example/").append(i).append("]\n");
+        for (int i = 0; i < 6_000; i++) alone.append("10:01\tPlays  [Somebody ").append(i).append("]\n");
+        alone.append("10:02\tPlays  [Name 2999]\n");
+        java.nio.file.Files.write(new File(dir, "session-1.txt").toPath(), named.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        for (int i = 2; i <= 30; i++) java.nio.file.Files.write(new File(dir, "session-" + i + ".txt").toPath(), alone.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Diagnostics.open(dir);
+        java.lang.reflect.Method hide = Diagnostics.class.getDeclaredMethod("hideOwn");
+        hide.setAccessible(true);
+        long start = System.nanoTime();
+        hide.invoke(null);
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        String last = new String(java.nio.file.Files.readAllBytes(new File(dir, "session-30.txt").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(last.endsWith("Plays  [Own channel · Code: " + hash.substring(0, 4) + "]\n"));
+        assertTrue(last.contains("[Somebody 5999]"));
+        assertTrue("took " + ms + " ms", ms < 3_000); // each name over each file took over ten times that
+    }
+
+    /** A backup can hold an own channel with any id: it gets its link's, in its copies too, so that the log knows it as own. */
+    @Test
+    public void ownChannelsOfABackupAreKnownAsOwnWhateverTheirId() throws Exception {
+        String link = "https://www.private.example/key/live.aac";
+        Channel odd = new Channel(true, "t", "Harbour radio"), listed = new Channel(true, "t", "Listed"), good = Customs.make(false, "Fine", "https://b.example/1.m3u8", null);
+        odd.sources.add(new Channel.Source(link, null, null, null, null, false));
+        listed.sources.add(new Channel.Source("https://listed.example/a.aac", null, null, null, null, false));
+        JSONObject backup = new JSONObject().put("app", "WorldTV")
+                .put("custom", new JSONArray().put(odd.toJson()).put(good.toJson()))
+                .put("recents", new JSONArray().put(odd.toJsonWithStream()).put(listed.toJsonWithStream()))
+                .put("groups", new JSONArray().put(new JSONObject().put("name", "G").put("radio", true).put("channels", new JSONArray().put(odd.toJson()))));
+        MemoryPrefs played = new MemoryPrefs();
+        Stats stats = new Stats(played);
+        stats.add(odd, null, null, 60_000);
+        stats.add(new Channel(true, "u", "Another"), null, null, 30_000);
+        stats.save();
+        backup.put("stats", new JSONObject(played.getString("stats", "")));
+        MemoryPrefs prefs = new MemoryPrefs();
+        new BackupRestore(prefs, new Stats(prefs)).apply(backup.toString());
+        ownWhateverTheirId(prefs, link, good);
+
+        MemoryPrefs stored = new MemoryPrefs(); // as an older version restored it
+        for (String key : new String[]{"custom", "recents", "groups"}) stored.edit().putString(key, backup.getJSONArray(key).toString()).apply();
+        stored.edit().putString("stats", backup.getJSONObject("stats").toString()).putString("last", odd.toJsonWithStream().toString()).apply();
+        Customs.fixStored(stored, stored);
+        ownWhateverTheirId(stored, link, good);
+        assertEquals(Customs.streamId(link), new JSONObject(stored.getString("last", "")).getString("id"));
+
+        // The same link added in the app as well: its times are one channel's, together.
+        MemoryPrefs twice = new MemoryPrefs();
+        Stats both = new Stats(twice);
+        both.add(odd, null, null, 60_000);
+        both.add(Customs.make(true, "Harbour radio", link, null), null, null, 90_000);
+        both.save();
+        twice.edit().putString("custom", new JSONArray().put(odd.toJson()).toString()).apply();
+        Customs.fixStored(twice, twice);
+        Stats.Entry one = new Stats(twice).entries.get("radio:" + Customs.streamId(link));
+        assertEquals(150_000, one.ms);
+        assertEquals("this year's", 150_000L, one.years.values().iterator().next().longValue());
+    }
+
+    private static void ownWhateverTheirId(MemoryPrefs prefs, String link, Channel good) throws Exception {
+        Channel own = new Customs(prefs).list(true).get(0);
+        assertEquals(Customs.streamId(link), own.id);
+        assertEquals(good.id, new Customs(prefs).list(false).get(0).id);
+        JSONArray recents = new JSONArray(prefs.getString("recents", ""));
+        Channel copy = Channel.fromJsonWithStream(new JSONArray(prefs.getString("groups", "")).getJSONObject(0).getJSONArray("channels").getJSONObject(0));
+        for (Channel c : new Channel[]{own, copy, Channel.fromJsonWithStream(recents.getJSONObject(0))}) {
+            assertEquals("Own station · Code: " + Customs.streamId(link).substring(7, 11) + " · Address hidden", Diagnostics.stream(c, 0, 0));
+        }
+        Map<String, Stats.Entry> stats = new Stats(prefs).entries; // the globe plays a channel from there
+        Stats.Entry times = stats.get(own.key());
+        assertEquals("its times", 60_000, times.ms);
+        assertEquals(own.id, Channel.fromJson(new JSONObject(times.json)).id);
+        assertEquals("a listed station's", 30_000, stats.get("radio:u").ms);
+        assertEquals("a listed station with the same id", "t", recents.getJSONObject(1).getString("id"));
+    }
+
+    /** Holds up the log's thread until the test says so. */
+    private static java.util.concurrent.CountDownLatch holdTheLog() throws Exception {
+        java.lang.reflect.Field f = Diagnostics.class.getDeclaredField("writer");
+        f.setAccessible(true);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1), held = new java.util.concurrent.CountDownLatch(1);
+        ((java.util.concurrent.ExecutorService) f.get(null)).execute(() -> {
+            held.countDown();
+            try {
+                go.await(30, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+        });
+        assertTrue(held.await(15, java.util.concurrent.TimeUnit.SECONDS));
+        return go;
+    }
+
+    /** Until all that was asked of the log's thread is done. */
+    private static void logDone() throws Exception {
+        java.util.concurrent.CountDownLatch go = holdTheLog();
+        go.countDown();
+    }
+
+    /** What was logged before a deletion never comes after it, also when it was still waiting to be written. */
+    @Test
+    public void deletedLogsStayDeletedWhenTheWritingIsBehind() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        try {
+            Diagnostics.open(Fakes.tempDir());
+            Diagnostics.log("Written before");
+            logDone();
+            java.util.concurrent.CountDownLatch go = holdTheLog();
+            Diagnostics.log("Waiting before");
+            assertTrue(Diagnostics.clear(true));
+            Diagnostics.log("Logged after");
+            go.countDown();
+            logDone();
+            String report = Diagnostics.report();
+            assertFalse(report, report.contains("Written before") || report.contains("Waiting before"));
+            assertTrue(report, report.contains("Logged after"));
+
+            for (boolean read : new boolean[]{false, true}) { // the website may ask before the files were gone through
+                Diagnostics.open(Fakes.tempDir());
+                Diagnostics.log("Written before");
+                Diagnostics.saveCrash("main", new IllegalStateException("crashed before"));
+                logDone();
+                go = holdTheLog();
+                Diagnostics.log("Waiting before");
+                for (String n : new String[]{"0", "5"}) { // Off, and on again at once
+                    prefs.edit().putString("set_keepSessions", n).putString("set_keepCrashes", n).apply();
+                    Diagnostics.keep(prefs);
+                }
+                Diagnostics.log("Logged after");
+                if (read) assertFalse(Diagnostics.report().contains("before"));
+                go.countDown();
+                logDone();
+                report = Diagnostics.report();
+                assertFalse(report, report.contains("Written before") || report.contains("Waiting before") || report.contains("crashed before"));
+                assertTrue(report, report.contains("Logged after"));
+            }
+
+            // Each kind by itself.
+            Diagnostics.saveCrash("main", new IllegalStateException("crash to keep"));
+            for (String n : new String[]{"0", "5"}) {
+                prefs.edit().putString("set_keepSessions", n).apply();
+                Diagnostics.keep(prefs);
+            }
+            logDone();
+            assertEquals(1, Diagnostics.crashes().length);
+        } finally {
+            Diagnostics.keep(new MemoryPrefs());
+        }
+    }
+
+    /** Off and later on again: what is logged from then on stays, up to the new number. */
+    @Test
+    public void logsStayAfterBeingTurnedOnAgain() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        File dir = Fakes.tempDir();
+        try {
+            Diagnostics.open(dir);
+            for (String n : new String[]{"0", "10"}) {
+                prefs.edit().putString("set_keepSessions", n).putString("set_keepCrashes", n).apply();
+                Diagnostics.keep(prefs);
+                logDone(); // each gone through by itself
+            }
+            for (int i = 1; i <= 8; i++) {
+                Diagnostics.open(dir);
+                Diagnostics.log("Session " + i);
+                logDone();
+                Diagnostics.saveCrash("main", new IllegalStateException("crash " + i));
+            }
+            assertTrue(Diagnostics.report(), Diagnostics.report().contains("Session 1\n"));
+            assertEquals(8, sessionFiles(dir).length);
+            assertEquals(8, Diagnostics.crashes().length);
+        } finally {
+            Diagnostics.keep(new MemoryPrefs());
+        }
+    }
+
+    /** The number is told again whenever the screen is made: that alone never makes later logs go. */
+    @Test
+    public void theSameNumberToldAgainCostsNoLogsLater() throws Exception {
+        for (String first : new String[]{"0", "5"}) {
+            MemoryPrefs prefs = new MemoryPrefs();
+            File dir = Fakes.tempDir();
+            try {
+                Diagnostics.open(dir);
+                for (String n : new String[]{first, first, "10"}) {
+                    prefs.edit().putString("set_keepSessions", n).putString("set_keepCrashes", n).apply();
+                    Diagnostics.keep(prefs);
+                    logDone();
+                }
+                for (int i = 1; i <= 8; i++) {
+                    Diagnostics.open(dir);
+                    Diagnostics.log("Session " + i);
+                    logDone();
+                }
+                assertTrue(Diagnostics.report().contains("Session 1\n"));
+                assertEquals("from " + first, 8, sessionFiles(dir).length);
+            } finally {
+                Diagnostics.keep(new MemoryPrefs());
+                logDone();
+            }
+        }
+    }
+
+    /** The old logs may be gone through before the stored own channels were given their ids. */
+    @Test
+    public void anOwnChannelWithAnotherIdIsHiddenInOldLogs() throws Exception {
+        String url = "https://www.private.example/key/live.aac";
+        Channel odd = new Channel(true, "t", "Harbour radio");
+        odd.sources.add(new Channel.Source(url, null, null, null, null, false));
+        MemoryPrefs prefs = new MemoryPrefs();
+        prefs.edit().putString("custom", new JSONArray().put(odd.toJson()).toString()).apply();
+        File dir = Fakes.tempDir();
+        java.nio.file.Files.write(new File(dir, "session-1.txt").toPath(), ("10:01\tError  [Harbour radio · t · " + url + "]\n10:02\tPlays  [Harbour radio]\n"
+                + "10:03\tPlays  [Listed · 960761d5-0601-11e8-ae97-52543be04c81 · https://listed.example/a.aac]\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.lang.reflect.Field app = Diagnostics.class.getDeclaredField("app");
+        app.setAccessible(true);
+        Diagnostics.open(dir);
+        app.set(null, new android.content.ContextWrapper(null) {
+            @Override
+            public android.content.SharedPreferences getSharedPreferences(String name, int mode) {
+                return prefs;
+            }
+        });
+        try {
+            java.lang.reflect.Method hide = Diagnostics.class.getDeclaredMethod("hideOwn");
+            hide.setAccessible(true);
+            hide.invoke(null);
+        } finally {
+            app.set(null, null);
+        }
+        String report = Diagnostics.report(), code = "Own station · Code: " + Customs.streamId(url).substring(7, 11);
+        assertFalse(report, report.contains("Harbour") || report.contains("private.example"));
+        assertTrue(report, report.contains("Error  [" + code + " · Address hidden]") && report.contains("Plays  [" + code + "]"));
+        assertTrue("a listed one", report.contains("[Listed · 960761d5-0601-11e8-ae97-52543be04c81 · https://listed.example/a.aac]"));
+    }
+
+    /** Settings and the website are told when there are more or fewer logs, and only then. */
+    @Test
+    public void whoShowsTheNumberOfLogsIsToldWhenItChanges() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger told = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable tell = told::incrementAndGet;
+        Diagnostics.open(Fakes.tempDir());
+        logDone();
+        Diagnostics.onCount(tell);
+        try {
+            Diagnostics.log("One");
+            Diagnostics.log("Two");
+            logDone();
+            assertEquals(1, Diagnostics.count(true));
+            assertEquals("once for a new log, not for each line", 1, told.get());
+            assertTrue(Diagnostics.clear(true));
+            assertEquals(0, Diagnostics.count(true));
+            assertEquals(2, told.get());
+            Diagnostics.log("Three");
+            logDone();
+            assertEquals(1, Diagnostics.count(true));
+            assertEquals(3, told.get());
+        } finally {
+            Diagnostics.offCount(tell);
+        }
+        assertTrue(Diagnostics.clear(true));
+        assertEquals("no longer told", 3, told.get());
     }
 
     @Test
@@ -399,20 +747,168 @@ public class WorldTVAuditTest {
         Diagnostics.saveCrash("main", new IllegalStateException("last one"));
         String last = "Session number 24";
         JSONObject d = newestSessionHolds(last);
-        assertEquals(20, d.getJSONArray("sessions").length()); // 25 started, the newest 20 kept
+        assertEquals(5, d.getJSONArray("sessions").length()); // 25 started, the newest 5 kept (owner, 2026-12-29)
         JSONObject newest = d.getJSONArray("sessions").getJSONObject(0);
         assertTrue(newest.getString("events").contains(last));
-        assertEquals(1, newest.getJSONArray("crashes").length());
-        assertEquals(0, d.getJSONArray("sessions").getJSONObject(1).getJSONArray("crashes").length());
+        assertEquals(1, newest.getInt("crashes"));
+        assertEquals(0, d.getJSONArray("sessions").getJSONObject(1).getInt("crashes"));
 
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 40; i++) text.append("a long event ");
         for (int i = 0; i < 400; i++) Diagnostics.log(i + " " + text);
         assertTrue(newestSessionHolds("399 a long").getJSONArray("sessions").getJSONObject(0).getString("events").contains("399 a long"));
         File[] kept = sessionFiles(dir);
-        assertEquals(20, kept.length);
+        assertEquals(5, kept.length);
         // 400 events of ~520 bytes are ~208 KB written; a session file stays near 64 KB.
         for (File f : kept) assertTrue(f.getName() + " is " + f.length(), f.length() < 65536 + 2048);
+    }
+
+    /** However many are kept and whatever is logged, the files stay small (owner, 2026-12-29: "so the session logs don't grow forever"). */
+    @Test
+    public void theLogsNeverGrowPastTheirLimits() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        File dir = Fakes.tempDir();
+        try {
+            prefs.edit().putString("set_keepSessions", "30").putString("set_keepCrashes", "30").apply();
+            Diagnostics.keep(prefs);
+            char[] much = new char[3_000_000];
+            java.util.Arrays.fill(much, 'x');
+            Diagnostics.open(dir);
+            Diagnostics.log(new String(much), new String(much));
+            Diagnostics.log("After it");
+            newestSessionHolds("After it");
+            Diagnostics.open(dir);
+            StringBuilder wide = new StringBuilder();
+            for (int i = 0; i < 5_000; i++) wide.append("\uD83D\uDE00"); // two chars each
+            Diagnostics.log(wide.toString(), "Station: " + wide);
+            newestSessionHolds("\uD83D\uDE00");
+            for (File f : sessionFiles(dir)) for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+                assertTrue("a line of " + line.length(), line.length() <= 4_000);
+                assertFalse("half a letter", line.contains("?")); // what Java writes for one
+                if (line.contains("xxx") || line.contains("Station: ")) assertTrue("cut without its end", line.endsWith("…]") && line.length() > 3_000);
+            }
+
+            byte[] full = new byte[64 * 1024];
+            java.util.Arrays.fill(full, (byte) 'x');
+            for (int i = 1; i <= 29; i++) { // older than any real one
+                java.nio.file.Files.write(new File(dir, "session-" + i + ".txt").toPath(), full);
+                java.nio.file.Files.write(new File(dir, "crash-" + i + ".txt").toPath(), full);
+            }
+            Diagnostics.open(dir);
+            Diagnostics.log("The newest");
+            assertTrue(newestSessionHolds("The newest").getJSONArray("sessions").getJSONObject(0).getString("events").contains("The newest"));
+            Diagnostics.saveCrash("main", new IllegalStateException("the newest crash"));
+            for (String kind : new String[]{"session-", "crash-"}) {
+                long total = 0;
+                File[] files = dir.listFiles((d, n) -> n.startsWith(kind));
+                for (File f : files) total += f.length();
+                assertTrue(kind + " " + total + " bytes", total <= 1024 * 1024);
+                assertTrue(kind + " only " + files.length + " left", files.length >= 14);
+                assertTrue(kind + " the oldest stayed", !new File(dir, kind + "1.txt").exists() && new File(dir, kind + "29.txt").exists());
+            }
+            assertTrue(Diagnostics.report().contains("the newest crash"));
+        } finally {
+            Diagnostics.keep(new MemoryPrefs());
+        }
+    }
+
+    /** What was just written is never what goes, also on a TV whose clock is behind the older files. */
+    @Test
+    public void theNewestLogStaysWhenTheClockIsBehind() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        File dir = Fakes.tempDir();
+        try {
+            prefs.edit().putString("set_keepSessions", "10").apply();
+            Diagnostics.keep(prefs);
+            Diagnostics.open(dir);
+            Diagnostics.log("Written just now");
+            newestSessionHolds("Written just now");
+            for (int i = 0; i < 6; i++) for (String kind : new String[]{"session-", "crash-"}) { // of the year 2286
+                java.nio.file.Files.write(new File(dir, kind + (9_999_999_999_990L + i) + ".txt").toPath(), new byte[]{'x'});
+            }
+            Diagnostics.saveCrash("main", new IllegalStateException("crashed just now"));
+            assertEquals(5, Diagnostics.crashes().length);
+            assertTrue(Diagnostics.report(), Diagnostics.report().contains("crashed just now"));
+            prefs.edit().putString("set_keepSessions", "5").apply();
+            Diagnostics.keep(prefs);
+            assertTrue(Fakes.waitUntil(() -> sessionFiles(dir).length == 5, 15_000));
+            assertTrue("this session's went", Diagnostics.summary().toString().contains("Written just now"));
+        } finally {
+            Diagnostics.keep(new MemoryPrefs());
+        }
+    }
+
+    /** A long event is cut at a whole word: half an address isn't recognized, and would be written down. */
+    @Test
+    public void aLongEventIsNotCutWithinAnAddress() throws Exception {
+        File dir = Fakes.tempDir();
+        Diagnostics.open(dir);
+        char[] much = new char[3_987];
+        java.util.Arrays.fill(much, 'x');
+        Diagnostics.log(new String(much) + " 203.0.113.99 and more"); // character 4,000 is within it
+        Diagnostics.log("After the long one");
+        String all = newestSessionHolds("After the long one").toString();
+        assertTrue(all.contains("After the long one") && all.contains("xxxx"));
+        assertFalse(all.contains("203.0"));
+    }
+
+    /** Settings says how many sessions and crash reports are kept, 5 of each unless told; with fewer, the oldest go at once. */
+    @Test
+    public void asManySessionsAndCrashReportsStayAsSettingsSays() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        File dir = Fakes.tempDir();
+        try {
+            prefs.edit().putString("set_keepSessions", "20").putString("set_keepCrashes", "10").apply();
+            Diagnostics.keep(prefs);
+            for (int i = 0; i < 25; i++) {
+                Diagnostics.open(dir);
+                Diagnostics.log("Session number " + i);
+                Diagnostics.saveCrash("main", new IllegalStateException("crash " + i));
+            }
+            newestSessionHolds("Session number 24");
+            assertEquals(20, sessionFiles(dir).length);
+            assertEquals(10, Diagnostics.crashes().length);
+
+            prefs.edit().putString("set_keepSessions", "5").apply();
+            Diagnostics.keep(prefs);
+            assertTrue("the oldest are still there", Fakes.waitUntil(() -> sessionFiles(dir).length == 5, 15_000));
+            assertTrue("the newest went", newestSessionHolds("Session number 24").getJSONArray("sessions").getJSONObject(0).getString("events").contains("Session number 24"));
+
+            prefs.edit().putString("set_keepSessions", "lots").remove("set_keepCrashes").apply(); // a damaged backup
+            Diagnostics.keep(prefs);
+            for (int i = 25; i < 40; i++) {
+                Diagnostics.open(dir);
+                Diagnostics.log("Session number " + i);
+                Diagnostics.saveCrash("main", new IllegalStateException("crash " + i));
+            }
+            newestSessionHolds("Session number 39");
+            assertEquals(5, sessionFiles(dir).length);
+            assertEquals(5, Diagnostics.crashes().length);
+
+            // Off (owner, 2026-12-29: "make sure you can turn off"): what was there goes and nothing more is written.
+            prefs.edit().putString("set_keepSessions", "0").apply();
+            Diagnostics.keep(prefs);
+            Diagnostics.log("Not to be written down");
+            assertTrue("the sessions are still there", Fakes.waitUntil(() -> sessionFiles(dir).length == 0, 15_000));
+            Diagnostics.saveCrash("main", new IllegalStateException("only this"));
+            assertEquals("crash reports are another setting", 5, Diagnostics.crashes().length);
+            assertTrue("the website says off", Diagnostics.summary().getBoolean("sessionsOff") && !Diagnostics.summary().getBoolean("crashesOff"));
+            String report = Diagnostics.report();
+            assertTrue(report, report.contains("only this"));
+            assertFalse(report, report.contains("Not to be written down"));
+            prefs.edit().putString("set_keepSessions", "5").putString("set_keepCrashes", "0").apply();
+            Diagnostics.keep(prefs);
+            assertTrue("the crash reports are still there", Fakes.waitUntil(() -> Diagnostics.crashes().length == 0, 15_000));
+            Diagnostics.saveCrash("main", new IllegalStateException("not this"));
+            assertEquals(0, Diagnostics.crashes().length);
+            assertTrue(!Diagnostics.summary().getBoolean("sessionsOff") && Diagnostics.summary().getBoolean("crashesOff"));
+            Diagnostics.log("On again"); // in the same session
+            assertTrue(newestSessionHolds("On again").getJSONArray("sessions").getJSONObject(0).getString("events").contains("On again"));
+            assertEquals("something was written while it was off", 1, sessionFiles(dir).length);
+            assertFalse(Diagnostics.report().contains("Not to be written down"));
+        } finally {
+            Diagnostics.keep(new MemoryPrefs());
+        }
     }
 
     /**
@@ -451,7 +947,18 @@ public class WorldTVAuditTest {
                 .contains("IllegalStateException: first\n"));
         JSONObject d = newestSessionHolds("Before the crashes");
         assertEquals(1, d.getJSONArray("sessions").length());
-        assertEquals(2, d.getJSONArray("sessions").getJSONObject(0).getJSONArray("crashes").length()); // in their session
+        assertEquals(2, d.getJSONArray("sessions").getJSONObject(0).getInt("crashes")); // counted in their session
+        // The reports themselves are apart from the sessions, newest first, on the page and in the file (owner, 2026-12-29).
+        JSONArray reports = d.getJSONArray("crashes");
+        assertEquals(2, reports.length());
+        assertEquals("java.lang.IllegalStateException: second", reports.getJSONObject(0).getString("headline"));
+        assertEquals("java.lang.IllegalStateException: first", reports.getJSONObject(1).getString("headline"));
+        assertFalse(d.getJSONArray("sessions").toString().contains("IllegalStateException"));
+        String file = Diagnostics.report();
+        int session = file.indexOf("==== Session "), second = file.indexOf("==== Crash report "), first = file.indexOf("==== Crash report ", second + 1);
+        assertTrue(file, session > 0 && session < second && second < first);
+        assertTrue(file, file.indexOf("IllegalStateException") > second);
+        assertTrue(file, file.substring(second, first).contains("IllegalStateException: second") && file.substring(first).contains("IllegalStateException: first"));
     }
 
     @Test
@@ -571,7 +1078,7 @@ public class WorldTVAuditTest {
         revisions.stored("custom", -1, -1);
         srv.site = new StubSite(revisions) {
             @Override public boolean set(String id, String value) { return id.equals("a") && value.equals("b"); }
-            @Override public int add(boolean radio, List<Channel> found) { added.addAll(found); return found.size(); }
+            @Override public List<Channel> add(boolean radio, List<Channel> found) { added.addAll(found); return found; }
         };
         int port = srv.start(0);
         String base = "http://127.0.0.1:" + port + "/worldtv";
@@ -618,7 +1125,7 @@ public class WorldTVAuditTest {
         @Override public boolean set(String id, String value) throws IOException { return false; }
         @Override public boolean run(String id) throws IOException { return false; }
         @Override public String channels() throws IOException { return "{}"; }
-        @Override public int add(boolean radio, List<Channel> found) throws IOException { return 0; }
+        @Override public List<Channel> add(boolean radio, List<Channel> found) throws IOException { return found; }
         @Override public boolean remove(String key) throws IOException { return false; }
     }
 
@@ -1079,7 +1586,7 @@ public class WorldTVAuditTest {
         });
         st.add(c, null, null, 60_000);
         st.saveSoon();
-        assertTrue(st.beginRestore());
+        assertTrue(st.beginRestore(true));
         prefs.edit().putString("stats", "{\"restored\":true}").commit();
         busyAgain.countDown();
         Stats.writer().submit(() -> {}).get(10, java.util.concurrent.TimeUnit.SECONDS);
@@ -1111,11 +1618,11 @@ public class WorldTVAuditTest {
         st.save();
         st = new Stats(prefs);
         assertTrue(st.streamFailing(c, 0));
-        assertEquals(1, st.failing(5).size());
-        assertEquals("East", st.failing(5).get(0).stream.name);
+        assertEquals(1, Fakes.failed(st).size());
+        assertEquals("East", Fakes.failed(st).get(0).stream.name);
         st.worked(c, 0);
         assertFalse(st.streamFailing(c, 0));
-        assertEquals(2, st.failing(5).get(0).tries);
+        assertEquals(2, Fakes.failed(st).get(0).tries);
 
         // All of them: that is the channel, and not its streams as well
         st = new Stats(new MemoryPrefs());
@@ -1124,8 +1631,8 @@ public class WorldTVAuditTest {
         st.streamFailed(c, 1, "West");
         st.failed(c);
         assertTrue(st.recentlyFailed(c));
-        assertEquals(1, st.failing(5).size());
-        assertTrue(st.failing(5).get(0).stream == null);
+        assertEquals(1, Fakes.failed(st).size());
+        assertTrue(Fakes.failed(st).get(0).stream == null);
         // Each stays marked, also after a restart, until it plays.
         st.save();
         st.worked(c, 1);
@@ -1147,7 +1654,7 @@ public class WorldTVAuditTest {
         st.forgetFailing();
         assertFalse(st.recentlyFailed(c));
         assertFalse(st.hasFailing());
-        assertEquals(2, st.failing(5).size()); // what failed most is still in Stats
+        assertEquals(2, Fakes.failed(st).size()); // how often each failed is still known
         st.failed(c);
         assertTrue(st.recentlyFailed(c));
         st.forgetFailing();
@@ -1357,14 +1864,13 @@ public class WorldTVAuditTest {
         int guide = -1;
         for (int i = 0; i < tv.size(); i++) if (tv.get(i).type == Group.GUIDE) guide = i;
         assertEquals(Group.GLOBE, tv.get(guide + 1).type);
-        assertEquals(Group.RECENT, tv.get(guide + 2).type);
-        assertEquals(Group.GROUPS, tv.get(guide + 3).type); // owner: Groups right below Recent
-        assertEquals(Group.CUSTOM, tv.get(guide + 4).type);
-        // Radio has Popular worldwide (listener counts, which TV has none of), right above Stats (owner).
+        assertEquals(Group.GROUPS, tv.get(guide + 2).type); // owner, 2026-12-29: Groups, My channels, then Recent
+        assertEquals(Group.CUSTOM, tv.get(guide + 3).type);
+        assertEquals(Group.RECENT, tv.get(guide + 4).type);
+        // Radio has Popular worldwide (listener counts, which TV has none of) where TV has the Guide (owner, 2026-12-29).
         int popular = -1;
         for (int i = 0; i < radio.size(); i++) if (radio.get(i).type == Group.POPULAR) popular = i;
-        assertEquals(Group.CUSTOM, radio.get(popular - 1).type);
-        assertEquals(Group.STATS, radio.get(popular + 1).type);
+        assertEquals("in the Guide's place", guide, popular);
         for (Group g : tv) assertNotEquals(Group.POPULAR, g.type);
         for (Group g : radio) assertNotEquals(Group.GUIDE, g.type);
         tv.remove(guide);
@@ -1544,7 +2050,7 @@ public class WorldTVAuditTest {
             assertFalse("the stats were sent: " + got.names(), got.has("stats"));
             new BackupRestore(here, new Stats(here)).applySetup(get.backup);
             assertEquals("es", here.getString("set_lang", ""));
-            assertEquals("there", new JSONArray(here.getString("custom", "")).getJSONObject(0).getString("id"));
+            assertEquals("there", new JSONArray(here.getString("custom", "")).getJSONObject(0).getString("name"));
             assertEquals("here", playedLast(here));
             assertEquals(60_000, playedToday(here));
 
@@ -1564,7 +2070,7 @@ public class WorldTVAuditTest {
                 takes.stop();
             }
             assertEquals("fr", taker.getString("set_lang", ""));
-            assertEquals("third", new JSONArray(taker.getString("custom", "")).getJSONObject(0).getString("id"));
+            assertEquals("third", new JSONArray(taker.getString("custom", "")).getJSONObject(0).getString("name"));
             assertEquals("third-group", new JSONArray(taker.getString("groups", "")).getJSONObject(0).getString("name"));
             assertEquals("its Recent was replaced", "there", playedLast(taker));
             assertEquals("its stats were replaced", 120_000, playedToday(taker));
@@ -1584,7 +2090,7 @@ public class WorldTVAuditTest {
                 asks.stop();
             }
             assertEquals("fr", asker.getString("set_lang", ""));
-            assertEquals("third", new JSONArray(asker.getString("custom", "")).getJSONObject(0).getString("id"));
+            assertEquals("third", new JSONArray(asker.getString("custom", "")).getJSONObject(0).getString("name"));
             assertEquals("the website's copy replaced Recent", "there", playedLast(asker));
             assertEquals("the website's copy replaced the stats", 120_000, playedToday(asker));
         }
@@ -3313,6 +3819,22 @@ public class WorldTVAuditTest {
         assertTrue(c.shouldStartPlayback(loadParams(id, 1_200_000, false)));
         assertTrue(c.shouldContinueLoading(loadParams(id, 20_000_000, false))); // back to one: buffers more again
         c.onReleased(id);
+    }
+
+    /** It goes by the TV's own memory, so neither a backup nor another TV's setup carries it, or takes away what was chosen here. */
+    @Test
+    public void lowMemoryModeStaysWithItsTv() throws Exception {
+        MemoryPrefs from = new MemoryPrefs(), to = new MemoryPrefs();
+        from.edit().putString("set_lowMemory", "off").putString("set_evenVolume", "on").apply();
+        for (String raw : new String[]{BackupServer.exportSetup(new Stores(from)), BackupServer.exportBackup(new Stores(from))}) {
+            assertFalse(raw, raw.contains("lowMemory"));
+            to.edit().putString("set_lowMemory", "on").putString("set_evenVolume", "off").apply();
+            JSONObject older = new JSONObject(raw); // one that has it all the same
+            older.getJSONObject("settings").put("set_lowMemory", "off");
+            new BackupRestore(to, new Stats(to)).apply(older.toString());
+            assertEquals("on", to.getString("set_lowMemory", null));
+            assertEquals("the others are taken", "on", to.getString("set_evenVolume", null));
+        }
     }
 
     private static androidx.media3.exoplayer.LoadControl.Parameters loadParams(androidx.media3.exoplayer.analytics.PlayerId id,

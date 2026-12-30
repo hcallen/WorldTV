@@ -155,6 +155,9 @@ public class AuditFixesTest {
         assertFalse("another load (the filters changed meanwhile)", wait.arrived(8));
         assertTrue(wait.arrived(7));
         assertFalse("only once", wait.arrived(7));
+        wait.on(9);
+        wait.cancel();
+        assertFalse("something else was chosen meanwhile", wait.arrived(9));
     }
 
     /**

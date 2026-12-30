@@ -67,15 +67,15 @@ public class PlainErrorDeviceTest {
     public void aStreamThatTookTooLongSaysSoAndOneThatIsGoneSaysItMayBeOffline() throws Exception {
         Runnable limit = Reach.keep(Reach.prefs("worldtv"), "set_stallSecs");
         Reach.prefs("worldtv").edit().remove("set_stallSecs").commit();
-        Channel slow = PanePlayers.channel(server, "audit-says-slow", "Never answers", "never.m3u8");
-        Channel gone = PanePlayers.channel(server, "audit-says-gone", "Isn't there", "gone.m3u8");
-        Channel both = PanePlayers.channel(server, "audit-says-both", "One of each", "never.m3u8");
+        Channel slow = PanePlayers.channel(server, "audit-says-slow.us", "Never answers", "never.m3u8");
+        Channel gone = PanePlayers.channel(server, "audit-says-gone.us", "Isn't there", "gone.m3u8");
+        Channel both = PanePlayers.channel(server, "audit-says-both.us", "One of each", "never.m3u8");
         both.sources.add(gone.sources.get(0));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            says(scenario, slow, "This channel took too long to load.\nTo wait longer, see ");
+            says(scenario, slow, "This channel took too long to load.\nSee ");
             says(scenario, gone, "This channel isn't working right now.\nIt may be offline or blocked in your region.\n");
-            says(scenario, both, "This channel took too long to load.\nTo wait longer, see ");
+            says(scenario, both, "This channel took too long to load.\nSee ");
             scenario.onActivity(PanePlayers::stop);
         } finally {
             limit.run();
@@ -90,7 +90,7 @@ public class PlainErrorDeviceTest {
         java.util.concurrent.ExecutorService others = Executors.newCachedThreadPool();
         try (ServerSocket good = PanePlayers.serve("hls/muxed", others);
              ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Channel c = PanePlayers.channel(server, "audit-backup-early", "Silent, with a backup", "never.m3u8");
+            Channel c = PanePlayers.channel(server, "audit-backup-early.us", "Silent, with a backup", "never.m3u8");
             c.sources.add(PanePlayers.channel(good, "x", "x", "index.m3u8").sources.get(0));
             Reach.tv(scenario);
             scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(c), 0, true));
@@ -110,9 +110,9 @@ public class PlainErrorDeviceTest {
         Reach.prefs("worldtv").edit().putString("set_stallSecs", "10").commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            says(scenario, PanePlayers.channel(server, "audit-says-refused", "Refuses slowly", "refuses.m3u8"),
+            says(scenario, PanePlayers.channel(server, "audit-says-refused.us", "Refuses slowly", "refuses.m3u8"),
                     "This channel isn't working right now.\nIt may be offline or blocked in your region.");
-            assertTrue("the limit wasn't what ended it:\n" + Reach.logged(), Reach.waitUntil(() -> Reach.logged().matches("(?s).*No data arrives: giving up on this stream  \\[Channel: Refuses slowly · Stream ID: audit-says-refused · Stream URL: \\S+ · Status code: \\d{3}\\]\n.*"), 5_000));
+            assertTrue("the limit wasn't what ended it:\n" + Reach.logged(), Reach.waitUntil(() -> Reach.logged().matches("(?s).*No data arrives: giving up on this stream  \\[Channel: Refuses slowly · Stream ID: audit-says-refused.us · Stream URL: \\S+ · Status code: \\d{3}\\]\n.*"), 5_000));
             scenario.onActivity(PanePlayers::stop);
         } finally {
             limit.run();
@@ -130,7 +130,7 @@ public class PlainErrorDeviceTest {
         Reach.prefs("worldtv").edit().putString("set_stallSecs", "10").commit();
         java.util.concurrent.ExecutorService others = Executors.newCachedThreadPool();
         ServerSocket good = PanePlayers.serve("hls/muxed", others);
-        Channel c = PanePlayers.channel(server, "audit-slow-then-back", "Slow, then back", "never.m3u8");
+        Channel c = PanePlayers.channel(server, "audit-slow-then-back.us", "Slow, then back", "never.m3u8");
         c.sources.add(PanePlayers.channel(good, "x", "x", "index.m3u8").sources.get(0));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
@@ -171,16 +171,39 @@ public class PlainErrorDeviceTest {
         putBack.run();
     }
 
+    /** iptv-org lists a few rtsp streams, and a link of one's own can be Smooth Streaming: starting one closed the app (audit of 2026-12-29). */
+    @Test
+    public void aStreamOfAKindNothingHerePlaysFailsLikeAnyOther() throws Exception {
+        Channel rtsp = new Channel(false, "audit-rtsp.us", "Of another kind");
+        rtsp.sources.add(new Channel.Source("rtsp://127.0.0.1/live", null, null, null, null, false));
+        Channel smooth = PanePlayers.channel(server, "audit-smooth.us", "Smooth Streaming", "live.ism/Manifest");
+        java.util.concurrent.ExecutorService others = Executors.newCachedThreadPool();
+        try (ServerSocket good = PanePlayers.serve("hls/muxed", others);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            says(scenario, rtsp, "This channel isn't working right now.");
+            says(scenario, smooth, "This channel isn't working right now.");
+            Channel both = new Channel(false, "audit-rtsp-first.us", "Another kind first");
+            both.sources.add(rtsp.sources.get(0));
+            both.sources.add(PanePlayers.channel(good, "x", "x", "index.m3u8").sources.get(0));
+            scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(both), 0, true));
+            assertTrue("the next stream never played", Reach.waitFor(scenario, PanePlayers::playing, 30_000));
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            others.shutdownNow();
+        }
+    }
+
     @Test
     public void anErrorPageInPlaceOfAPlaylistIsToldInPlainWordsAndByThePlayersName() throws Exception {
-        told("audit-plain-page", "A page for a playlist", "page.m3u8",
+        told("audit-plain-page.us", "A page for a playlist", "page.m3u8",
                 "The stream's server sent something that isn't a playlist, often an error page: the stream is probably off at its source",
                 "Error ERROR_CODE_PARSING_MANIFEST_MALFORMED, ParserException", "");
     }
 
     @Test
     public void aStreamThatIsGoneIsToldInPlainWordsAndByThePlayersName() throws Exception {
-        told("audit-plain-gone", "A stream that is gone", "gone.m3u8",
+        told("audit-plain-gone.us", "A stream that is gone", "gone.m3u8",
                 "The stream is no longer at its address (HTTP 404)", "Error ERROR_CODE_IO_BAD_HTTP_STATUS", " · Status code: 404");
     }
 
@@ -195,8 +218,8 @@ public class PlainErrorDeviceTest {
         java.util.concurrent.ExecutorService others = Executors.newCachedThreadPool();
         ServerSocket good = PanePlayers.serve("hls/muxed", others);
         List<Channel> fails = new ArrayList<>(), plays = new ArrayList<>();
-        fails.add(PanePlayers.channel(server, "audit-late-page", "A page before", "page.m3u8"));
-        plays.add(PanePlayers.channel(good, "audit-late-good", "A good one after", "index.m3u8"));
+        fails.add(PanePlayers.channel(server, "audit-late-page.us", "A page before", "page.m3u8"));
+        plays.add(PanePlayers.channel(good, "audit-late-good.us", "A good one after", "index.m3u8"));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> {

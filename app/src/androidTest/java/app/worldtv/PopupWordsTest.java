@@ -133,6 +133,7 @@ public class PopupWordsTest {
      */
     @Test
     public void everyOptionsPopUpTitleStartsWithItsIcon() throws Exception {
+        Runnable captions = Reach.keep(Reach.prefs("worldtv"), "set_captions");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             // A real channel with two streams or more whose stream comes in two qualities or more, so Quality and
@@ -174,6 +175,7 @@ public class PopupWordsTest {
                 String size = Reach.read(scenario, a -> {
                     Reach.call(a, "showQuickMenu");
                     Reach.call(a, "showCaptionMenu", 0);
+                    if (((ViewGroup) Reach.field(a, "quickMenuRows")).getChildCount() == 1) Reach.call(a, "toggleCaptionsQuick"); // Size is only there while captions are on
                     ((ViewGroup) Reach.field(a, "quickMenuRows")).getChildAt(1).performClick(); // Size
                     return ((TextView) Reach.field(a, "quickMenuTitle")).getText().toString();
                 });
@@ -212,9 +214,11 @@ public class PopupWordsTest {
                 Reach.call(a, "hideListPicker");
                 return t;
             });
-            String section = MainActivity.icon(MainActivity.SETTINGS_ICONS, "Language");
+            String section = MainActivity.icon(MainActivity.SETTINGS_ICONS, I18n.GENERAL_SETTINGS);
             assertTrue("Menu language's list should start with its section's icon " + section + ": " + language,
                     language.startsWith(section + "  ") && language.endsWith(I18n.t("Menu language")));
+        } finally {
+            captions.run();
         }
     }
 

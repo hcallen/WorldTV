@@ -58,7 +58,11 @@ public class UnnamedPlaylistDeviceTest {
 
     /** The lines of the log about the channel of that name. */
     private static String about(String name) {
-        return java.util.Arrays.stream(Reach.logged().split("\n")).filter(l -> l.contains("[Channel: " + name)).reduce("", (x, y) -> x + "\n" + y);
+        return linesWith("[Channel: " + name);
+    }
+
+    private static String linesWith(String about) {
+        return java.util.Arrays.stream(Reach.logged().split("\n")).filter(l -> l.contains(about)).reduce("", (x, y) -> x + "\n" + y);
     }
 
     private static int times(String text, String part) {
@@ -74,7 +78,7 @@ public class UnnamedPlaylistDeviceTest {
     public void aPlaylistWhoseAddressDoesntSayItIsOnePlaysAndIsKnownNextTime() throws Exception {
         String name = "A playlist by another name " + run;
         List<Channel> list = new ArrayList<>();
-        list.add(PanePlayers.channel(server, "audit-unnamed-hls", name, "hls"));
+        list.add(PanePlayers.channel(server, "audit-unnamed-hls.us", name, "hls"));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
@@ -91,7 +95,7 @@ public class UnnamedPlaylistDeviceTest {
             assertEquals("loaded as a file, then as a playlist:" + log[0], 2, times(log[0], "TV: loading stream 1 of 1"));
             assertFalse("an error is in the log for a stream that plays:" + log[0], log[0].matches("(?s).*(Error |Reloading|isn't |neither ).*"));
             // The line names the stream, as the one where it starts loading does.
-            assertTrue(log[0], log[0].contains(tried + ", which its address doesn't say it is  [Channel: " + name + " · Stream ID: audit-unnamed-hls · Stream URL: "
+            assertTrue(log[0], log[0].contains(tried + ", which its address doesn't say it is  [Channel: " + name + " · Stream ID: audit-unnamed-hls.us · Stream URL: "
                     + list.get(0).sources.get(0).url + "]"));
 
             // Once more: it is a playlist from the start.
@@ -119,7 +123,7 @@ public class UnnamedPlaylistDeviceTest {
     public void whatIsNeitherAFileNorAPlaylistIsToldAsNeither() throws Exception {
         String name = "A page by no name " + run;
         List<Channel> list = new ArrayList<>();
-        list.add(PanePlayers.channel(server, "audit-unnamed-page", name, "page"));
+        list.add(PanePlayers.channel(server, "audit-unnamed-page.us", name, "page"));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
@@ -132,7 +136,7 @@ public class UnnamedPlaylistDeviceTest {
                 int at = log[0].indexOf(neither);
                 // The line after the plain one is the player's own: the same moment, the same channel.
                 return at >= 0 && log[0].substring(at + neither.length()).replaceFirst("^[^\\n]*?(?=Error )", "")
-                        .startsWith("Error ERROR_CODE_PARSING_MANIFEST_MALFORMED, ParserException  [Channel: " + name + " · Stream ID: audit-unnamed-page · ");
+                        .startsWith("Error ERROR_CODE_PARSING_MANIFEST_MALFORMED, ParserException  [Channel: " + name + " · Stream ID: audit-unnamed-page.us · ");
             }, 10_000);
             assertTrue("the lines about it:" + log[0], told);
             assertEquals("tried as a playlist once:" + log[0], 1, times(log[0], "trying it as a playlist"));
@@ -172,8 +176,10 @@ public class UnnamedPlaylistDeviceTest {
                 assertEquals("its address wasn't read to add it", 0, asked.get());
 
                 scenario.onActivity(a -> Reach.call(a, "play", mine, 0, true));
-                assertTrue("it never played:" + about(name), Reach.waitFor(scenario, PanePlayers::playing, 30_000));
-                assertEquals("tried as a playlist once:" + about(name), 1, times(about(name), "trying it as a playlist"));
+                String code = "[" + Diagnostics.named(mine.get(0)); // an own channel's name isn't in the log
+                assertTrue("it never played:" + linesWith(code), Reach.waitFor(scenario, PanePlayers::playing, 30_000));
+                assertEquals("tried as a playlist once:" + linesWith(code), 1, times(linesWith(code), "trying it as a playlist"));
+                assertEquals("named in the log", "", about(name));
                 scenario.onActivity(PanePlayers::stop);
             } finally {
                 if (key != null) Reach.page(port, "/channels/remove", new org.json.JSONObject().put("key", key).toString());
@@ -196,7 +202,7 @@ public class UnnamedPlaylistDeviceTest {
                 : TestServer.reply(200, "Content-Type: text/html\r\n", "<html><body><h1>Off the air</h1></body></html>\n"), others);
         String name = "A file behind a page " + run;
         List<Channel> list = new ArrayList<>();
-        list.add(PanePlayers.channel(turning, "audit-unnamed-turn", name, "stream"));
+        list.add(PanePlayers.channel(turning, "audit-unnamed-turn.us", name, "stream"));
         String address = list.get(0).sources.get(0).url;
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
@@ -228,7 +234,7 @@ public class UnnamedPlaylistDeviceTest {
     public void aStreamThatHasPlayedIsntTakenForAPlaylistLater() throws Exception {
         String name = "Played before " + run;
         List<Channel> list = new ArrayList<>();
-        list.add(PanePlayers.channel(server, "audit-unnamed-played", name, "index.m3u8"));
+        list.add(PanePlayers.channel(server, "audit-unnamed-played.us", name, "index.m3u8"));
         String address = list.get(0).sources.get(0).url;
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);

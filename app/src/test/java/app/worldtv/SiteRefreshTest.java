@@ -31,6 +31,8 @@ public class SiteRefreshTest {
         assertEquals("My channels only", "102 101", r.status());
         r.stored("set_lang", -1, -1);
         assertEquals("a setting", "103 101", r.status());
+        for (String key : new String[]{"set_broadcastLang", "set_multiFocus", "set_multiVertical"}) r.stored(key, -1, -1);
+        assertEquals("chosen in the filters and in multi-view: the website has no row for them", "103 101", r.status());
         r.stored("stats", -1, -1);
         assertEquals("nothing the website shows", "103 101", r.status());
         r.stored(null, -1, -1);
@@ -131,7 +133,7 @@ public class SiteRefreshTest {
         assertNull("not started: nothing to open", srv.address("192.168.1.20"));
         int port = srv.start(0);
         try {
-            // The QR pop-up and This TV look this TV's address up once and pass it on: it isn't looked up again.
+            // The QR pop-up looks this TV's address up once and passes it on: it isn't looked up again.
             assertEquals("http://192.168.1.20:" + port + "/worldtv", srv.address("192.168.1.20"));
             assertEquals("http://10.0.0.7:" + port + "/worldtv", srv.address("10.0.0.7"));
             assertNull("not on a network", srv.address(null));

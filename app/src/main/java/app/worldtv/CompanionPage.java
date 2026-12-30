@@ -35,10 +35,14 @@ p{color:var(--muted);margin:0 0 10px;font-size:15px}.desc{margin:0 0 6px}
 .grp{color:var(--muted);font-weight:700;font-size:13px;letter-spacing:1.4px;text-transform:uppercase;margin:24px 4px 8px}
 .card{background:var(--card);border:2px solid transparent;border-radius:14px;padding:16px 20px 18px;margin-top:10px}.card:focus-within{border-color:var(--acc)}.card>:last-child{margin-bottom:0}.card .card{padding:0;margin-top:16px}
 .hrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.hrow:first-child,h2+.hrow{border-top:0}.hrow:first-child{padding-top:0}.hrow:last-child{padding-bottom:0}.hrow>div{min-width:0;flex:1}.hrow p{margin:2px 0 0;font-size:14px}.hrow button{margin:0;flex:none}.hrow>b{flex:none;font-variant-numeric:tabular-nums}
-.link{color:var(--acc);font-weight:700;overflow-wrap:anywhere}.item{margin-top:16px}.item:first-child{margin-top:4px}.item p{margin:0 0 2px;font-size:13px}.item select{margin-top:4px}.item button{margin:8px 0 0}
-label.item{display:flex;align-items:flex-start;gap:12px;font-size:16px;line-height:24px;cursor:pointer}label.item p{margin-top:2px;line-height:1.4}
+.link{color:var(--acc);font-weight:700;overflow-wrap:anywhere}.item{margin-top:16px}.item:first-child{margin-top:4px}.item p{margin:0 0 2px;font-size:14px}
+.set{display:flex;align-items:center;justify-content:space-between;gap:28px;padding:14px 0;border-top:1px solid var(--line);font-size:16px;line-height:24px}.set:first-child{border-top:0;padding-top:2px}.set:last-child{padding-bottom:0}label.set{cursor:pointer}
+.set>div{flex:1;min-width:0;font-weight:700}.set p{margin:2px 0 0;font-size:14px;font-weight:400;line-height:1.45}.set button.plain{flex:none;max-width:50%;margin:0;background:none;border-color:var(--line)}.set button.plain:hover{border-color:var(--acc)}.set .link{flex:none;max-width:50%}
+.set select{flex:none;width:auto;min-width:92px;max-width:50%;padding-right:40px;cursor:pointer;-webkit-appearance:none;appearance:none;background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0a7ab' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 14px center/12px 8px}
+input[type=checkbox].sw{-webkit-appearance:none;appearance:none;position:relative;width:44px;height:26px;margin:0;border-radius:13px;background:var(--bar);transition:background .15s}.sw::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--text);transition:transform .15s}input[type=checkbox].sw:checked{background:var(--acc)}.sw:checked::after{transform:translateX(18px)}
+@media(max-width:560px){.set{gap:16px}.set.one{display:block}.set.one select{max-width:100%;margin-top:8px}}
 input[type=checkbox],input[type=radio]{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--acc);cursor:pointer}
-.lbl{display:block;margin:14px 0 6px;color:var(--muted);font-size:14px;font-weight:600}.item .lbl{margin:0 0 2px}
+.lbl{display:block;margin:14px 0 6px;color:var(--muted);font-size:14px;font-weight:600}.set .lbl{margin:0;color:var(--text);font-size:16px;line-height:24px;font-weight:700}
 input[type=text],input[type=url],select{width:100%;font:inherit;font-size:17px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--text);outline:none}
 input[type=text]:focus,input[type=url]:focus,select:focus{border-color:var(--acc)}
 .pick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}.pick span{margin-top:12px;min-width:0}
@@ -48,9 +52,9 @@ button.plain{background:var(--card2);color:var(--text)}button:hover{border-color
 .seg{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 4px;border:0;padding:0}.seg label{display:flex;gap:10px;line-height:24px;cursor:pointer}
 pre{background:var(--ink);padding:10px;margin:0;border-radius:8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
 details{margin-top:10px;background:var(--inset);border-radius:10px;padding:12px 14px}summary{cursor:pointer;font-weight:700;color:var(--acc);overflow-wrap:anywhere}details pre{margin-top:8px}
-details>b{display:block;margin-top:8px}.bad{color:var(--bad)}#sessions pre{margin:8px 0 0}
+details>b{display:block;margin-top:8px}.bad{color:var(--bad)}.dim{color:var(--muted)}#sessions pre,#crashes pre{margin:8px 0 0}
 [role=status]{font-size:14px;color:var(--acc);min-height:21px;margin-top:8px}[role=status]:empty{min-height:0;margin:0}
-#off,#lock{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;padding:24px;overflow:auto}body.off,body.locked{overflow:hidden}body.locked #lock{display:flex}#lock{z-index:29}#lock input{text-align:center;font-size:26px;letter-spacing:.2em}body.off #off{display:flex}body.off .dot{background:var(--bad)}
+#off,#lock{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;padding:24px;overflow:auto}body.off,body.locked{overflow:hidden}body.locked #lock{display:flex}body.locked .app{visibility:hidden}#lock{z-index:29}#lock input{text-align:center;font-size:26px;letter-spacing:.2em}body.off #off{display:flex}body.off .dot{background:var(--bad)}
 .offc{max-width:440px;margin:auto;text-align:center}#lock button{margin:0}.offc h2{font-size:22px;margin:18px 0 6px}.offc ol{text-align:left;color:var(--soft);padding-left:22px;margin:18px 0}.offc li{margin:8px 0}.offc b{color:var(--text)}
 .offc img{display:block;margin:0 auto 18px;border-radius:15px}.spin{width:44px;height:44px;margin:0 auto;border-radius:50%;border:4px solid var(--card2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:0 12px}
@@ -73,7 +77,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <section id='t_channels' hidden><h1>{{Add channels}}</h1><p class='desc'>{{Add your own TV channels and radio stations. They appear in My channels and My stations on the TV.}}</p>
 <div class='card'><fieldset class='seg' aria-label='{{What to add}}'><label><input type='radio' name='kind' value='tv' checked> {{TV channel}}</label><label><input type='radio' name='kind' value='radio'> {{Radio station}}</label></fieldset>
 <label class='lbl' for='link'>{{Link}}</label><input id='link' type='url' placeholder='https://…' autocomplete='off' autocapitalize='none' spellcheck='false'>
-<p style='margin-top:6px'>{{A stream link, or an .m3u playlist to add many at once}}</p>
+<p style='margin-top:6px'>{{A stream link or an .m3u playlist to add many at once}}</p>
 <label class='lbl' for='name'>{{Name (optional)}}</label><input id='name' type='text' maxlength='120' autocomplete='off'>
 <button id='add'>{{Add}}</button>
 <h3>{{Or from a playlist file}}</h3>
@@ -89,11 +93,11 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <div id='setup' hidden>
 <div class='grp'>{{Sync with another TV}}</div>
 <div class='card' id='syncBox'><h2>{{Other TVs on your home network}}</h2>
-<p>{{Open WorldTV on the other TV on your home network.}} {{Choose which setup to keep, then select Allow on the other TV.}}</p>
+<p>{{Open WorldTV on the other TV on your home network.}} {{Choose which setup to keep and select Allow on the other TV.}}</p>
 <button id='findTvs'>{{Find TVs}}</button><button class='plain' id='cancelSync' hidden>{{Cancel}}</button>
 <div id='syncMsg' role='status'></div><div id='peers'></div></div>
 <div class='grp'>{{Save}}</div>
-<div class='card'><h2>{{Download a backup}}</h2><p>{{Settings, groups, your own channels and stations, Recent and stats. Keep the file somewhere safe. It includes your own channels' links and what was watched. Links from paid services can contain your password.}}</p>
+<div class='card'><h2>{{Download a backup}}</h2><p>{{Saves your settings and groups and your own channels and stations. Recent and stats are saved too. Keep the file somewhere safe. It includes your own channels' links and what was watched. Links from paid services can contain your password.}}</p>
 <button id='save'>{{Download a backup}}</button></div>
 <div class='grp'>{{Restore from a file}}</div>
 <div class='card'><h2>{{Restore a backup}}</h2><p>{{From a backup of this TV or another one. Replaces what's on this TV.}}</p>
@@ -104,18 +108,20 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <div id='setRows'></div><div id='setMsg' role='status'></div></section>
 
 <section id='t_diagnostics' hidden><h1>{{Diagnostics}}</h1>
-<p class='desc'>{{Crash reports and a log of what WorldTV did, to look at or add to a problem report. They stay on the TV until you download them. Details about the TV, the names of the channels played and the ids and addresses of their streams are included, those of your own channels and stations too.}}</p>
-<div class='card'>
-<button id='export'>{{Download diagnostics}}</button><button id='load' class='plain'>{{Refresh}}</button><button id='clear' class='plain'>{{Delete from the TV}}</button>
+<p class='desc'>{{Crash reports and a log of what WorldTV did that you can look at or add to a problem report. They stay on the TV until you download them.}}</p>
+<div class='card'><h2>{{Download diagnostics}}</h2><p>{{Includes details about the TV and the channels played with their stream ids and addresses. The names and addresses of your own channels and stations are hidden.}}</p>
+<button id='export'>{{Download}}</button>
 <div id='diagMsg' role='status'></div>
+</div>
 <div id='diag' hidden>
-<h3>{{Sessions}}</h3><p>{{One for each time WorldTV was opened, newest first. Only the newest 20 sessions and 10 crash reports are kept.}}</p><div id='sessions'></div>
-<h3>{{This TV}}</h3><pre id='system' tabindex='0' translate='no'></pre>
-</div></div></section>
+<div class='grp'>{{Session logs}}</div><div class='card'><div id='sessions'></div><div id='sessionsMsg' role='status'></div><button id='refreshSessions' class='plain'>{{Refresh}}</button><button id='clearSessions' class='plain' hidden>{{Delete session logs}}</button></div>
+<div class='grp'>{{Crash reports}}</div><div class='card'><div id='crashes'></div><div id='crashesMsg' role='status'></div><button id='refreshCrashes' class='plain'>{{Refresh}}</button><button id='clearCrashes' class='plain' hidden>{{Delete crash reports}}</button></div>
+<div id='tv' hidden><div class='grp'>{{This TV}}</div><div class='card'><pre id='system' tabindex='0' translate='no'></pre></div></div>
+</div></section>
 </main></div>
 
 <div id='off'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'><div class='spin'></div><h2>{{Reconnecting to the TV…}}</h2><p role='status'>{{The TV isn't answering. This page reconnects by itself.}}</p>
-<ol><li>{{Turn on the TV and open WorldTV.}}</li><li>{{Keep WorldTV open. This page works only while it is open.}}</li><li>{{Make sure the companion website is turned on in the TV's settings.}}</li><li>{{Make sure this phone or computer is on the same home network as the TV.}}</li><li>{{If it still doesn't connect, the TV's address may have changed. On the TV, see %s}}</li></ol>
+<ol><li>{{Turn on the TV and open WorldTV.}}</li><li>{{Keep WorldTV open. This page works only while it is open.}}</li><li>{{Make sure the companion website is turned on in the TV's settings.}}</li><li>{{Make sure this phone or computer is on the same home network as the TV.}}</li><li>{{The TV's address may have changed if it still doesn't connect. See %s on the TV}}</li></ol>
 <p id='offt' translate='no'></p><button id='now'>{{Try now}}</button></div></div>
 <div id='lock'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'><h2>{{Enter the code from the TV}}</h2>
 <ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Enter the code you see there}}</li></ol>
@@ -143,19 +149,22 @@ let stale=false;
 const draft=()=>['link','name'].some(id=>$(id).value)||['list','file'].some(id=>$(id).files&&$(id).files.length);
 function reload(){stale=true;if(sending||draft())return false;location.reload();return true}
 async function whileSending(work){sending++;try{return await work()}finally{sending--}}
+// How often the page was locked: what was asked for before that isn't shown any more, whenever its answer comes.
+let locks=0;
 async function get(path,msg,options){
- const sends=options&&options.method==='POST';if(sends)sending++;if(!options||!options.signal)delete trouble[msg];
+ const before=locks,sends=options&&options.method==='POST';if(sends)sending++;if(!options||!options.signal)delete trouble[msg];
  try{const r=await fetch('/worldtv'+path,Object.assign({cache:'no-store'},options,{headers:Object.assign({'X-WorldTV-Page':'1'},options&&options.headers)}));
- if(r.status===403){$(msg).textContent=REFUSED;trouble[msg]=1}if(r.status===401){$(msg).textContent='';lock(true);return null}return r}catch(e){$(msg).textContent=LOST;trouble[msg]=1;poll();return null}finally{if(sends)sending--}}
+ if(before!==locks)return null;
+ if(r.status===403){$(msg).textContent=REFUSED;trouble[msg]=1}if(r.status===401){$(msg).textContent='';lock(true);return null}return r}catch(e){if(before===locks){$(msg).textContent=LOST;trouble[msg]=1;poll()}return null}finally{if(sends)sending--}}
 // Until its answer is read, not only until it begins: the page isn't loaded again in between.
 const ask=(path,msg,body,signal)=>body?whileSending(()=>answer(path,msg,body)):answer(path,msg,body,signal);
 async function answer(path,msg,body,signal){
- const r=await get(path,msg,body?{method:'POST',headers:{'Content-Type':'application/json'},body:typeof body==='string'?body:JSON.stringify(body)}:{signal});
+ const before=locks,r=await get(path,msg,body?{method:'POST',headers:{'Content-Type':'application/json'},body:typeof body==='string'?body:JSON.stringify(body)}:{signal});
  if(!r||r.status===403)return null;
  if(!r.ok){$(msg).textContent=FAILED;trouble[msg]=1;return null}
- try{const data=await r.json();
+ try{const data=await r.json();if(before!==locks)return null;
   if(signal&&trouble[msg]){$(msg).textContent='';delete trouble[msg]}
-  return data}catch(e){$(msg).textContent=LOST;trouble[msg]=1;return null}}
+  return data}catch(e){if(before===locks){$(msg).textContent=LOST;trouble[msg]=1}return null}}
 
 // Sections: this page's own, then the app's Settings in the app's order.
 let settings=[],tab='';
@@ -210,11 +219,9 @@ function renderStats(box,d){
   return panel}
  pair(mode(d.tv),mode(d.radio));
  box.append(chart('{{Last 14 days}}',d.days,false));
- pair(card('{{Habits}}',[['{{Current streak}}',days(d.streak)],['{{Longest streak}}',days(d.best)],['{{Daily average}} · {{on days you tune in}}',duration(d.average)]]),
- card('{{Streams that failed most}}',d.failures.length?d.failures.map(([name,failed,tries])=>[name,f('{{Failed %d of %d tries}}',failed,tries)]):[['{{No failed streams}}','']],d.failures.length>0));
  const u=[['{{Today}}',d.data.today],['{{Last 7 days}}',d.data.week],['{{This month}}',d.data.month],['{{Total}}',d.data.total]];
  if(d.data.split)u.push(['{{TV}} / {{Radio}}',d.data.split]);
- box.append(card('{{Data used}}',u)); // after Habits, as in the app
+ pair(card('{{Habits}}',[['{{Current streak}}',days(d.streak)],['{{Longest streak}}',days(d.best)],['{{Daily average}} · {{on days you tune in}}',duration(d.average)]]),card('{{Data used}}',u));
  if(d.countries.length){
   // The app's own Top countries (owner, 2026-12-26): each as the app wrote it, its flag before its name.
   box.append(card('{{Top countries}}',times(d.countries.map(([,ms,place])=>[place,ms]))))}
@@ -251,6 +258,8 @@ function showTv(tv){
  document.title='WorldTV · '+tv.name}
 // The list of choices that is being picked from, or null. One that only has the focus, as after a choice, isn't.
 let picking=null;
+// A setting is one row: what it is on the left, its switch, choices or button at the right edge, a line between two,
+// as on Sidestream's website (owner, 2026-12-29).
 // One row of a section: a heading, notes, or a setting with its control. sync puts the control back to what the TV says.
 function rowNode(r,i){
  if(r.type==='heading')return {node:el('div',r.title,'grp')};
@@ -259,19 +268,20 @@ function rowNode(r,i){
  if(r.type==='choice'){
   const set=value=>change('/settings/set',{id:r.id,value});
   if(r.options.length===2&&r.options.every(o=>o[0]==='on'||o[0]==='off')){
-   row=el('label',undefined,'item');c=el('input');c.type='checkbox';c.onchange=()=>set(c.checked?'on':'off');
+   row=el('label',undefined,'set');c=el('input',undefined,'sw');c.type='checkbox';c.onchange=()=>set(c.checked?'on':'off');
    sync=()=>{const on=r.now==='on';if(c.checked!==on)c.checked=on};sync();
-   const text=el('div',r.title);text.append(about);row.append(c,text)
+   const text=el('div',r.title);text.append(about);row.append(text,c)
   }else{
-   row=el('div',undefined,'item');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.onchange=()=>{picking=null;return set(c.value)};
+   row=el('div',undefined,'set one');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.onchange=()=>{picking=null;return set(c.value)};
    c.onpointerdown=c.onkeydown=()=>{picking=c};c.onblur=()=>{picking=null};
    sync=()=>{if(c.value!==r.now)c.value=r.now};sync();
-   const name=el('label',r.title,'lbl');name.htmlFor=id;row.append(name,about);
-   if(r.value&&!r.options.some(o=>o[1]===r.value)&&!r.options.find(o=>o[0]===r.now)?.[1].includes(r.value))row.append(el('p',r.value));
-   row.append(c)}
+   const name=el('label',r.title,'lbl');name.htmlFor=id;const text=el('div');text.append(name,about);
+   if(r.value&&!r.options.some(o=>o[1]===r.value)&&!r.options.find(o=>o[0]===r.now)?.[1].includes(r.value))text.append(el('p',r.value));
+   row.append(text,c)}
  }else{
-  row=el('div',undefined,'item');const name=el('b',r.title);name.id=id;row.append(name,about);
-  if(r.type==='link'){c=own(el('a',r.url.replace('https://',''),'link'));c.href=r.url;c.target='_blank';c.rel='noopener noreferrer';row.append(c)}
+  row=el('div',undefined,'set');const name=el('b',r.title),text=el('div');name.id=id;text.append(name,about);row.append(text);
+  if(r.type==='link'){c=r.url[0]==='/'?el('a','↗','link'):own(el('a',r.url.replace('https://',''),'link'));c.href=r.url;c.target='_blank';c.rel='noopener noreferrer';c.setAttribute('aria-labelledby',id);row.append(c)}
+  if(r.type==='page'){c=el('button','{{Diagnostics}}','plain');c.setAttribute('aria-describedby',id);c.onclick=()=>{location.hash=r.page};row.append(c)}
   if(r.type==='action'&&r.available){
    c=el('button',r.value||(r.onTv?'{{Open on the TV}}':r.title),'plain');c.setAttribute('aria-describedby',id);
    c.onclick=()=>{if(r.confirm&&!confirm(r.title+'?'))return;change('/settings/run',{id:r.id},r.onTv?'{{Carry on on the TV.}}':'')};
@@ -308,7 +318,11 @@ function drawSettings(n){
  section={kinds,rows}}
 async function change(path,body,done){
  $('setMsg').textContent='';const d=await ask(path,'setMsg',body);
- if(d)$('setMsg').textContent=d.ok?done||'':FAILED;drawn.settings='';await loadSettings();next=Date.now()+1500}
+ if(d)$('setMsg').textContent=d.ok?done||'':FAILED;
+ // Not taken, as far as is known: the control shows what the TV last said. And whatever became of it, every poll asks
+ // for the settings until they were read once.
+ if(!(d&&d.ok)&&section)for(const row of section.rows)if(row.sync)row.sync();
+ revision.settings=drawn.settings='';await loadSettings();next=Date.now()+1500}
 
 const VPN='{{VPN detected. Turn off your VPN before attempting to sync.}}'; // a VPN on the TV is what stops it
 function syncBusy(busy){
@@ -334,7 +348,7 @@ async function findTvs(){
 async function copyTv(local,peer,direction){
  const send=direction==='send',here=f('{{%s (this TV)}}',local),there=peer.name+' ('+peer.address+')';
  const from=send?here:there,to=send?there:here;
- if(!confirm(f('{{Copy from %s to %s? This replaces the settings, groups, and own channels and stations on %s. Recent and stats stay as they are.}}',from,to,to)))return;
+ if(!confirm(f('{{Copy from %s to %s? This replaces the settings and groups and own channels and stations on %s. Recent and stats stay as they are.}}',from,to,to)))return;
  syncBusy(true);$('cancelSync').hidden=false;$('cancelSync').disabled=false;
  $('syncMsg').textContent=f('{{Waiting for %s… Select Allow or Decline on that TV.}}',peer.name);
  try{
@@ -364,8 +378,8 @@ const kind=()=>document.querySelector('[name=kind]:checked').value==='radio';
 async function add(body,button,json=body){ // json: the same, written out already
  const m=$('addMsg'),name=body.name;
  button.disabled=true;m.textContent='{{Adding…}}';let d;try{d=await ask('/channels/add','addMsg',json)}finally{button.disabled=false}if(!d)return false;
- m.textContent=d.ok?(d.added===1?f('{{Added %s}}',d.name):f(body.radio?'{{Added %d stations}}':'{{Added %d channels}}',d.added)):WHY[d.error]||FAILED;
- if(d.ok){if(name&&$('name').value===name)$('name').value='';loadMine()}return d.ok||d.error==='file'} // whether what was given is done with
+ m.textContent=d.ok?(!d.added?'{{Nothing new}}':d.added===1?f('{{Added %s}}',d.name):f(body.radio?'{{Added %d stations}}':'{{Added %d channels}}',d.added)):WHY[d.error]||FAILED;
+ if(d.ok){if(name&&$('name').value===name)$('name').value='';if(d.added)loadMine()}return d.ok||d.error==='file'} // whether what was given is done with
 $('add').onclick=async()=>{const link=$('link').value;if(await add({link:link.trim(),name:$('name').value,radio:kind()},$('add'))&&$('link').value===link)$('link').value=''};
 for(const i of ['link','name'])$(i).onkeydown=e=>{if(e.key==='Enter')$('add').click()};
 // The browser's own file button speaks the browser's language: these are the page's.
@@ -402,28 +416,52 @@ $('restore').onclick=async()=>{const f=$('file').files[0],m=$('backupMsg');if(!f
  if(r&&(r.ok||r.status===400))done('file',f);
  if(r&&r.status!==403)m.textContent=r.ok?'{{Restored. WorldTV is reloading on the TV.}}':'{{That file could not be restored.}}'};
 
-async function load(){const d=await ask('/diagnostics.json','diagMsg');if(!d)return;
- $('system').textContent=d.system.trim();
- const box=$('sessions');box.textContent='';
+// Only the newest answer counts: one asked for before something was deleted still has it.
+let diagAsked=0,diagShown=0,diag=null;
+async function load(msg='sessionsMsg'){const n=++diagAsked,d=await ask('/diagnostics.json',msg);
+ if(n!==diagAsked){if(!d&&diagShown>n)$(msg).textContent='';return false}
+ $('diag').hidden=false; // with nothing loaded too: its buttons try again
+ if(!d)return false;
+ diagShown=n;drawDiag(d);for(const m of ['sessionsMsg','crashesMsg'])$(m).textContent='';return true}
+function drawDiag(d){diag=d;$('system').textContent=d.system.trim();$('tv').hidden=false;
+ const box=$('sessions'),crashes=$('crashes');
+ // What is being read stays open.
+ const open=[box,crashes].map(l=>[...l.children].filter(e=>e.open).map(e=>e.at));box.textContent=crashes.textContent='';
  const at=t=>new Date(t).toLocaleString(LANG,{dateStyle:'medium',timeStyle:'short'});
- if(!d.sessions.length)box.appendChild(el('p','{{Nothing saved.}}'));
- d.sessions.forEach(s=>{const e=el('details');const lines=s.events.trim()?s.events.trim().split(String.fromCharCode(10)).length:0;
-  let title=s.start?at(s.start)+' – '+new Date(s.end).toLocaleTimeString(LANG,{timeStyle:'short'})+' · {{Events}}: '+lines:'{{Earlier crashes}}';
-  const sum=el('summary',title);if(s.crashes.length)sum.appendChild(el('b',' · {{Crashes}}: '+s.crashes.length,'bad'));e.appendChild(sum);
-  for(const c of s.crashes){const x=el('details');x.append(el('summary','{{Crash}} · '+at(c.time)+' · '+c.headline),own(el('pre',c.text)));e.appendChild(x)}
+ // Turned off isn't the same as nothing saved.
+ for(const [list,to,button,off,none] of [[d.sessions,box,'clearSessions',d.sessionsOff&&'{{Session logs are off.}}','{{No session logs saved.}}'],[d.crashes,crashes,'clearCrashes',d.crashesOff&&'{{Crash reports are off.}}','{{No crash reports saved.}}']]){
+  $(button).hidden=!list.length;if(!list.length)to.appendChild(el('p',off||none))}
+ for(const c of d.crashes){const x=el('details');x.at=c.time;x.open=open[1].includes(c.time);x.append(el('summary',at(c.time)+' · '+c.headline),own(el('pre',c.text)));crashes.appendChild(x)}
+ d.sessions.forEach(s=>{const e=el('details');e.at=s.start;e.open=open[0].includes(s.start);const lines=s.events.trim()?s.events.trim().split(String.fromCharCode(10)).length:0;
+  const title=at(s.start)+' – '+new Date(s.end).toLocaleTimeString(LANG,{timeStyle:'short'});
+  const sum=el('summary',title);sum.append(el('span',' {{Events}}: '+lines,'dim'));if(s.crashes)sum.appendChild(el('b',' {{Crashes}}: '+s.crashes,'bad'));e.appendChild(sum);
   if(lines){const p=own(el('pre',s.events.trim()));p.tabIndex=0;e.appendChild(p)}
   for(const x of s.exits)e.appendChild(el('pre','{{Ended}}: '+x));
   if(s.version)e.appendChild(el('p','WorldTV '+s.version));box.appendChild(e)});
- $('diag').hidden=false;$('diagMsg').textContent=''}
-$('load').onclick=load;
-$('clear').onclick=async()=>{if(!confirm('{{Delete the crash reports and the log from the TV?}}'))return;
- const r=await get('/diagnostics/clear','diagMsg',{method:'POST'});if(r&&r.ok){await load();$('diagMsg').textContent='{{Deleted.}}'}};
+}
+$('refreshSessions').onclick=()=>load('sessionsMsg');$('refreshCrashes').onclick=()=>load('crashesMsg');
+// Each kind by itself, and its button only while there is something to delete.
+function clears(button,route,msg,question,done){
+ $(button).onclick=async()=>{if(!confirm(question))return;
+  $(msg).textContent='';
+  const r=await get('/diagnostics/clear/'+route,msg,{method:'POST'});if(!r||r.status===403)return;
+  if(!r.ok){$(msg).textContent=FAILED;return}
+  diagAsked++;if(diag)drawDiag({...diag,[route]:[]});
+  if(await load(msg))$(msg).textContent=done}}
+clears('clearSessions','sessions','sessionsMsg','{{Delete all session logs on the TV?}}','{{Session logs deleted}}');
+clears('clearCrashes','crashes','crashesMsg','{{Delete all crash reports on the TV?}}','{{Crash reports deleted}}');
 
 let offline=false,next=0,polling=null,locked=false;
 const WRONG="{{That code isn't right. Try again.}}";
 // The TV asks for its code before it tells this browser anything.
 function lock(on){if(on===locked)return;locked=on;document.body.classList.toggle('locked',on);
- if(on)$('code').focus();else{$('code').value='';$('lockMsg').textContent='';tab='';show()}} // Stats and Diagnostics ask again
+ if(on){clearViews();$('code').focus()}else{$('code').value='';$('lockMsg').textContent='';tab='';show()}} // Stats and Diagnostics ask again
+// Nothing the TV told stays in the page behind the lock: all of it is asked for again after the code. What was typed or
+// chosen here stays, and can't be reached meanwhile (the style of body.locked).
+function clearViews(){
+ locks++;settings=[];section=picking=diag=null;revision.settings=revision.channels='';for(const part in drawn)delete drawn[part];
+ document.title='WorldTV';$('diag').hidden=true;$('refreshStats').disabled=false; // one still asking for Stats doesn't hold up the next
+ for(const id of ['tvName','tvModel','mine','addMsg','statsRows','statsMsg','setTitle','setRows','setMsg','peers','syncMsg','backupMsg','sessions','sessionsMsg','crashes','crashesMsg','system','diagMsg'])$(id).textContent=''}
 // Pasted with spaces too: only its digits stay, and no more than it has. The box has no maxlength, which would cut it with them.
 $('code').oninput=()=>{const i=$('code'),code=i.value.replace(/\\D/g,'').slice(0,CODE_DIGITS);if(i.value!==code)i.value=code};
 $('unlock').onclick=async()=>{$('code').oninput();const code=$('code').value;if(code.length<CODE_DIGITS){if(code)$('lockMsg').textContent=WRONG;$('code').focus();return}$('unlock').disabled=true;$('lockMsg').textContent='';
@@ -432,11 +470,11 @@ $('unlock').onclick=async()=>{$('code').oninput();const code=$('code').value;if(
   // A poll from before the code may still be answered that it isn't known: it is let go of.
   if(r.ok){if(polling){polling.abort();polling=null}if((stale||offline)&&reload())return;offline=false;document.body.classList.remove('off');lock(false);poll()}
   else if(r.status===404){if(!reload())poll()} // turned off on the TV meanwhile
-  else{$('lockMsg').textContent=r.status===429?'{{Too many wrong codes. Wait a minute, then try again.}}':WRONG;$('code').value='';$('code').focus()}}
+  else{$('lockMsg').textContent=r.status===429?'{{Too many wrong codes. Wait a minute and try again.}}':WRONG;$('code').value='';$('code').focus()}}
  catch(e){$('lockMsg').textContent=LOST}finally{clearTimeout(t);$('unlock').disabled=false}};
 $('code').onkeydown=e=>{if(e.key==='Enter')$('unlock').click()};
 async function poll(){if(polling)return;const stop=polling=new AbortController(),t=setTimeout(()=>stop.abort(),4000);
- try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(polling!==stop)return;if(r.status===404&&reload())return; // turned off on the TV, which says so then
+ try{const before=locks,r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(polling!==stop||before!==locks)return;if(r.status===404&&reload())return; // turned off on the TV, which says so then
   if(r.status===401){if(offline)stale=true;offline=false;document.body.classList.remove('off');lock(true);return}if(!r.ok)throw 0;const [s,c]=(await r.text()).split(' ');
   if(stale||offline){if(reload())return;offline=false;document.body.classList.remove('off')}lock(false); // only then: it asks for Stats and Diagnostics again
   // Something changed on the TV: only that part is fetched. An open list here isn't redrawn under the finger.
@@ -452,7 +490,7 @@ show();poll();
 </script></body></html>
 """).replace("MAX_BYTES", String.valueOf(BackupServer.MAX_BODY_BYTES)).replace("CODE_DIGITS", String.valueOf(WebAccess.DIGITS))
             // Its own menu's, the TV's name's, Settings' sections' and, in what it says about TVs and channels, 📁 and 🔒.
-            .replace("ICON_TABLE", Icons.script("➕📁💾🩺📊📺🌐🚀🔎🎬ℹ🔒"));
+            .replace("ICON_TABLE", Icons.script("➕📁📡💾🗄🩺📊📺🌐🔎🎬💬ℹ🔒"));
 
     /**
      * What the address opens while the website is turned off (owner, 2026-12-29): the way to the setting step by step,
@@ -460,9 +498,9 @@ show();poll();
      */
     static final String OFF_TEMPLATE = TEMPLATE.substring(0, TEMPLATE.indexOf("</head>"))
             + "</head><body class='off'><div id='off'><div class='offc'><img src='/worldtv/icon.png' alt='' width='72' height='72'>"
-            + "<h2>{{The companion website is turned off}}</h2><p>{{To use it, turn it on on the TV:}}</p>"
+            + "<h2>{{The companion website is turned off}}</h2><p>{{Turn it on on the TV:}}</p>"
             + "<ol><li>{{Open WorldTV on the TV}}</li><li>{{Open %s in the side menu}}</li><li>{{Choose %s}}</li><li>{{Turn on %s}}</li>"
-            + "<li>{{Enter the code the TV shows when this page asks for it}}</li></ol><p>{{Once it's on, the companion website will load automatically}}</p>"
+            + "<li>{{Enter the code the TV shows when this page asks for it}}</li></ol><p>{{The companion website will load automatically once it's on}}</p>"
             + "</div></div><script>let asking=false;const look=async()=>{if(document.hidden||asking)return;asking=true;"
             + "const stop=new AbortController(),t=setTimeout(()=>stop.abort(),4000);" // one at a time: a TV that is gone may never answer
             + "try{const r=await fetch('/worldtv/status',{cache:'no-store',signal:stop.signal});if(r.ok||r.status===401)location.reload()}catch(e){}"

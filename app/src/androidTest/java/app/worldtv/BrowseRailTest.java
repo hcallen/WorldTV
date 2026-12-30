@@ -85,7 +85,7 @@ public class BrowseRailTest {
                     entry.getLocationInWindow(at);
                     // The icon starts the entry's text.
                     float icon = at[0] + entry.getTotalPaddingLeft() - entry.getScrollX() + entry.getLayout().getLineLeft(0)
-                            + entry.getTextSize() * Icons.EM / 2;
+                            + entry.getTextSize() * Palette.MENU_ICON_EM / 2;
                     return (over[0] + logo.getWidth() / 2f - icon) / a.getResources().getDisplayMetrics().density;
                 });
                 assertEquals((folded ? "folded" : "open") + ", dp from the icons' middle", 0, off, 1.5f);

@@ -204,14 +204,17 @@ public class LayoutChoiceDeviceTest {
      */
     @Test
     public void whereCaptionsGoHasItsIcons() throws Exception {
-        Runnable restore = Reach.keep(Reach.prefs("worldtv"), "set_captionPosition");
-        Reach.prefs("worldtv").edit().putString("set_captionPosition", "bottom").commit();
+        Runnable restore = Reach.keep(Reach.prefs("worldtv"), "set_captionPosition", "set_captions");
+        Reach.prefs("worldtv").edit().putString("set_captionPosition", "bottom").putString("set_captions", "off").commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Reach.playFullScreen(scenario, 1);
             scenario.onActivity(a -> {
                 Reach.call(a, "showQuickMenu");
                 Reach.call(a, "showCaptionMenu", 0);
+                assertEquals("no looks while captions are off (owner, 2026-12-29)", java.util.Collections.singletonList("Show captions"), Reach.optionTitles(a));
+                Reach.optionRow(a, "Show captions").performClick();
+                assertEquals(Arrays.asList("Show captions", "Size", "Placement"), Reach.optionTitles(a));
                 assertEquals("▄  Bottom", Reach.optionText(Reach.optionRow(a, "Placement"), 1));
                 assertEquals("a size has no icon", "100%", Reach.optionText(Reach.optionRow(a, "Size"), 1));
                 Reach.optionRow(a, "Placement").requestFocus();
@@ -246,7 +249,7 @@ public class LayoutChoiceDeviceTest {
             AtomicReference<Runnable> restore = new AtomicReference<>();
             scenario.onActivity(a -> {
                 SharedPreferences prefs = (SharedPreferences) Reach.field(a, "prefs");
-                restore.set(Reach.keep(prefs, "set_health", "set_healthCorner"));
+                restore.set(Reach.keep(prefs, "set_health", "set_healthCorner", "set_captions", "set_skipBrokenZap"));
                 prefs.edit().putString("set_health", "on").putString("set_healthCorner", "top-right").commit();
             });
             try {
@@ -262,6 +265,54 @@ public class LayoutChoiceDeviceTest {
                     Reach.optionRow(a, "◱  Bottom left").performClick();
                     assertEquals("back in stream health's rows, with the new corner", "◱  Bottom left", Reach.optionText(Reach.optionRow(a, "Stream health position"), 1));
                     assertEquals("bottom-left", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_healthCorner", ""));
+                    // Turned off and on again on the website, with these rows open.
+                    SettingsModel site = (SettingsModel) Reach.field(a, "settingsModel");
+                    site.set("health", "off");
+                    assertEquals(java.util.Collections.singletonList("Stream health"), Reach.optionTitles(a));
+                    assertEquals("Hidden", Reach.optionText(Reach.optionRow(a, "Stream health"), 1));
+                    assertSame("the highlight is lost", Reach.optionRow(a, "Stream health"), a.getCurrentFocus());
+                    site.set("health", "on");
+                    assertEquals(Arrays.asList("Stream health", "Stream health position"), Reach.optionTitles(a));
+                    // Another setting changed there leaves these rows alone (audit of 2026-12-29).
+                    View row = Reach.optionRow(a, "Stream health position");
+                    String zap = ((SharedPreferences) Reach.field(a, "prefs")).getString("set_skipBrokenZap", "on");
+                    site.set("skipBrokenZap", zap.equals("on") ? "off" : "on");
+                    site.set("skipBrokenZap", zap);
+                    assertSame("made again for a setting they don't show", row, Reach.optionRow(a, "Stream health position"));
+                    // The list of corners is open when the tile is hidden there: back to its rows (the same audit).
+                    row.requestFocus();
+                    row.performClick();
+                    assertEquals(4, Reach.optionTitles(a).size());
+                    site.set("health", "off");
+                    assertEquals(java.util.Collections.singletonList("Stream health"), Reach.optionTitles(a));
+                    assertSame(Reach.optionRow(a, "Stream health"), a.getCurrentFocus());
+                    // And the options' own row says what was changed there.
+                    Reach.call(a, "backFromQuickMenu");
+                    assertEquals("Hidden", Reach.optionText(Reach.optionRow(a, "📊  Stream health"), 1));
+                    site.set("health", "on");
+                    assertEquals("Shown", Reach.optionText(Reach.optionRow(a, "📊  Stream health"), 1));
+                    // Placement has the highlight when captions are turned off there: it goes to Show captions.
+                    site.set("captions", "on");
+                    Reach.call(a, "showCaptionMenu", 2);
+                    assertSame(Reach.optionRow(a, "Placement"), a.getCurrentFocus());
+                    site.set("captions", "off");
+                    assertEquals(java.util.Collections.singletonList("Show captions"), Reach.optionTitles(a));
+                    assertSame(Reach.optionRow(a, "Show captions"), a.getCurrentFocus());
+                    // Changed under an update's offer with another TV's question over that: each keeps the highlight
+                    // until it closes, and then the rows say it (review of the same day).
+                    Reach.set(a, "updateRelease", Reach.release("2999.1.1", "Test"));
+                    Reach.call(a, "showUpdatePopup");
+                    View offer = a.getCurrentFocus();
+                    assertTrue((boolean) Reach.call(a, "isInside", offer, Reach.field(a, "updatePopup")));
+                    Reach.call(a, "showSyncQuestion", new TvSync.Question(false, "Test TV"));
+                    View question = a.getCurrentFocus();
+                    site.set("captions", "on");
+                    assertSame("the question lost the highlight", question, a.getCurrentFocus());
+                    Reach.call(a, "hideSyncQuestion", (Object) null);
+                    assertSame("the offer lost the highlight", offer, a.getCurrentFocus());
+                    Reach.call(a, "hideUpdatePopup");
+                    assertEquals(Arrays.asList("Show captions", "Size", "Placement"), Reach.optionTitles(a));
+                    assertSame(Reach.optionRow(a, "Show captions"), a.getCurrentFocus());
                     Reach.call(a, "hideQuickMenu");
                 });
                 Reach.exitFullScreen(scenario);

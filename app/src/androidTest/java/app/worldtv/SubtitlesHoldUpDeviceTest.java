@@ -125,7 +125,7 @@ public class SubtitlesHoldUpDeviceTest {
     public void aStreamHeldUpByItsSubtitlesPlaysOnWithoutThem() throws Exception {
         String name = "Subtitles apart";
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            play(scenario, "subs-apart", name, "subs-apart.m3u8");
+            play(scenario, "subs-apart.us", name, "subs-apart.m3u8");
             // 4 seconds of playing, 4 of standing still, 3 more of playing. Loaded again each time it stalls, as
             // WorldTV does with any stream, it gets there too, but after two waits of 12 seconds.
             playsPast(scenario, BEYOND_MS, name, 22_000);
@@ -144,7 +144,7 @@ public class SubtitlesHoldUpDeviceTest {
     public void aLiveStreamHeldUpByItsSubtitlesPlaysOnWithoutThem() throws Exception {
         String name = "Live subtitles apart";
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            play(scenario, "live-apart", name, "live-apart.m3u8");
+            play(scenario, "live-apart.us", name, "live-apart.m3u8");
             // Well before the 12 seconds after which a stream that stalls is loaded again.
             assertTrue("its subtitles weren't left out:\n" + about(name), Reach.waitUntil(() -> about(name).contains(LEFT_OUT + "  [Channel: " + name + "]"), 20_000));
             assertTrue(Reach.read(scenario, SubtitlesHoldUpDeviceTest::textOff));
@@ -182,13 +182,13 @@ public class SubtitlesHoldUpDeviceTest {
     public void aSubtitleErrorOfTheStreamBeforeDoesntHoldTheNextOneUp() throws Exception {
         String before = "Subtitles gone " + run, name = "Quiet subtitles after " + run;
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            play(scenario, "subs-gone", before, "live-gone.m3u8");
+            play(scenario, "subs-gone.us", before, "live-gone.m3u8");
             assertTrue("the stream before never played:\n" + about(before), Reach.waitFor(scenario, PanePlayers::playing, 30_000));
             // After four tries at a subtitle piece (some 3 seconds) the player leaves those subtitles, and keeps the error.
             assertTrue("the player kept no error of the subtitles that aren't there", Reach.waitFor(scenario, a -> keptTextError(a) != null, 30_000));
 
             List<Channel> list = new ArrayList<>();
-            list.add(PanePlayers.channel(server, "subs-quiet-after", name, "live.m3u8"));
+            list.add(PanePlayers.channel(server, "subs-quiet-after.us", name, "live.m3u8"));
             scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
             // The error is forgotten as the stream starts, not a second later when it is first looked at.
             Reach.taken(scenario);
@@ -217,7 +217,7 @@ public class SubtitlesHoldUpDeviceTest {
     public void aSubtitleErrorThatIsOverDoesntHoldItsOwnStreamUp() throws Exception {
         String name = "Subtitles there again " + run;
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            play(scenario, "subs-turn", name, "live-turn.m3u8");
+            play(scenario, "subs-turn.us", name, "live-turn.m3u8");
             assertTrue("it never played:\n" + about(name), Reach.waitFor(scenario, PanePlayers::playing, 30_000));
             assertTrue("the player kept no error of the subtitles that aren't there", Reach.waitFor(scenario, a -> keptTextError(a) != null, 30_000));
             there = true; // from now on the subtitle pieces load
@@ -248,7 +248,7 @@ public class SubtitlesHoldUpDeviceTest {
         String name = "Subtitles in step";
         late = "s02.ts";
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            play(scenario, "subs-in-step", name, "subs.m3u8");
+            play(scenario, "subs-in-step.us", name, "subs.m3u8");
             playsPast(scenario, BEYOND_MS, name, 40_000);
             assertTrue("it never waited for the late piece:\n" + about(name), Reach.waitUntil(() -> about(name).contains("Buffered for "), 5_000));
             assertTrue("its subtitles, with a playlist of their own, aren't chosen",
@@ -267,7 +267,7 @@ public class SubtitlesHoldUpDeviceTest {
     public void subtitlesLeftOutComeBackForSomeoneWithCaptionsOn() throws Exception {
         String name = "Subtitles back";
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            play(scenario, "subs-back", name, "live.m3u8"); // live: it plays for as long as this takes
+            play(scenario, "subs-back.us", name, "live.m3u8"); // live: it plays for as long as this takes
             assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 30_000));
             // As after a standstill a minute ago, captions off (whatever the TV's own caption switch says).
             scenario.onActivity(a -> {

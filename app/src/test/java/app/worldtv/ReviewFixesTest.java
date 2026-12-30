@@ -180,9 +180,8 @@ public class ReviewFixesTest {
         }
         assertEquals("192.168 first, as before", "192.168.1.20", BackupServer.homeAddress(addresses("eth0", "10.0.0.7", "wlan0", "192.168.1.20")));
         assertEquals("nothing else: better than none", "192.168.43.1", BackupServer.homeAddress(addresses("ap0", "192.168.43.1")));
-        assertEquals("the website is there on a VPN alone", "10.8.0.2", BackupServer.homeAddress(addresses("tun0", "10.8.0.2")));
-        assertNull("but no TVs are looked for there", BackupServer.homeAddress(addresses("tun0", "10.8.0.2"), false));
-        assertEquals("10.0.0.7", BackupServer.homeAddress(addresses("tun0", "192.168.9.2", "eth0", "10.0.0.7"), false));
+        assertNull("neither the website nor other TVs are there on a VPN alone", BackupServer.homeAddress(addresses("tun0", "10.8.0.2")));
+        assertEquals("10.0.0.7", BackupServer.homeAddress(addresses("tun0", "192.168.9.2", "eth0", "10.0.0.7")));
         assertNull(BackupServer.homeAddress(addresses()));
     }
 

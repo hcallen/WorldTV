@@ -19,6 +19,27 @@ final class Fakes {
     private Fakes() {
     }
 
+    /** What stats remembers as failed: a channel, or one stream of a channel whose other streams play. */
+    static final class Failed {
+        final Stats.Stream stream; // null for the whole channel
+        final int fails, tries;
+
+        Failed(Stats.Entry e, Stats.Stream s) {
+            stream = s;
+            fails = s == null ? e.fails : s.fails;
+            tries = s == null ? e.tries : s.fails + s.works;
+        }
+    }
+
+    static List<Failed> failed(Stats stats) {
+        List<Failed> out = new ArrayList<>();
+        for (Stats.Entry e : stats.entries.values()) {
+            if (e.fails > 0) out.add(new Failed(e, null));
+            for (Stats.Stream s : e.streams.values()) if (s.fails > 0) out.add(new Failed(e, s));
+        }
+        return out;
+    }
+
     /** These, with the companion website turned on and no code asked for (at first it is off, and a code required). */
     static MemoryPrefs website(MemoryPrefs prefs) {
         WebAccess.turnSite(prefs, true);

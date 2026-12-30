@@ -64,6 +64,7 @@ final class BackupServer {
     private static final long ACCEPT_RETRY_MS = 250;
     /** The companion website's address; its requests are below it. */
     static final String PAGE = "/worldtv";
+    static final String LICENSES = PAGE + "/licenses";
 
     private final Stores stores;
     private final SharedPreferences prefs;
@@ -161,7 +162,8 @@ final class BackupServer {
 
         String channels() throws IOException;
 
-        int add(boolean radio, java.util.List<Channel> found) throws IOException;
+        /** @return those that weren't there yet as they are */
+        java.util.List<Channel> add(boolean radio, java.util.List<Channel> found) throws IOException;
 
         boolean remove(String key) throws IOException;
     }
@@ -234,6 +236,10 @@ final class BackupServer {
             if (clearable(searches, any)) settingsChanged();
         }
 
+        /** Kept like the settings but chosen elsewhere on the TV: the filters' language, and multi-view's layout. */
+        private static final java.util.Set<String> NOT_ON_THE_WEBSITE = new java.util.HashSet<>(
+                java.util.Arrays.asList("set_broadcastLang", "set_multiFocus", "set_multiVertical"));
+
         /**
          * A stored preference changed (key null: all of them were cleared). For "recents" and "groups", the counts
          * Settings show for them now.
@@ -243,7 +249,7 @@ final class BackupServer {
                 settingsChanged();
                 channelsChanged();
             } else if (key.startsWith("set_")) {
-                settingsChanged();
+                if (!NOT_ON_THE_WEBSITE.contains(key)) settingsChanged();
             } else if (key.equals("custom")) {
                 channelsChanged();
             } else if ((key.equals("recents") || key.equals("groups")) && counts(recentCount, groupCount)) {
@@ -259,6 +265,9 @@ final class BackupServer {
 
     /** Opens the app's own icon, for the page; null while not set. */
     volatile java.util.function.Supplier<InputStream> icon;
+
+    /** The app's files, for the licenses' page. */
+    volatile Licenses.Files files;
 
     private byte[] iconBytes() {
         java.util.function.Supplier<InputStream> source = icon;
@@ -330,10 +339,10 @@ final class BackupServer {
 
     /** The companion website's address on the home network, or null while it can't be reached. */
     String address() {
-        return address(localIp());
+        return address(syncIp());
     }
 
-    /** The same, for this TV's address already looked up (localIp()): the network isn't listed again. */
+    /** The same, for this TV's address already looked up (syncIp()): the network isn't listed again. */
     String address(String ip) {
         return ip != null && running() ? "http://" + ip + ":" + port() + PAGE : null;
     }
@@ -506,6 +515,7 @@ final class BackupServer {
                 writeJson(out, "403 Forbidden", "{\"ok\":false}");
                 return;
             }
+            int access = WebAccess.revoked(); // before the two looks at who may
             boolean siteOn = WebAccess.siteOn(prefs);
             if (get && "/".equals(path)) {
                 writeResponse(out, "302 Found", "text/plain", "Location: " + PAGE + "\r\n", new byte[0]);
@@ -527,6 +537,10 @@ final class BackupServer {
                 writeResponse(out, "404 Not Found", "text/plain", "", "Not found".getBytes(StandardCharsets.UTF_8));
                 return;
             }
+            if (get && LICENSES.equals(path) && files != null) { // public texts, nothing of this TV: no code needed
+                writeResponse(out, "200 OK", "text/plain; charset=utf-8", "", Licenses.all(files).getBytes(StandardCharsets.UTF_8));
+                return;
+            }
             if (post && (PAGE + "/unlock").equals(path) && fromPage) {
                 String body = readJson(in, out, contentType, contentLength, 100);
                 if (body != null) unlock(out, body);
@@ -545,7 +559,7 @@ final class BackupServer {
             String route = path.startsWith(PAGE + "/") ? path.substring(PAGE.length()) : "";
             boolean backup = get && "/backup.json".equals(route), restoring = post && "/restore".equals(route);
             boolean report = get && "/diagnostics.txt".equals(route), summary = get && "/diagnostics.json".equals(route);
-            boolean clear = post && "/diagnostics/clear".equals(route);
+            boolean clear = post && (route.equals("/diagnostics/clear/sessions") || route.equals("/diagnostics/clear/crashes"));
             Site web = site;
             boolean sync = post && host != null && (route.equals("/sync/find")
                     || route.equals("/sync/copy") || route.equals("/sync/cancel"));
@@ -564,11 +578,11 @@ final class BackupServer {
             }
             if (sync) {
                 String body = readJson(in, out, contentType, contentLength);
-                if (body != null) handleWebsiteSync(out, route, body);
+                if (body != null && stillLet(out, access)) handleWebsiteSync(out, route, body);
             } else if (data) {
                 String body = null;
-                if (post && (body = readJson(in, out, contentType, contentLength)) == null) return;
-                handleSite(web, out, route, body);
+                if (post && ((body = readJson(in, out, contentType, contentLength)) == null || !stillLet(out, access))) return;
+                handleSite(web, out, route, body, access);
             } else if (backup) {
                 try {
                     if (web != null) web.saveStats(); // so the backup has what played until now
@@ -591,13 +605,17 @@ final class BackupServer {
                 }
                 writeJson(out, "200 OK", json);
             } else if (clear) {
-                Diagnostics.clear();
-                writeJson(out, "200 OK", "{\"ok\":true}");
+                boolean gone = Diagnostics.clear(route.endsWith("/sessions"));
+                if (web != null) web.revisions().settingsChanged(); // they say how many there are
+                writeJson(out, gone ? "200 OK" : "500 Internal Server Error", "{\"ok\":" + gone + "}");
             } else {
                 String json = readJson(in, out, contentType, contentLength);
-                if (json == null) return;
+                if (json == null || !stillLet(out, access)) return;
                 try {
-                    restore.apply(json);
+                    if (!restore.apply(json, () -> access == WebAccess.revoked())) {
+                        stillLet(out, access); // says why not
+                        return;
+                    }
                 } catch (IOException e) {
                     writeResponse(out, "500 Internal Server Error", "application/json", "",
                             "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
@@ -746,6 +764,16 @@ final class BackupServer {
         return new String(buf, StandardCharsets.UTF_8);
     }
 
+    /**
+     * Whether a request let in at this count of WebAccess.revoked() still is, now that its body is here (an upload can
+     * take half a minute); answers it when not.
+     */
+    private boolean stillLet(OutputStream out, int access) throws IOException {
+        if (access == WebAccess.revoked()) return true;
+        writeJson(out, WebAccess.siteOn(prefs) ? "401 Unauthorized" : "404 Not Found", ok(false));
+        return false;
+    }
+
     /** The code entered in a browser: the right one makes it a known one. */
     private void unlock(OutputStream out, String body) throws IOException {
         if (!WebAccess.codeOn(prefs)) { // turned off since the page asked for it
@@ -765,7 +793,7 @@ final class BackupServer {
     }
 
     /** Settings and own channels. */
-    private static void handleSite(Site web, OutputStream out, String route, String body) throws IOException {
+    private void handleSite(Site web, OutputStream out, String route, String body, int access) throws IOException {
         String answer;
         try {
             JSONObject o = body == null ? null : new JSONObject(body);
@@ -789,7 +817,11 @@ final class BackupServer {
                     answer = ok(web.remove(o.getString("key")));
                     break;
                 default:
-                    answer = addChannels(web, o);
+                    answer = addChannels(web, o, access);
+                    if (answer == null) {
+                        stillLet(out, access);
+                        return;
+                    }
                     break;
             }
         } catch (JSONException e) {
@@ -806,8 +838,8 @@ final class BackupServer {
         return "{\"ok\":" + done + "}";
     }
 
-    /** From a link, or from the text of a playlist file. */
-    private static String addChannels(Site web, JSONObject o) throws JSONException, IOException {
+    /** From a link, or from the text of a playlist file. Null when access was taken away while the link was read. */
+    private static String addChannels(Site web, JSONObject o, int access) throws JSONException, IOException {
         boolean radio = o.optBoolean("radio");
         String name = o.optString("name").trim(), link = o.optString("link").trim();
         if (name.length() > 120) name = name.substring(0, 120);
@@ -826,7 +858,9 @@ final class BackupServer {
             }
         }
         if (found == null || found.isEmpty()) return "{\"ok\":false,\"error\":\"" + (o.has("playlist") ? "file" : "read") + "\"}";
-        return new JSONObject().put("ok", true).put("added", web.add(radio, found)).put("name", found.get(0).name).toString();
+        if (access != WebAccess.revoked()) return null;
+        java.util.List<Channel> added = web.add(radio, found);
+        return new JSONObject().put("ok", true).put("added", added.size()).put("name", (added.isEmpty() ? found : added).get(0).name).toString();
     }
 
     private static void writeJson(OutputStream out, String status, String json) throws IOException {
@@ -1182,7 +1216,7 @@ final class BackupServer {
             JSONObject settings = new JSONObject();
             for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
                 String k = e.getKey();
-                if (k != null && k.startsWith("set_") && e.getValue() instanceof String) {
+                if (k != null && BackupRestore.isCopied(k) && e.getValue() instanceof String) {
                     settings.put(k, e.getValue());
                 }
             }
@@ -1216,14 +1250,22 @@ final class BackupServer {
         }
     }
 
-    /** Returns this TV's local IPv4 address (e.g. 192.168.1.20), or null if it has none. */
-    static String localIp() {
-        return localIp(true);
-    }
-
-    /** The one other TVs are looked for next to: the same, but never a VPN's ({@link TvSync#maySync}). */
+    /**
+     * This TV's IPv4 address on the home network (e.g. 192.168.1.20), or null if it has none: other TVs are looked for
+     * next to it, and the website is opened at it. Never a VPN's, where neither is answered ({@link TvSync#maySync}).
+     */
     static String syncIp() {
-        return localIp(false);
+        try {
+            java.util.List<String[]> found = new java.util.ArrayList<>();
+            eachAddress((name, addr) -> {
+                if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && addr.getHostAddress() != null) {
+                    found.add(new String[]{name, addr.getHostAddress()});
+                }
+            });
+            return homeAddress(found);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Whether a network interface is a VPN's, by its name. */
@@ -1232,22 +1274,8 @@ final class BackupServer {
         return false;
     }
 
-    private static String localIp(boolean vpn) {
-        try {
-            java.util.List<String[]> found = new java.util.ArrayList<>();
-            eachAddress((name, addr) -> {
-                if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && addr.getHostAddress() != null) {
-                    found.add(new String[]{name, addr.getHostAddress()});
-                }
-            });
-            return homeAddress(found, vpn);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
     /**
-     * Whether this TV is on a network at all: by an IPv4 address as {@link #localIp} finds one, or by an IPv6 one on
+     * Whether this TV is on a network at all: by an IPv4 address as {@link #syncIp} finds one, or by an IPv6 one on
      * a network that has only those (found by the review of 2026-12-28: there every stream that failed was told as
      * "no network", and nothing else was tried).
      */
@@ -1268,21 +1296,16 @@ final class BackupServer {
 
     /**
      * The address on the home network among a TV's {interface, address} pairs: a 192.168 one first, then any other,
-     * and only then one of a network the TV makes itself (Wi-Fi Direct, a hotspot, a tunnel), which a phone at home
+     * and only then one of a network the TV makes itself (Wi-Fi Direct, a hotspot), which a phone at home
      * can't reach (found in the review of 2026-12-28: with the home network on 10.0.0.x, a Wi-Fi Direct group's
-     * 192.168.49.1 was the address shown, and TVs were looked for there).
+     * 192.168.49.1 was the address shown, and TVs were looked for there). A VPN's never.
      */
     static String homeAddress(java.util.List<String[]> found) {
-        return homeAddress(found, true);
-    }
-
-    /** @param vpn whether a VPN's address will do when there is no other */
-    static String homeAddress(java.util.List<String[]> found, boolean vpn) {
         String other = null, own = null;
         for (String[] f : found) {
             String name = f[0] == null ? "" : f[0];
-            if (!vpn && isVpn(name)) continue;
-            if (name.startsWith("p2p") || name.startsWith("ap") || isVpn(name) || name.startsWith("dummy")) {
+            if (isVpn(name)) continue;
+            if (name.startsWith("p2p") || name.startsWith("ap") || name.startsWith("dummy")) {
                 if (own == null) own = f[1];
             } else if (f[1].startsWith("192.168.")) {
                 return f[1];

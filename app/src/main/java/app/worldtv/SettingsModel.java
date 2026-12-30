@@ -23,9 +23,11 @@ final class SettingsModel {
         private Consumer<String> set;
         private Runnable run;
         private Supplier<Boolean> available = () -> true;
+        private Supplier<Boolean> work;
         private Supplier<Boolean> onTv = () -> false;
+        private Supplier<Boolean> shown = () -> true;
         private boolean confirm, appOnly;
-        private String link;
+        private String link, page;
         private Supplier<String[]> notes; // title, text, title, text…: read as they are now
 
         private Row(String id, String title, Supplier<String> desc, boolean heading) {
@@ -43,6 +45,12 @@ final class SettingsModel {
             return this;
         }
 
+        /** What the website runs instead, away from the screen's thread. @param work tells whether it was done */
+        Row works(Supplier<Boolean> work) {
+            this.work = work;
+            return this;
+        }
+
         /** Asks first, and can't be pressed while there is nothing to clear. */
         Row clears(Supplier<Boolean> available, Runnable clear) {
             this.available = available;
@@ -57,14 +65,25 @@ final class SettingsModel {
             return this;
         }
 
+        /** Only there while the setting it is about is on. */
+        void onlyWhile(Supplier<Boolean> on) {
+            shown = on;
+        }
+
         /** Of no use on the website itself, or there already. */
-        void appOnly() {
+        Row appOnly() {
             appOnly = true;
+            return this;
         }
 
         /** A page on the internet: the TV shows its address, the website links to it. */
         void link(String url) {
             link = url;
+        }
+
+        /** A page of the website: the TV shows how to open it, the website goes there itself. */
+        void page(String hash) {
+            page = hash;
         }
 
         private JSONObject json() throws JSONException {
@@ -78,6 +97,7 @@ final class SettingsModel {
             if (heading) return o.put("type", "heading");
             o.put("id", id).put("desc", desc.get());
             if (link != null) return o.put("type", "link").put("url", link);
+            if (page != null) return o.put("type", "page").put("page", page);
             if (value != null) o.put("value", clean(value.get()));
             if (options == null) {
                 return o.put("type", "action").put("confirm", confirm).put("onTv", onTv.get()).put("available", available.get());
@@ -119,7 +139,7 @@ final class SettingsModel {
         sections.get(sections.size() - 1).setup = true;
     }
 
-    /** Something to read: titles with their text, as they are whenever asked (some can change: This TV's address). */
+    /** Something to read: titles with their text, as they are whenever asked (some can change). */
     void notes(Supplier<String[]> notes) {
         add(new Row("", "", () -> "", true)).notes = notes;
     }
@@ -149,7 +169,7 @@ final class SettingsModel {
         JSONArray out = new JSONArray();
         for (Section s : sections) {
             JSONArray rows = new JSONArray();
-            for (Row r : s.rows) if (!r.appOnly) rows.put(r.json());
+            for (Row r : s.rows) if (!r.appOnly && r.shown.get()) rows.put(r.json());
             if (rows.length() == 0 && !s.setup) continue; // all of it is only for the TV
             out.put(new JSONObject().put("icon", s.icon).put("title", s.title).put("setup", s.setup).put("rows", rows));
         }
@@ -159,7 +179,7 @@ final class SettingsModel {
     /** @return false for a setting or value that isn't offered */
     boolean set(String id, String value) {
         Row r = find(id);
-        if (r == null || r.options == null) return false;
+        if (r == null || r.appOnly || r.options == null || !r.shown.get()) return false; // as json() lists them
         for (String[] o : r.options.get()) {
             if (!o[0].equals(value)) continue;
             if (!value.equals(r.get.get())) r.set.accept(value);
@@ -169,9 +189,20 @@ final class SettingsModel {
     }
 
     boolean run(String id) {
-        Row r = find(id);
-        if (r == null || r.run == null || r.appOnly || r.link != null || r.options != null || !r.available.get()) return false;
+        Row r = runnable(id);
+        if (r == null) return false;
         r.run.run();
         return true;
+    }
+
+    /** What an action does that takes files ({@link Row#works}), or null: it is run as the others are. */
+    Supplier<Boolean> work(String id) {
+        Row r = runnable(id);
+        return r == null ? null : r.work;
+    }
+
+    private Row runnable(String id) {
+        Row r = find(id);
+        return r == null || r.run == null || r.appOnly || r.link != null || r.page != null || r.options != null || !r.shown.get() || !r.available.get() ? null : r;
     }
 }

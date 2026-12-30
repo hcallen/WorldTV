@@ -168,19 +168,53 @@ final class TvSync {
         return c;
     }
 
+    /** The most addresses looked at: on a larger network, the nearest ones. */
+    static final int MOST_ADDRESSES = 512;
+
     /**
-     * Looks at every address next to this TV's, up to 64 at a time (about 2 seconds).
+     * The addresses to look for other TVs at: those of this TV's own network, the nearest to it first, without the
+     * network's own two (its first and its last).
+     *
+     * @param prefix how many bits of the address are the network's
+     * @param recent addresses where TVs were found before, tried first
+     */
+    static Set<String> nearby(String self, int prefix, List<String> recent) {
+        Set<String> order = new LinkedHashSet<>();
+        if (!isIpv4(self) || prefix <= 0 || prefix > 31) return order;
+        long own = number(self), size = 1L << (32 - prefix), first = own / size * size, last = first + size - 1;
+        if (prefix < 31) { // of two addresses, both are a device's
+            first++;
+            last--;
+        }
+        for (String ip : recent) {
+            if (order.size() < MOST_ADDRESSES && isIpv4(ip) && number(ip) >= first && number(ip) <= last && number(ip) != own) order.add(address(number(ip)));
+        }
+        for (long away = 1; order.size() < MOST_ADDRESSES && (own - away >= first || own + away <= last); away++) {
+            if (own + away <= last) order.add(address(own + away));
+            if (own - away >= first && order.size() < MOST_ADDRESSES) order.add(address(own - away));
+        }
+        return order;
+    }
+
+    private static long number(String ip) {
+        long n = 0;
+        for (String part : ip.split("\\.")) n = n << 8 | Integer.parseInt(part);
+        return n;
+    }
+
+    private static String address(long number) {
+        return (number >> 24) + "." + (number >> 16 & 255) + "." + (number >> 8 & 255) + "." + (number & 255);
+    }
+
+    /**
+     * Looks at the addresses next to this TV's, up to 64 at a time (about 2 seconds, 4 on a larger network).
      *
      * @param recent addresses where TVs were found before, tried first
      */
     static List<Peer> scan(String self, List<String> recent, int port) {
         List<Peer> found = new ArrayList<>();
-        if (!isIpv4(self)) return found;
-        String prefix = self.substring(0, self.lastIndexOf('.') + 1);
-        Set<String> order = new LinkedHashSet<>();
-        for (String ip : recent) if (isIpv4(ip) && ip.startsWith(prefix)) order.add(ip);
-        for (int i = 1; i <= 254; i++) order.add(prefix + i);
-        order.remove(self);
+        Set<String> order = nearby(self, prefix(self), recent);
+        if (order.isEmpty()) return found;
         ExecutorService pool = Executors.newFixedThreadPool(64);
         List<Future<Peer>> tasks = new ArrayList<>(order.size());
         for (String ip : order) tasks.add(pool.submit(() -> probe(ip, port)));
@@ -262,13 +296,28 @@ final class TvSync {
         try {
             NetworkInterface at = NetworkInterface.getByInetAddress(own);
             if (at == null) return false;
-            for (InterfaceAddress a : at.getInterfaceAddresses()) {
-                if (own.equals(a.getAddress()) && maySync(from, own, at.getName(), a.getNetworkPrefixLength())) return true;
-            }
+            return maySync(from, own, at.getName(), prefix(at, own));
         } catch (IOException notTold) {
-            // can't be told: not taken
+            return false; // can't be told: not taken
         }
-        return false;
+    }
+
+    /** How many bits of an address of this TV's are its network's; 0: not told. */
+    private static int prefix(NetworkInterface at, InetAddress own) {
+        for (InterfaceAddress a : at.getInterfaceAddresses()) if (own.equals(a.getAddress())) return a.getNetworkPrefixLength();
+        return 0;
+    }
+
+    /** The same, for an address as text. */
+    private static int prefix(String self) {
+        if (!isIpv4(self)) return 0;
+        try {
+            InetAddress own = InetAddress.getByName(self);
+            NetworkInterface at = NetworkInterface.getByInetAddress(own);
+            return at == null ? 0 : prefix(at, own);
+        } catch (IOException notTold) {
+            return 0;
+        }
     }
 
     /** The same, with the name of the network interface that has {@code own}, and the size of its network. */

@@ -51,11 +51,12 @@ public class AboutSourcesTest {
                 for (android.text.style.StyleSpan b : warning.getSpans(0, warning.length(), android.text.style.StyleSpan.class)) {
                     bold.add(warning.subSequence(warning.getSpanStart(b), warning.getSpanEnd(b)).toString());
                 }
-                assertEquals(java.util.Arrays.asList("people on your network", "change your settings", "shared or public Wi-Fi"), bold);
+                assertEquals(java.util.Arrays.asList("People on your network", "change your settings", "see your viewing history", "strongly recommended", "shared or public Wi-Fi"), bold);
                 assertTrue("the marks show: " + warning, !warning.toString().contains("*"));
                 Reach.call(a, "focusSettingsRow", 0);
             });
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            Reach.waitFor(scenario, a -> ((java.util.List<?>) Reach.call(a, "sectionRows")).size() == 3); // a busy TV takes the key a little later
             scenario.onActivity(a -> {
                 java.util.List<?> rows = (java.util.List<?>) Reach.call(a, "sectionRows");
                 assertEquals("turned on, its code and address are there", 3, rows.size());
@@ -112,12 +113,12 @@ public class AboutSourcesTest {
                 int about = ((java.util.List<?>) Reach.field(a, "settingsSections")).size() - 1;
                 ((View) ((java.util.List<?>) Reach.field(a, "settingsNavItems")).get(about)).requestFocus();
                 java.util.List<?> rows = (java.util.List<?>) Reach.call(a, "sectionRows");
-                Reach.call(a, "focusSettingsRow", rows.size() - 1);
+                Reach.call(a, "focusSettingsRow", rows.size() - 2); // Read the licenses is after it
             });
             View row = Reach.read(scenario, a -> a.getCurrentFocus());
             java.util.ArrayList<View> named = new java.util.ArrayList<>();
             row.findViewsWithText(named, "WorldTV on GitHub", View.FIND_VIEWS_WITH_TEXT);
-            assertEquals("the last setting of About & updates isn't GitHub's", 1, named.size());
+            assertEquals("the setting above the notes isn't GitHub's", 1, named.size());
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("its page didn't open", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "backupOverlay")).isShown()));
             scenario.onActivity(a -> {
@@ -149,11 +150,14 @@ public class AboutSourcesTest {
                 SettingsModel model = (SettingsModel) Reach.field(a, "settingsModel");
                 try {
                     JSONArray sections = model.json(), rows = sections.getJSONObject(sections.length() - 1).getJSONArray("rows");
-                    JSONObject link = null;
-                    for (int i = 0; i < rows.length(); i++) if ("link".equals(rows.getJSONObject(i).getString("type"))) link = rows.getJSONObject(i);
-                    assertEquals(repo, link == null ? null : link.getString("url"));
-                    assertEquals("WorldTV on GitHub", link.getString("title"));
-                    assertEquals("the website opened the TV's page", false, model.run(link.getString("id")));
+                    java.util.Map<String, String> links = new java.util.LinkedHashMap<>();
+                    for (int i = 0; i < rows.length(); i++) {
+                        JSONObject link = rows.getJSONObject(i);
+                        if (!"link".equals(link.getString("type"))) continue;
+                        links.put(link.getString("title"), link.getString("url"));
+                        assertEquals("the website opened the TV's page", false, model.run(link.getString("id")));
+                    }
+                    assertEquals("{WorldTV on GitHub=" + repo + ", Read the licenses=/worldtv/licenses}", links.toString());
                 } catch (org.json.JSONException e) {
                     throw new AssertionError(e);
                 }
@@ -162,34 +166,35 @@ public class AboutSourcesTest {
     }
 
     /**
-     * Owner (2026-12-28): "move everything … under "Backup & sync" to be under "Data" and rename "Data" back to "Sync &
-     * data"": one section on the website, the one its own syncing and backups are shown in, so the app's row that
-     * finds other TVs isn't there as well.
+     * Owner (2026-12-29): a Backup & sync section. The website shows its own syncing and
+     * backups in the first, so the app's row that finds other TVs isn't there as well.
      */
     @Test
-    public void theWebsiteHasSyncingAndBackupsInSyncAndData() {
+    public void theWebsiteHasSyncingAndBackupsInASectionOfTheirOwn() {
         Reach.startOnTheMenu();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> {
                 SettingsModel model = (SettingsModel) Reach.field(a, "settingsModel");
                 try {
                     JSONArray sections = model.json();
-                    JSONObject data = sections.getJSONObject(sections.length() - 2);
-                    assertEquals("Sync & data", data.getString("title"));
+                    JSONObject data = sections.getJSONObject(sections.length() - 2), backup = sections.getJSONObject(sections.length() - 3);
+                    assertEquals("History & storage", data.getString("title"));
+                    assertEquals("Backup & sync", backup.getString("title"));
+                    assertEquals("the app's own row", 0, backup.getJSONArray("rows").length());
                     for (int i = 0; i < sections.length(); i++) {
-                        assertEquals("section " + i, i == sections.length() - 2, sections.getJSONObject(i).getBoolean("setup"));
+                        assertEquals("section " + i, i == sections.length() - 3, sections.getJSONObject(i).getBoolean("setup"));
                     }
                     JSONArray rows = data.getJSONArray("rows");
-                    assertEquals("Channel lists", rows.getJSONObject(0).getString("title")); // no Other TVs above it
+                    assertEquals("Clear data", rows.getJSONObject(0).getString("title"));
                     assertTrue(rows.toString(), !rows.toString().contains("Sync"));
                     assertEquals("the website started a sync on the TV", false, model.run("Sync with another TV"));
                 } catch (org.json.JSONException e) {
                     throw new AssertionError(e);
                 }
                 java.util.List<?> names = (java.util.List<?>) Reach.field(a, "settingsNavItems");
-                assertTrue(((TextView) names.get(names.size() - 3)).getContentDescription().toString().endsWith("Sync & data"));
+                assertTrue(((TextView) names.get(names.size() - 4)).getContentDescription().toString().endsWith("Backup & sync"));
                 java.util.ArrayList<View> row = new java.util.ArrayList<>();
-                ((View) ((java.util.List<?>) Reach.field(a, "settingsSections")).get(names.size() - 3))
+                ((View) ((java.util.List<?>) Reach.field(a, "settingsSections")).get(names.size() - 4))
                         .findViewsWithText(row, "Sync with another TV", View.FIND_VIEWS_WITH_TEXT);
                 assertEquals("the app's own row", 1, row.size());
                 assertTrue("the website's section isn't between them",

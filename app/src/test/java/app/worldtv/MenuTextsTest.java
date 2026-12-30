@@ -85,6 +85,52 @@ public class MenuTextsTest {
         for (String en : tables().keySet()) assertEquals("a mark without its other half: " + en, 0, all(bold, en).size() % 2);
     }
 
+    /** Settings' General isn't the category of general-interest channels, which has another word in many languages. */
+    @Test
+    public void settingsGeneralIsAWordOfItsOwn() {
+        assertEquals("General", I18n.t(I18n.GENERAL_SETTINGS));
+        try {
+            I18n.set("es");
+            assertEquals("General", I18n.t(I18n.GENERAL_SETTINGS));
+            assertEquals("Generalistas", I18n.t("General"));
+            I18n.set("zh");
+            assertEquals("通用", I18n.t(I18n.GENERAL_SETTINGS));
+        } finally {
+            I18n.set("en");
+        }
+    }
+
+    /** Start in names a side and a page the same way each time, in every language (owner, 2026-12-29: "uniformly named"). */
+    @Test
+    public void startInNamesItsPlacesAlike() {
+        for (String lang : I18n.COLUMNS) {
+            I18n.set(lang);
+            for (String side : new String[]{"TV", "Radio"}) {
+                String browse = I18n.t(side + " - Search & browse"), groups = I18n.t(side + " - Groups");
+                String start = browse.substring(0, browse.indexOf(" - ") + 3);
+                assertEquals(lang, start + I18n.t("Groups"), groups);
+            }
+            assertEquals(lang, I18n.t("TV - Groups").split(" - ")[0], I18n.t("TV - Guide").split(" - ")[0]);
+        }
+    }
+
+    /**
+     * What a setting says only at times (an update that waits, streams that failed, something to clear) is one sentence
+     * too, with no colon, semicolon or dot between parts (owner, 2026-12-29); SettingsLayoutTest reads those on screen.
+     */
+    @Test
+    public void whatSettingsSayOnlyAtTimesIsOneSentenceToo() {
+        for (String en : new String[]{"Version %s is installed and %s is available", "Last updated (%s)", "No groups", "No failed streams",
+                "Brings back channels and stations that were skipped or hidden because they failed", "Nothing played yet",
+                "Removes %d recently played channels and stations", "No recent searches", "Removes %d recent TV and radio searches"}) {
+            String[] texts = tables().get(en);
+            assertNotNull("no longer a text: " + en, texts);
+            for (int i = 0; i < texts.length; i++) {
+                assertFalse(I18n.COLUMNS[i] + ": " + texts[i], texts[i].matches("(?s).*([:;：；·।]|[.。](?=.*\\S)).*"));
+            }
+        }
+    }
+
     @Test
     public void everyTextIsInEveryLanguage() {
         List<String> missing = new ArrayList<>();
@@ -122,10 +168,15 @@ public class MenuTextsTest {
         out.put("sample: heat", heats.toArray(new String[0]));
         for (String label : new String[]{"buildSettings: c.labels", "showCaptionMenu: c.labels", "showCaptionMenu: label"}) out.put(label, captions.toArray(new String[0]));
         for (String title : new String[]{"buildSettings: c.title", "showCaptionMenu: c.title"}) out.put(title, titles.toArray(new String[0]));
+        List<String> sections = new ArrayList<>();
+        for (String[] section : MainActivity.SETTINGS_ICONS) sections.add(section[0]);
+        out.put("longestMenuName: section", sections.toArray(new String[0]));
         out.put("buildSettings: c.description", descriptions.toArray(new String[0]));
         out.put("sampleHealth: state.label", states.toArray(new String[0]));
+        out.put("buildSettings: I18n.GENERAL_SETTINGS", new String[]{I18n.GENERAL_SETTINGS});
         out.put("buildSettings: I18n.NAMES", new String[]{I18n.NAMES[0]}); // the others are each in their own language
         out.put("buildSettings: secs", new String[0]); // translated already
+        out.put("buildSettings: Diagnostics.KEEP_LABELS", new String[]{"Off"}); // the others are numbers
         out.put("buildSettings: newLabels", new String[0]); // translated already ("%d days")
         out.put("buildSettings: primeTimes", new String[0]); // times of day, written as in the menu language
         for (String sync : new String[]{"showSync: TvSync.VPN_ON", "startSync: TvSync.VPN_ON"}) out.put(sync, new String[]{TvSync.VPN_ON});
@@ -150,6 +201,13 @@ public class MenuTextsTest {
             if (!tables().containsKey(e.getKey())) missing.add(e.getKey() + " " + e.getValue());
         }
         assertEquals("texts without a translation into every language", "", String.join("\n", missing));
+        // The app itself can't read the website's own table: Delete session logs was in English in every language (found 2026-12-29).
+        for (Map.Entry<String, Set<String>> e : translatedTexts().entrySet()) {
+            Set<String> inTheApp = new TreeSet<>(e.getValue());
+            inTheApp.remove("CompanionPage");
+            if (!inTheApp.isEmpty() && !I18n.T.containsKey(e.getKey())) missing.add(e.getKey() + " " + inTheApp);
+        }
+        assertEquals("the app's texts that only the website's table has", "", String.join("\n", missing));
     }
 
     /** And nothing in the tables is left over from a text the app no longer has. */
@@ -172,7 +230,9 @@ public class MenuTextsTest {
         }
         Matcher website = CompanionPage.TEXT.matcher(CompanionPage.TEMPLATE + CompanionPage.OFF_TEMPLATE);
         while (website.find()) out.computeIfAbsent(website.group(1), t -> new TreeSet<>()).add("CompanionPage");
-        return out;
+        Map<String, Set<String>> found = out;
+        found.remove("WorldTV"); // its name, the same in every language
+        return found;
     }
 
     /** The tests above are worth what the source reader finds: every way a text reaches I18n, and only texts shown. */
@@ -242,6 +302,7 @@ public class MenuTextsTest {
         I18n.set("en");
         assertEquals("News / Woman", Channel.listFromJson(saved).get(0).tags);
         assertEquals("as older versions saved them", "News / Sports / Something else", I18n.savedCategories("Notizie, Sport, Something else"));
+        assertEquals("the word for Classic was another one until 2026.12.14", "News / Classic / Classic", I18n.savedCategories("ニュース / クラシック / 클래식"));
         assertEquals("", I18n.savedCategories(""));
     }
 
@@ -266,6 +327,36 @@ public class MenuTextsTest {
         assertEquals("366 天", StreamHealth.delay(366L * 86_400_000));
     }
 
+    /** Owner (2026-12-29): a page the QR code opens is also told how to get to by hand, in steps as Sidestream has them. */
+    @Test
+    public void howToGetToAPageOfTheWebsiteIsToldInSteps() {
+        assertEquals(java.util.Arrays.asList("Keep WorldTV open on this TV", "Scan the QR code with a phone or open the address above in a web browser",
+                "Enter the code above if the website asks for it", "Select “Diagnostics” in the website's menu"),
+                MainActivity.websiteSteps("Diagnostics", true));
+        List<String> backup = MainActivity.websiteSteps("Backup & sync", false);
+        assertEquals("no code to enter", 5, backup.size());
+        assertEquals("Select “Download a backup” to save a backup", backup.get(3));
+        assertEquals("Select “Choose file” and then “Upload and restore” to restore a backup", backup.get(4));
+        for (String code : I18n.CODES) {
+            I18n.set(code);
+            String page = CompanionPage.html();
+            for (String name : new String[]{"Diagnostics", "Download a backup", "Choose file", "Upload and restore"}) {
+                assertTrue(code + ": not on the website: " + name, page.contains(">" + I18nWebsite.t(name).replace("&", "&amp;").replace("'", "&#39;") + "<"));
+            }
+            List<String> told = MainActivity.websiteSteps("Backup & sync", true);
+            assertTrue(code + ": " + told, told.get(4).contains(I18nWebsite.t("Download a backup")) && told.get(5).contains(I18nWebsite.t("Upload and restore")));
+            for (String step : told) assertFalse(code + ": " + step, step.matches(".*[,;:،，、].*") || step.contains("%"));
+        }
+    }
+
+    /** Owner (2026-12-29): the open menu takes the room its longest name needs and no more, within limits. */
+    @Test
+    public void theMenuIsAsWideAsItsLongestName() {
+        assertEquals("short names", 236, MainActivity.leftOpenDp(120));
+        assertEquals("the name, 26 dp at each side and 4 to spare", 256, MainActivity.leftOpenDp(199.4f));
+        assertEquals("a very long name scrolls by", 298, MainActivity.leftOpenDp(300));
+    }
+
     /**
      * What is said of a channel that can't be played goes by why (owner, 2026-12-28): one that failed may be offline
      * or blocked; one given up at the limit took too long, with where to give it longer, named as Settings names it
@@ -279,9 +370,9 @@ public class MenuTextsTest {
                 MainActivity.failedText(false, false, false, 15, false));
         assertEquals("This station isn't working right now.\nIt may be offline or blocked in your region." + next,
                 MainActivity.failedText(true, false, false, 15, true));
-        assertEquals("given up at the limit: nothing about being offline", "This channel took too long to load.\nTo wait longer, see " + path + still,
+        assertEquals("given up at the limit: nothing about being offline", "This channel took too long to load.\nSee " + path + " to wait longer" + still,
                 MainActivity.failedText(false, false, true, 15, false));
-        assertEquals("This station took too long to load.\nTo wait longer, see " + path + still + next, MainActivity.failedText(true, false, true, 25, true));
+        assertEquals("This station took too long to load.\nSee " + path + " to wait longer" + still + next, MainActivity.failedText(true, false, true, 25, true));
         assertEquals("at its longest there is nothing longer to choose", "This channel took too long to load." + next,
                 MainActivity.failedText(false, false, true, 40, true));
         for (boolean slow : new boolean[]{false, true}) {
@@ -289,7 +380,7 @@ public class MenuTextsTest {
         }
         I18n.set("de");
         assertEquals("Dieser Sender hat zu lange zum Laden gebraucht.\n"
-                + "Um länger zu warten, siehe ⚙ Einstellungen → Wiedergabe → Stream aufgeben nach\n\n"
+                + "Längere Wartezeit unter ⚙ Einstellungen → Wiedergabe → Stream aufgeben nach\n\n"
                 + "Auch nach dem Anpassen der Einstellungen funktioniert es evtl. nicht.", MainActivity.failedText(false, false, true, 10, false));
     }
 
@@ -532,11 +623,38 @@ public class MenuTextsTest {
             for (String code : I18n.CODES) {
                 if (code.equals("auto")) continue;
                 I18n.set(code);
-                String text = I18n.t("Copy your setup to or from another TV on your home network. You'll need to select Allow on the other TV");
-                assertTrue(code + ": " + text, text.contains(I18n.t("Allow")));
+                String text = I18n.t("Copy your setup to or from another TV on your home network. Turn on the other TV and open WorldTV. Select Allow on that TV when asked.");
+                assertTrue(code + ": " + text, text.contains(I18n.t("Allow")) && text.contains("WorldTV")); // and that WorldTV is open there (owner, the same day)
             }
         } finally {
             I18n.set("en");
+        }
+    }
+
+    /**
+     * Owner (2026-12-29): "don't use commas in settings descriptions or instructions", then "worry about all of them if they
+     * don't need a comma": German, Greek and Chinese keep the few their grammar asks for. SettingsLayoutTest reads those on screen.
+     */
+    @Test
+    public void instructionsHaveNoCommas() {
+        Map<String, String[]> all = tables();
+        for (String en : new String[]{
+                "Turn on the companion website on this TV:",
+                "Copy your setup to or from another TV on your home network. Turn on the other TV and open WorldTV. Select Allow on that TV when asked.",
+                "Check the internet connection and select “Refresh channel list”.",
+                "Choose which setup to keep and select Allow on the other TV.",
+                "Turn it on on the TV:",
+                "Too many wrong codes. Wait a minute and try again.",
+                "Open this address in a web browser. It works whenever WorldTV is open on this TV:",
+                "The companion website will load automatically once it's on",
+                "The TV's address may have changed if it still doesn't connect. See %s on the TV",
+                "No other TVs found. Open WorldTV on both TVs and scan again.",
+                "VPN detected. Turn off your VPN before attempting to sync.",
+                "See %s to wait longer",
+                "Saves your settings and groups and your own channels and stations. Recent and stats are saved too. Keep the file somewhere safe. It includes your own channels' links and what was watched. Links from paid services can contain your password."}) {
+            assertNotNull(en, all.get(en));
+            assertFalse(en, en.contains(","));
+            for (String text : all.get(en)) assertFalse(text, text.matches("(?s).*[,，、].*"));
         }
     }
 }

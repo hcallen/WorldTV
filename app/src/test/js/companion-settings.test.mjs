@@ -296,6 +296,44 @@ test('a row that is a link opens its page in a tab of its own, and asks nothing 
     assert.match(node.textContent, /WorldTV on GitHub.*See the source code/);
 });
 
+// Owner (2026-12-29): "I want the fields you update to look like Sidestream's, it's more organized": one row each, what
+// it is on the left and its control last, at the right edge, whether that is a switch, a list, a button or a link.
+test('every setting is one row with its words first and its control last', () => {
+    const {globals: browser} = fakePage({fetch: () => new Promise(() => {})});
+    const onOff = [['on', 'On'], ['off', 'Off']], more = [['5', '5'], ['10', '10'], ['20', '20']];
+    for (const [tag, row] of [['INPUT', {type: 'choice', options: onOff, now: 'on'}], ['SELECT', {type: 'choice', options: more, now: '5'}],
+        ['BUTTON', {type: 'action', value: 'Clear', available: true}], ['BUTTON', {type: 'page', page: '#diagnostics'}], ['A', {type: 'link', url: 'https://example.org'}]]) {
+        const {node} = browser.rowNode({id: 'x', title: 'Name', desc: 'What it does', ...row}, 0);
+        assert.match(node.className, /^set\b/, tag);
+        assert.equal(node.children.length, 2, tag);
+        assert.match(node.children[0].textContent, /Name.*What it does/, tag);
+        assert.equal(node.children[1].tagName, tag);
+        assert.equal(node.children[1].dataset.id, 'x', tag);
+        if (tag === 'INPUT') assert.ok(node.tagName === 'LABEL' && node.children[1].className === 'sw' && node.children[1].checked, 'a switch, pressed anywhere on its row');
+    }
+});
+
+// Owner (2026-12-29): the licenses are a link too, to a page of the TV's own.
+test('Read the licenses links to the text on the TV by its name', () => {
+    const {globals: browser} = fakePage({fetch: () => new Promise(() => {})});
+    const {node} = browser.rowNode({type: 'link', id: 'Read the licenses', title: 'Read the licenses', desc: 'All', url: '/worldtv/licenses'}, 0);
+    const link = node.querySelector('a');
+    assert.equal(link.href, '/worldtv/licenses');
+    assert.equal(link.textContent, '↗');
+    assert.equal(link.attributes['aria-labelledby'], 'r0'); // said by its name
+});
+
+// Owner (2026-12-29): History & storage has the app's rows. View diagnostics goes to the website's own page.
+test("a row about one of the website's pages goes to it, and asks nothing of the TV", () => {
+    const asked = [], {globals: browser} = fakePage({fetch: path => (asked.push(path), new Promise(() => {}))});
+    const before = asked.length;
+    const {node} = browser.rowNode({type: 'page', id: 'View diagnostics', title: 'View diagnostics', desc: 'See them', page: '#diagnostics'}, 0);
+    node.querySelector('button').onclick();
+    assert.equal(browser.location.hash, '#diagnostics');
+    assert.equal(asked.length, before);
+    assert.match(node.textContent, /View diagnostics.*See them/);
+});
+
 // Owner (2026-12-28): the website is in the TV's menu language. The TV writes the page in it, so another one means the page anew.
 test('the page is loaded again when the TV has another menu language, and only then', async () => {
     const names = {}, {globals: browser, log} = fakePage({fetch: tv(names), hash: '#settings-0'});
@@ -409,13 +447,13 @@ test('the file buttons are the page\'s own, in its language, and name the file c
     assert.equal(added('list-name').textContent, 'No file chosen');
 });
 
-// Owner (2026-12-28): what was the page Backup & sync is in the settings' Sync & data, and nowhere else.
-test('syncing and backups are shown in Sync & data only, also from an old link', async () => {
-    const good = tv(), sections = [{icon: '', title: 'Playback', setup: false, rows: []}, {icon: '', title: 'Sync & data', setup: true, rows: []}];
+// Owner (2026-12-29): syncing and backups are in the settings' Backup & sync, and nowhere else.
+test('syncing and backups are shown in Backup & sync only, also from an old link', async () => {
+    const good = tv(), sections = [{icon: '', title: 'Playback', setup: false, rows: []}, {icon: '', title: 'Backup & sync', setup: true, rows: []}, {icon: '', title: 'History & storage', setup: false, rows: []}];
     const fetch = (path, options) => path === '/worldtv/settings.json'
         ? Promise.resolve({ok: true, status: 200, json: async () => ({rev: 1, lang: 'en', sections})}) : good(path, options);
     assert.doesNotMatch(page, /href='#backup'/);
-    for (const [hash, shown, title] of [['#settings-0', false, 'Playback'], ['#settings-1', true, 'Sync & data'], ['#backup', true, 'Sync & data']]) {
+    for (const [hash, shown, title] of [['#settings-0', false, 'Playback'], ['#settings-1', true, 'Backup & sync'], ['#settings-2', false, 'History & storage'], ['#backup', true, 'Backup & sync']]) {
         const {$} = fakePage({fetch, hash});
         $('setup').hidden = true; // as the page says it
         await settled();

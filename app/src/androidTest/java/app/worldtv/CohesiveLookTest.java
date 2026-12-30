@@ -168,7 +168,7 @@ public class CohesiveLookTest {
         }
     }
 
-    /** Settings, Stats and the companion website's page have titles of one size, and Settings' sections head their rows like a list. */
+    /** Settings, Stats and the companion website's page have titles of one size. */
     @Test
     public void pageTitlesAndHeadingsAreOneSize() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -180,19 +180,161 @@ public class CohesiveLookTest {
                 TextView stats = (TextView) ((ViewGroup) Reach.field(a, "statsCol")).getChildAt(0);
                 String statsLook = Reach.look(stats);
                 Reach.call(a, "hideStats");
-                @SuppressWarnings("unchecked")
-                TextView section = (TextView) ((List<LinearLayout>) Reach.field(a, "settingsSections")).get(0).getChildAt(0);
-                TextView list = (TextView) Reach.field(a, "middleTitle");
-                seen.set("settings " + Reach.look(settings) + "; stats " + statsLook + "; companion " + Reach.look(companion)
-                        + " | section " + Reach.look(section) + " #" + Integer.toHexString(section.getCurrentTextColor())
-                        + "; list " + Reach.look(list) + " #" + Integer.toHexString(list.getCurrentTextColor()));
+                seen.set("settings " + Reach.look(settings) + "; stats " + statsLook + "; companion " + Reach.look(companion));
             });
-            String[] parts = seen.get().split(" \\| ");
-            String title = parts[0].split("; ")[0].substring("settings ".length());
-            String heading = parts[1].split("; ")[1].substring("list ".length());
-            assertEquals("settings " + title + "; stats " + title + "; companion " + title + " | section " + heading + "; list " + heading,
-                    seen.get());
+            String title = seen.get().split("; ")[0].substring("settings ".length());
+            assertEquals("settings " + title + "; stats " + title + "; companion " + title, seen.get());
         }
+    }
+
+    /** Owner (2026-12-29): "use the same fonts as sidestream on the menus", in the same sizes: Settings and the left menu. */
+    @Test
+    public void menusAndSettingsAreLetteredAsInSidestream() {
+        Reach.startOnTheMenu();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.opened(scenario);
+            // As wide as its longest name needs: no name of the open menu is cut off.
+            assertTrue("a menu entry is cut off", Reach.waitFor(scenario, a -> {
+                ViewGroup menu = Reach.leftMenu(a);
+                for (int i = 0; i < menu.getChildCount(); i++) {
+                    TextView t = Reach.menuLabel(menu.getChildAt(i));
+                    if (!t.getText().toString().contains("  ") || !fits(t)) return false;
+                }
+                return menu.getChildCount() > 8;
+            }));
+            scenario.onActivity(a -> {
+                Reach.call(a, "showSettings");
+                assertEquals("a left menu entry", sp(a, 17, "bold"), Reach.look(Reach.menuLabel(Reach.leftMenu(a).getChildAt(0))));
+                @SuppressWarnings("unchecked")
+                TextView entry = ((List<TextView>) Reach.field(a, "settingsNavItems")).get(0);
+                assertEquals("a section's entry", sp(a, 17, "bold"), Reach.look(entry));
+                Reach.call(a, "foldSettingsSide", false);
+                int name = entry.getText().toString().indexOf("  ");
+                assertEquals("its icon and the room after it", 32 * a.getResources().getDisplayMetrics().density,
+                        android.text.Layout.getDesiredWidth(entry.getText(), 0, name, entry.getPaint()), 1.5f);
+                @SuppressWarnings("unchecked")
+                LinearLayout section = ((List<LinearLayout>) Reach.field(a, "settingsSections")).get(0);
+                assertEquals("the section's title", sp(a, 26, "bold"), Reach.look((TextView) section.getChildAt(0)));
+                @SuppressWarnings("unchecked")
+                ViewGroup row = (ViewGroup) ((List<View>) Reach.field(a, "settingsFocusRows")).get(0);
+                ViewGroup texts = (ViewGroup) row.getChildAt(0);
+                assertEquals("a setting's name", sp(a, 17, "bold"), Reach.look((TextView) texts.getChildAt(0)));
+                assertEquals("what it does", sp(a, 13, "regular"), Reach.look((TextView) texts.getChildAt(1)));
+                assertEquals("its value", sp(a, 16, "bold"), Reach.look((TextView) row.getChildAt(row.getChildCount() - 1)));
+            });
+            assertTrue("a section's name is cut off", Reach.waitFor(scenario, a -> {
+                for (Object item : (List<?>) Reach.field(a, "settingsNavItems")) {
+                    if (!fits((TextView) item)) return false;
+                }
+                return true;
+            }));
+        }
+    }
+
+    /** Owner (2026-12-29): "try to make the left pane and setting sub-pane the same width": the panes, and the entries in them. */
+    @Test
+    public void theMenuAndTheSectionsAreAsWide() {
+        Reach.startOnTheMenu();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.opened(scenario);
+            assertTrue("the menu isn't open", Reach.waitFor(scenario, a -> Reach.leftMenu(a).getChildCount() > 8 && !(boolean) Reach.field(a, "leftCollapsed")));
+            String menu = Reach.waitForQuiet(() -> Reach.read(scenario, a -> place((View) Reach.field(a, "leftPane"), Reach.leftMenu(a).getChildAt(1))), 300, 5_000);
+            scenario.onActivity(a -> Reach.call(a, "showSettings"));
+            String sections = Reach.waitForQuiet(() -> Reach.read(scenario, a -> place((View) Reach.field(a, "settingsSide"), (View) ((List<?>) Reach.field(a, "settingsNavItems")).get(1))), 300, 5_000);
+            assertEquals(menu, sections);
+        }
+    }
+
+    /** A pane's width, and where in it an entry is. */
+    private static String place(View pane, View entry) {
+        int[] at = new int[2], in = new int[2];
+        pane.getLocationOnScreen(at);
+        entry.getLocationOnScreen(in);
+        return pane.getWidth() + " wide, its entries " + entry.getWidth() + " at " + (in[0] - at[0]);
+    }
+
+    /** Owner (2026-12-29): folded, what is left of the TV / Radio switch is a circle, and the entries below stay level. */
+    @Test
+    public void theFoldedSwitchIsACircle() {
+        Reach.startOnTheMenu();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.opened(scenario);
+            int open = Reach.read(scenario, a -> Reach.leftMenu(a).getTop());
+            for (boolean radio : new boolean[]{false, true}) {
+                scenario.onActivity(a -> {
+                    Reach.call(a, "switchMode", radio); // out of Settings again
+                    Reach.call(a, "showSettings"); // beside the folded menu
+                });
+                assertTrue("the menu isn't folded", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "leftCollapsed")));
+                String size = Reach.waitForQuiet(() -> Reach.read(scenario, a -> {
+                    View b = (View) Reach.field(a, radio ? "modeRadio" : "modeTv"), tray = (View) b.getParent();
+                    return b.getWidth() + "x" + b.getHeight() + " in " + tray.getWidth() + "x" + tray.getHeight();
+                }), 300, 5_000);
+                assertTrue(size, size.matches("(\\d+)x\\1 in (\\d+)x\\2") && !size.startsWith("0"));
+                assertEquals("the entries moved", open, (int) Reach.read(scenario, a -> Reach.leftMenu(a).getTop()));
+            }
+        }
+    }
+
+    /** Owner (2026-12-29): "make sure the new menus work fine with longer languages": all of every name is there. */
+    @Test
+    public void everyMenuNameFitsInEveryLanguage() {
+        Runnable back = Reach.keep(Reach.prefs("worldtv"), "set_lang");
+        Reach.startOnTheMenu();
+        List<String> cut = new java.util.ArrayList<>();
+        try {
+            for (String language : I18n.CODES) {
+                if (language.equals("auto")) continue;
+                Reach.prefs("worldtv").edit().putString("set_lang", language).commit();
+                try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                    Reach.opened(scenario);
+                    for (boolean radio : new boolean[]{false, true}) {
+                        scenario.onActivity(a -> Reach.call(a, "switchMode", radio));
+                        String last = Reach.onMain(() -> Group.menu(radio).get(Group.menu(radio).size() - 1).label);
+                        assertTrue(language + ": the menu isn't open", Reach.waitFor(scenario, a -> {
+                            ListView menu = Reach.leftMenu(a);
+                            View row = menu.getChildAt(menu.getChildCount() - 1);
+                            return row != null && row.getWidth() > 0 && !row.isLayoutRequested() && Reach.menuLabel(row).getText().toString().equals(last);
+                        }));
+                        scenario.onActivity(a -> {
+                            ListView menu = Reach.leftMenu(a);
+                            for (int i = 0; i < menu.getChildCount(); i++) {
+                                View row = menu.getChildAt(i);
+                                for (TextView t : new TextView[]{Reach.menuLabel(row), Reach.menuNote(row)}) {
+                                    if (t.getVisibility() == View.VISIBLE && !fits(t)) cut.add(language + ": " + t.getText());
+                                }
+                            }
+                            for (String mode : new String[]{"modeTv", "modeRadio"}) {
+                                TextView t = (TextView) Reach.field(a, mode);
+                                if (!fits(t)) cut.add(language + ": " + t.getText());
+                            }
+                        });
+                    }
+                    scenario.onActivity(a -> {
+                        Reach.call(a, "showSettings");
+                        Reach.call(a, "foldSettingsSide", false);
+                    });
+                    assertTrue(language + ": Settings isn't laid out", Reach.waitFor(scenario, a -> {
+                        TextView t = (TextView) ((List<?>) Reach.field(a, "settingsNavItems")).get(0);
+                        return t.getWidth() > 0 && !t.isLayoutRequested() && t.getText().toString().contains("  ");
+                    }));
+                    scenario.onActivity(a -> {
+                        for (Object o : (List<?>) Reach.field(a, "settingsNavItems")) if (!fits((TextView) o)) cut.add(language + ": " + ((TextView) o).getText());
+                    });
+                }
+            }
+        } finally {
+            back.run();
+        }
+        assertEquals("names that are cut off", java.util.Collections.emptyList(), cut);
+    }
+
+    private static boolean fits(TextView t) {
+        return android.text.Layout.getDesiredWidth(t.getText(), t.getPaint()) <= t.getWidth() - t.getPaddingLeft() - t.getPaddingRight();
+    }
+
+    private static String sp(MainActivity a, int size, String weight) {
+        return android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, size, a.getResources().getDisplayMetrics()) + " px " + weight;
     }
 
     /** The small capitals over rows are one size and spacing in Settings, Stats and on the globe. */

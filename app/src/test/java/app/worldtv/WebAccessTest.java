@@ -115,7 +115,7 @@ public class WebAccessTest {
         BackupServer server = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), null, null);
         int port = server.start(0);
         try {
-            for (String path : new String[]{"/status", "/backup.json", "/settings.json", "/unlock"}) {
+            for (String path : new String[]{"/status", "/backup.json", "/settings.json", "/unlock", "/licenses"}) {
                 assertTrue("off at first: " + path, ask(port, "GET /worldtv" + path, "", "").startsWith("HTTP/1.1 404"));
             }
             assertTrue(ask(port, "POST /worldtv/unlock", "", "{\"code\":\"" + server.webAccess.code + "\"}").startsWith("HTTP/1.1 404"));
@@ -127,11 +127,15 @@ public class WebAccessTest {
             assertTrue("turned on, it asks for the code", ask(port, "GET /worldtv/status", "", "").startsWith("HTTP/1.1 401"));
             assertTrue(ask(port, "GET /worldtv", "", "").contains("id='unlock'"));
             for (String path : new String[]{"GET /status", "GET /backup.json", "GET /diagnostics.txt", "GET /diagnostics.json", "GET /stats.json",
-                    "GET /settings.json", "GET /channels.json", "POST /restore", "POST /diagnostics/clear", "POST /settings/set", "POST /settings/run",
+                    "GET /settings.json", "GET /channels.json", "POST /restore", "POST /diagnostics/clear/sessions", "POST /diagnostics/clear/crashes", "POST /settings/set", "POST /settings/run",
                     "POST /channels/add", "POST /channels/remove", "POST /sync/find", "POST /sync/copy", "POST /sync/cancel"}) {
                 String answer = ask(port, path.replace(" ", " /worldtv"), "", path.startsWith("POST") ? "{}" : "");
                 assertTrue(path + ": " + answer, answer.startsWith("HTTP/1.1 401"));
             }
+            server.files = path -> new java.io.FileInputStream("src/main/assets/" + path);
+            String licenses = ask(port, "GET /worldtv/licenses", "", ""); // public, and nothing of this TV
+            assertTrue(licenses.substring(0, 200), licenses.startsWith("HTTP/1.1 200") && licenses.contains("Content-Type: text/plain"));
+            for (String part : new String[]{"PolyForm Noncommercial License 1.0.0", "Apache License", "GNU LESSER GENERAL PUBLIC LICENSE", "Copyright (c) Project Nayuki"}) assertTrue(part, licenses.contains(part));
             String wrong = ask(port, "POST /worldtv/unlock", "", "{\"code\":\"" + wrong(server.webAccess) + "\"}");
             assertTrue(wrong, wrong.startsWith("HTTP/1.1 401") && !wrong.contains("Set-Cookie"));
             String right = ask(port, "POST /worldtv/unlock", "", "{\"code\":\"" + server.webAccess.code + "\"}");

@@ -122,6 +122,17 @@ public class ExtraCatalogTest {
         }
     }
 
+    /** Only the web's streams can be played: rtsp, rtmp and srt ones aren't listed, nor a channel with nothing else. */
+    @Test
+    public void streamsNothingHerePlaysAreLeftOut() throws IOException {
+        write("streams.json", "[{\"channel\":\"A2CNN.al\",\"url\":\"rtsp://s.example/a2\"},{\"channel\":\"A2CNN.al\",\"url\":\"HTTPS://s.example/a2.m3u8\"},"
+                + "{\"channel\":null,\"title\":\"Only this\",\"url\":\"rtmp://s.example/only\"}]");
+        Map<String, Channel> got = load();
+        assertEquals("HTTPS://s.example/a2.m3u8", got.get("A2 CNN").sources.get(0).url);
+        for (Channel.Source s : got.get("A2 CNN").sources) assertFalse(s.url, s.url.startsWith("rtsp"));
+        assertFalse(got.containsKey("Only this"));
+    }
+
     @Test
     public void withoutIptvOrgsBlocklistNothingIsAdded() throws IOException {
         assertTrue(new File(dir, "blocklist.json").delete()); // and it can't be downloaded

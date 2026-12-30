@@ -36,7 +36,7 @@ test('streaks of one day say "1 day"', () => {
 test('Stats lists the top countries, each with its flag before its name', () => {
     const browser = page_(), box = browser.document.createElement('div'), min = 60000;
     const mode = {total: 0, week: 0, count: 0, year: 0, top: [], yearTop: []}, none = {bars: [[0, 0]], step: 15 * min};
-    browser.renderStats(box, {tv: mode, radio: mode, days: none, months: none, streak: 0, best: 0, average: 0, failures: [],
+    browser.renderStats(box, {tv: mode, radio: mode, days: none, months: none, streak: 0, best: 0, average: 0,
         data: {today: '0 B', week: '0 B', month: '0 B', total: '0 B', year: '0 B', split: ''},
         countries: [['NZ', 125 * min, '🇳🇿  New Zealand'], ['CA', 40 * min, '🇨🇦  Canada']],
         year: 2026, active: 0, yearBest: 0, busiest: '', peak: 0});
@@ -48,6 +48,7 @@ test('Stats lists the top countries, each with its flag before its name', () => 
             walk(child);
         }
     })(box);
+    assert.ok(!titles.some(t => /failed/.test(t)), 'streams that failed are listed: ' + titles.join(', ')); // owner, 2026-12-29: "not very useful"
     assert.ok(titles.includes('Top countries'), 'no Top countries among ' + titles.join(', '));
     assert.ok(!titles.some(t => t.startsWith('Countries explored')), 'Countries explored is still there');
     assert.ok(rows.some(r => r[0] === '🇳🇿  New Zealand' && r[1] === '2 h 5 min'), 'New Zealand\'s row: ' + JSON.stringify(rows));

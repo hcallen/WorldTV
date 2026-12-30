@@ -74,6 +74,15 @@ final class StallWatch {
 
     private long frozenSeen = NONE, position, pictureAt, positionAt;
     private int pictures, moved;
+    private long stoodStillMs;
+
+    /**
+     * How long nothing at all had moved, picture nor sound, when {@link #playing} last found it frozen; 0 when the
+     * sound went on behind the still picture.
+     */
+    long stoodStillMs() {
+        return stoodStillMs;
+    }
 
     /**
      * The player says it is playing, checked about once a second. A video decoder can stop while the sound goes
@@ -97,6 +106,7 @@ final class StallWatch {
         boolean stopped = now - positionAt >= FROZEN_MS;
         boolean pictureStopped = pictures >= 0 && moved >= MOVING_PICTURES && now - pictureAt >= FROZEN_MS;
         if (!stopped && !pictureStopped) return Step.WAIT;
+        stoodStillMs = stopped ? now - positionAt : 0;
         frozenSeen = NONE; // what follows is timed from here
         if (takeReload(now)) return Step.RELOAD;
         return stopped ? Step.FAIL : Step.WAIT;

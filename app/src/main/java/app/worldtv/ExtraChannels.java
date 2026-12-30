@@ -108,6 +108,7 @@ final class ExtraChannels {
     Channel add(Entry e, String prefix) {
         List<String> playable = new ArrayList<>();
         for (String u : e.urls) {
+            u = u.trim(); // as it was judged: with a space in front, what is saved wouldn't be read as an address
             if (!playable(u)) continue;
             if (urls.contains(urlKey(u))) return null; // a stream the catalog has: so it has the channel
             playable.add(u);

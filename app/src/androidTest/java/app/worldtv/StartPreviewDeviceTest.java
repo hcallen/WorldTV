@@ -15,7 +15,7 @@ import org.junit.runner.RunWith;
 
 import java.util.Collections;
 
-/** Start-up → Play the preview at start (owner, 2026-12-29: "turn off/on the playing preview for start"). */
+/** General → Play the preview at start (owner, 2026-12-29: "turn off/on the playing preview for start"). */
 @RunWith(AndroidJUnit4.class)
 public class StartPreviewDeviceTest {
     private Runnable putBack;
@@ -81,6 +81,67 @@ public class StartPreviewDeviceTest {
         assertEquals("where it was left", left, startsWith("on", "left", false));
         leavePlaying(false);
         assertEquals("in TV", left, startsWith("on", "tv", false));
+    }
+
+    /** Turned on again after a start that stayed quiet, the last channel plays at the next one (review of 2026-12-29). */
+    @Test
+    public void onAgainAfterAQuietStartTheLastChannelPlays() {
+        leavePlaying(false);
+        assertNull(startsWith("off", "left", false));
+        assertNull("the quiet start's own note starts nothing", startsWith("off", "left", false));
+        assertEquals(left, startsWith("on", "left", false));
+    }
+
+    /** A station played last isn't what a start in TV would have played: it doesn't start there later either (review of the same day). */
+    @Test
+    public void aStationPlayedLastDoesntStartInTvLater() {
+        leavePlaying(false);
+        Channel station = new Channel(true, "audit-last-station", "Played last");
+        station.sources.add(new Channel.Source("http://127.0.0.1:9/none", null, null, null, null, false));
+        try {
+            Reach.prefs("worldtv_state").edit().putString("last", station.toJsonWithStream().toString()).commit();
+        } catch (org.json.JSONException e) {
+            throw new AssertionError(e);
+        }
+        assertNull(startsWith("off", "tv", false));
+        assertNull("a radio station on TV's screen", startsWith("on", "left", false));
+    }
+
+    /** With nothing playing, the preview asks for what the side lists: it asked for a channel in Radio too. */
+    @Test
+    public void theEmptyPreviewAsksForAStationInRadio() {
+        for (boolean radio : new boolean[]{false, true}) {
+            leavePlaying(false);
+            Reach.prefs("worldtv").edit().putString("set_startPreview", "off").putString("set_startMode", radio ? "radio" : "tv").commit();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                Reach.opened(scenario);
+                scenario.onActivity(a -> {
+                    assertEquals("at the start", radio ? "Select a station" : "Select a channel", asks(a));
+                    Reach.call(a, "switchMode", !radio);
+                    assertEquals("on the other side", radio ? "Select a channel" : "Select a station", asks(a));
+                    Reach.call(a, "switchMode", radio);
+                    assertEquals("back again", radio ? "Select a station" : "Select a channel", asks(a));
+                });
+            }
+        }
+    }
+
+    private static String asks(MainActivity a) {
+        return ((android.widget.TextView) Reach.field(Reach.call(a, "active"), "status")).getText().toString();
+    }
+
+    /** Built anew after a quiet start, the screen stays quiet: nothing played before either. */
+    @Test
+    public void offAQuietStartStaysQuietWhenTheScreenIsBuiltAnew() {
+        leavePlaying(false);
+        Reach.prefs("worldtv").edit().putString("set_startPreview", "off").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.opened(scenario);
+            assertNull(Reach.read(scenario, a -> Reach.call(a, "current")));
+            scenario.recreate();
+            Reach.opened(scenario);
+            assertNull("it plays", Reach.read(scenario, a -> Reach.call(a, "current")));
+        }
     }
 
     @Test

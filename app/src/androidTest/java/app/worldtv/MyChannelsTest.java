@@ -94,7 +94,7 @@ public class MyChannelsTest {
                         });
                         assertTrue(list + " never opened", Reach.waitFor(scenario, a -> "Test own stream".equals(highlighted(a))));
                         scenario.onActivity(a -> {
-                            assertTrue("the keys: " + text(a), text(a).contains(KeyHints.lines(I18n.t("Hold OK  ·  change its groups, or remove it")).toString()));
+                            assertTrue("the keys: " + text(a), text(a).contains(KeyHints.lines(I18n.t("Hold OK  ·  change its groups or remove it")).toString()));
                             Reach.call(a, "longPressRow", position(a, "Test own stream"));
                             assertTrue("Hold OK should open its groups", (boolean) Reach.call(a, "listPickerShowing"));
                             List<String[]> items = (List<String[]>) Reach.field(a, "listPickerItems");

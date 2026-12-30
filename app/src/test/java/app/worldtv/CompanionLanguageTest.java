@@ -46,7 +46,7 @@ public class CompanionLanguageTest {
     public void whereToFindTheAddressIsNamedAsInSettings() {
         I18n.set("es");
         String where = I18n.t("Settings") + " → " + I18n.t("Companion website") + " → " + I18n.t("Open on a phone or computer");
-        assertTrue(CompanionPage.html().contains("consulta <b>" + where.replace("&", "&amp;") + "</b></li>"));
+        assertTrue(CompanionPage.html().contains("Consulta <b>" + where.replace("&", "&amp;") + "</b> en el televisor</li>"));
     }
 
     /** Nothing is left that would stay English: on the page only the app's name, and in the script no sentence. */

@@ -133,7 +133,7 @@ public class StoresTest {
 
     /**
      * A sync leaves this TV's stats as they are, and WorldTV opens anew after it with what is stored: so what was
-     * counted and not yet written is saved first, or the last minutes watched were lost with every sync.
+     * counted and not yet written is still saved then, or the last minutes watched were lost with every sync.
      */
     @Test
     public void whatWasCountedAndNotYetSavedIsKeptThroughASync() throws Exception {
@@ -142,6 +142,7 @@ public class StoresTest {
         assertFalse("saved already: nothing to check", stats.contains("stats"));
         new BackupRestore(stores, held).applySetup(new JSONObject().put("app", "WorldTV")
                 .put("settings", new JSONObject().put("set_lang", "fr")).toString());
+        held.save(); // as when WorldTV closes to open anew
         assertEquals("fr", main.getString("set_lang", null));
         assertEquals(1, new JSONObject(stats.getString("stats", "{}")).getJSONArray("ch").length());
     }

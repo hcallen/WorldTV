@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
 /**
@@ -107,16 +108,46 @@ final class RadioNames {
      * they weren't yet (never on the main thread: it waits for the answers, {@link #ALL_MS} at most).
      */
     static List<Channel> named(List<Channel> stations) {
+        return askThoseDue(stations) ? told(stations, true, false) : stations; // also one made before its stream told, for another list that was loading meanwhile
+    }
+
+    /** A list kept in memory is being gone through already ({@link #askAgain}). */
+    private static final AtomicBoolean ASKING = new AtomicBoolean();
+
+    /**
+     * Asks the streams of a list kept in memory that are due again, on a thread of its own: the list comes at once and
+     * stays as it is, and a station whose stream tells its name now is in it the next time it is opened (found by the
+     * review of 2026-12-29: a list kept for a week never asked again).
+     */
+    static void askAgain(List<Channel> stations) {
+        boolean any = false;
+        for (Channel c : stations) if (any = asks(c)) break;
+        if (!any || !ASKING.compareAndSet(false, true)) return; // nearly every list; one at a time: the others the next time
+        Util.thread(() -> {
+            try {
+                askThoseDue(stations);
+            } finally {
+                ASKING.set(false);
+            }
+        }, "station-names-again", Thread.MIN_PRIORITY, true).start();
+    }
+
+    /** Whether a station's stream is to be asked now. */
+    private static boolean asks(Channel c) {
+        return !listed(c) && !c.sources.isEmpty() && due(c);
+    }
+
+    /** Asks for the names not known yet, or due again. @return whether the list has any the directory lost */
+    private static boolean askThoseDue(List<Channel> stations) {
         boolean any = false;
         List<Channel> ask = null;
         for (Channel c : stations) {
-            if (!c.radio || !unreadable(c.name)) continue;
+            if (listed(c)) continue;
             any = true;
-            if (c.sources.isEmpty() || !due(c)) continue;
+            if (!asks(c)) continue;
             if (ask == null) ask = new ArrayList<>();
             if (ask.size() < MAX_ASKED) ask.add(c);
         }
-        if (!any) return stations; // nearly every list
         if (ask != null) {
             synchronized (TOLD) { // one list at a time: a station in two lists is asked once
                 List<Channel> still = new ArrayList<>();
@@ -124,7 +155,7 @@ final class RadioNames {
                 if (!still.isEmpty()) askAll(still);
             }
         }
-        return told(stations, true, false); // also one made before its stream told, for another list that was loading meanwhile
+        return any; // hardly any list has one
     }
 
     /**

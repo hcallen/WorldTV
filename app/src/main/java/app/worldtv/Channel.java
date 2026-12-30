@@ -346,7 +346,7 @@ public class Channel {
         StringBuilder sb = new StringBuilder();
         if (!countryName.isEmpty()) sb.append(Util.flag(country)).append(' ').append(I18n.country(country, countryName));
         // Channels saved by older versions have commas between their categories.
-        if (!tags.isEmpty()) sep(sb).append(radio && !id.startsWith("custom:") ? genres(tags) : tags.replace(", ", BETWEEN));
+        if (!tags.isEmpty()) sep(sb).append(radio && !Customs.isOwn(id) ? genres(tags) : tags.replace(", ", BETWEEN));
         return sb;
     }
 
@@ -488,7 +488,7 @@ public class Channel {
     public static Channel fromJson(JSONObject o) throws JSONException {
         String id = Util.opt(o, "id");
         JSONArray a = o.optJSONArray("sources");
-        if (id.startsWith("custom:") && id.indexOf(':', 7) >= 0 && a != null && a.length() > 0) {
+        if (Customs.isOwn(id) && id.indexOf(':', 7) >= 0 && a != null && a.length() > 0) {
             String url = Util.opt(a.getJSONObject(0), "url");
             if (!url.isEmpty()) id = Customs.streamId(url);
         }
@@ -496,7 +496,7 @@ public class Channel {
         c.country = Util.opt(o, "country");
         c.countryName = Util.opt(o, "countryName");
         c.tags = Util.opt(o, "tags");
-        if (!c.radio && !id.startsWith("custom:")) c.tags = I18n.savedCategories(c.tags); // your own channels have their own words
+        if (!c.radio && !Customs.isOwn(id)) c.tags = I18n.savedCategories(c.tags); // your own channels have their own words
         c.logo = Util.optNull(o, "logo");
         JSONArray la = o.optJSONArray("langs");
         if (la != null && la.length() > 0) {

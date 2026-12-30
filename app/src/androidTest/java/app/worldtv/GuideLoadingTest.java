@@ -67,6 +67,26 @@ public class GuideLoadingTest {
         }
     }
 
+    /** Opened with no network, the Guide went on saying that it couldn't be loaded with the network back (audit of 2026-12-29). */
+    @Test
+    public void aGuideThatCouldntBeLoadedAsksAgainByItself() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            scenario.onActivity(a -> {
+                Reach.set(Reach.field(a, "guide"), "index", null);
+                ((Map<?, ?>) Reach.field(a, "guideRefs")).clear();
+                Reach.set(a, "retryGuideIndex", SystemClock.elapsedRealtime() + 60_000); // it just failed
+                ((Runnable) Reach.field(a, "guideTick")).run();
+            });
+            SystemClock.sleep(1_500);
+            scenario.onActivity(a -> {
+                assertEquals("asked again at once", false, Reach.call(Reach.field(a, "guide"), "hasIndex"));
+                Reach.set(a, "retryGuideIndex", SystemClock.elapsedRealtime());
+                ((Runnable) Reach.field(a, "guideTick")).run();
+            });
+            assertTrue("it never came back", Reach.waitFor(scenario, a -> !((Map<?, ?>) Reach.field(a, "guideRefs")).isEmpty(), 30_000));
+        }
+    }
+
     @Test
     public void anArrivingGuideKeepsTheFiltersButANewFilterRebuildsThem() {
         try (ActivityScenario<MainActivity> scenario = openGuide()) {

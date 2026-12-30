@@ -124,4 +124,28 @@ public class SyncSetupDeviceTest {
             TvSync.allowed = rule;
         }
     }
+
+    /** What is counted between a setup coming in and WorldTV opening anew is still there afterwards. */
+    @Test
+    public void whatIsCountedWhileASetupComesInIsKept() throws Exception {
+        Runnable setupBefore = Reach.keep(Reach.prefs("worldtv"), "set_lang", "groups");
+        String key = new Channel(false, "sync-count-test", "Sync count test").key();
+        String setup = new JSONObject().put("app", "WorldTV").put("groups", new JSONArray()
+                .put(new JSONObject().put("name", "Sync count test").put("radio", false).put("channels", new JSONArray()))).toString();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Stats[] old = new Stats[1];
+            scenario.onActivity(a -> {
+                old[0] = (Stats) Reach.field(a, "stats");
+                Reach.call(a, "applySyncedBackup", setup, "Other TV");
+                // Taken on another thread; WorldTV opens anew only after this.
+                assertTrue("the setup never came in", Reach.waitUntil(() -> Reach.prefs("worldtv").getString("groups", "").contains("Sync count test"), 10_000));
+                old[0].add(new Channel(false, "sync-count-test", "Sync count test"), null, null, Stats.MINUTE);
+            });
+            assertTrue("WorldTV didn't open anew", Reach.waitFor(scenario, a -> Reach.field(a, "stats") != old[0], 20_000));
+            assertEquals(Stats.MINUTE, new Stats(Reach.statsPrefs()).msFor(key));
+        } finally {
+            setupBefore.run();
+        }
+    }
 }

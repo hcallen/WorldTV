@@ -57,7 +57,7 @@ public class LeftMenuTest {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
             assertTrue("the radio menu never loaded", Reach.waitFor(scenario, a -> {
                 ListView m = Reach.leftMenu(a);
-                return m.getCount() > 0 && ((Group) m.getItemAtPosition(m.getCount() - 4)).type == Group.POPULAR && m.getChildCount() > 0;
+                return m.getCount() > 0 && ((Group) m.getItemAtPosition(1)).type == Group.POPULAR && m.getChildCount() > 0;
             }));
             SystemClock.sleep(500);
             scenario.onActivity(a -> fit.set(fits(Reach.leftMenu(a))));
@@ -142,8 +142,8 @@ public class LeftMenuTest {
      * the settings menu like the left pane does. make sure that the two panes don't overlap eachother and look weird.
      * Also, can the icons for the two menus line up". With the highlight in a section's settings the sections are a
      * rail of their icons, as wide as the menu's, right beside it and before the settings, which get the room; back
-     * on the sections they are open with their names again. Open or folded, each section's icon is level with the
-     * menu's entry in that row.
+     * on the sections they are open with their names again. Open or folded, each section's icon is level with what
+     * is beside it in the menu: General with the TV / Radio switch (owner, 2026-12-29), the others with an entry.
      */
     @Test
     public void settingsSectionsFoldToARailOfIconsLevelWithTheMenus() {
@@ -177,9 +177,39 @@ public class LeftMenuTest {
     }
 
     /**
+     * Owner (2026-12-29): more room between the logo, the TV / Radio switch and Search & browse than between the
+     * entries, which are all equally far apart; Settings' icons stand level with the menu's, one for one.
+     */
+    @Test
+    public void theSwitchHasMoreRoomAndTheIconsOfBothPanesAreLevel() {
+        Reach.startOnTheMenu();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.opened(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showSettings"));
+            waitForSettings(scenario, nav -> nav.get(nav.size() - 1).getLayout() != null && nav.get(0).hasFocus());
+            List<List<Integer>> at = Reach.waitForQuiet(() -> Reach.read(scenario, a -> {
+                List<Integer> menu = new java.util.ArrayList<>(), sections = new java.util.ArrayList<>();
+                menu.add(Reach.place(((ViewGroup) Reach.field(a, "menuHeader")).getChildAt(0)).centerY());
+                menu.add(Reach.place((View) Reach.field(a, "modeTv")).centerY());
+                ListView list = Reach.leftMenu(a);
+                for (int i = 0; i < list.getChildCount(); i++) menu.add(Reach.place(list.getChildAt(i)).centerY());
+                for (TextView item : nav(a)) sections.add(Reach.place(item).centerY());
+                return java.util.Arrays.asList(menu, sections);
+            }), 300, 5000);
+            List<Integer> menu = at.get(0), sections = at.get(1);
+            int entries = menu.get(3) - menu.get(2);
+            for (int i = 3; i < menu.size(); i++) assertEquals("the entries: " + menu, entries, menu.get(i) - menu.get(i - 1), 1);
+            assertTrue("the logo and the switch: " + menu, menu.get(1) - menu.get(0) > entries);
+            assertTrue("the switch and the first entry: " + menu, menu.get(2) - menu.get(1) > entries);
+            for (int i = 0; i < sections.size(); i++) assertEquals("section " + i + " of " + sections + " beside " + menu, menu.get(i + 1), sections.get(i), 2);
+        }
+    }
+
+    /**
      * How the menu's rail, Settings' sections and the settings stand: whether the sections show names or icons only,
      * then "in a row, level" when each pane starts where the one before ends and every section's icon is at the
-     * height of the menu's entry in the same row and in the middle of its rail when folded; else what is wrong.
+     * height of what is beside it in the menu, the first one the TV / Radio switch (owner, 2026-12-29) and the others
+     * an entry each, and in the middle of its rail when folded; else what is wrong.
      */
     private static String settingsPanes(MainActivity a) {
         Rect menu = Reach.place((View) Reach.field(a, "leftPane")), sections = Reach.place((View) Reach.field(a, "settingsSide"));
@@ -202,7 +232,7 @@ public class LeftMenuTest {
         ListView list = Reach.leftMenu(a);
         if (list.getChildCount() < nav.size()) return out + "the menu has fewer rows than Settings has sections";
         for (int i = 0; i < nav.size(); i++) {
-            TextView entry = label(list.getChildAt(i)), item = nav.get(i);
+            TextView entry = i == 0 ? (TextView) Reach.field(a, "modeTv") : label(list.getChildAt(i - 1)), item = nav.get(i);
             int menuY = glyphMiddleY(entry), sectionY = glyphMiddleY(item);
             if (Math.abs(menuY - sectionY) > 1) return out + "section " + i + "'s icon is at " + sectionY + ", the menu's at " + menuY;
             if (iconsOnly) {

@@ -282,12 +282,6 @@ public class BrowseReviewDeviceTest {
                     assertEquals("Settings were brought up to date while closed", 0, refreshed[0]);
 
                     Reach.call(a, "showSettings");
-                    // Settings look this TV up when they open (its name and address, on a thread of their own) and
-                    // tell the website when that is new, as it is the first time: over before the check ends here,
-                    // or its news is taken for the check's (the Bedroom TV, 2026-12-26, once).
-                    for (long until = android.os.SystemClock.uptimeMillis() + 5_000; Reach.field(a, "thisTvNotedRunning") == null
-                            && android.os.SystemClock.uptimeMillis() < until; ) android.os.SystemClock.sleep(20);
-                    android.os.SystemClock.sleep(300);
                     refreshed[0] = 0;
                     website.set(false);
                     updateCheckEnds(a);

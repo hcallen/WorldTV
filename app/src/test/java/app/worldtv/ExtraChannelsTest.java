@@ -145,6 +145,17 @@ public class ExtraChannelsTest {
         assertEquals("https://other.example/kanali7.m3u8", kanali.sources.get(1).url);
     }
 
+    /** An address with spaces around it plays, and is kept without them: the saved catalog leaves out what isn't an address. */
+    @Test
+    public void anAddressIsKeptWithoutTheSpacesAroundIt() throws Exception {
+        ExtraChannels.Entry f = new ExtraChannels.Entry();
+        f.ownId = "abc";
+        f.name = "Example";
+        f.country = "al";
+        f.urls.add(" https://other.example/a.m3u8 ");
+        assertEquals("https://other.example/a.m3u8", catalog(new LinkedHashMap<>()).add(f, "famelack:").sources.get(0).url);
+    }
+
     @Test
     public void onlyStreamsThePlayerCanOpenMakeAChannel() throws Exception {
         ExtraChannels extra = catalog(new LinkedHashMap<>());

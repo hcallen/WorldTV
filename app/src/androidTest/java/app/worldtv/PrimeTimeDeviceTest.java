@@ -594,7 +594,6 @@ public class PrimeTimeDeviceTest {
             Reach.tv(scenario);
             scenario.onActivity(a -> {
                 SettingsModel website = (SettingsModel) Reach.field(a, "settingsModel");
-                assertFalse("no setting any more", under(website, "What's shown").contains("Time zones on the globe"));
                 assertFalse(website.set("globeTimes", "on"));
                 Reach.set(a, "browseCategory", "news"); // a filter in use, the US having some: Clear is there
                 Reach.call(a, "showGlobe", "US");

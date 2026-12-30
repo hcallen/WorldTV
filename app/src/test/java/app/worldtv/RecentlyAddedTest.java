@@ -629,6 +629,26 @@ public class RecentlyAddedTest {
                 && asked.get(1).contains("&fallbackseconds=" + DAY / 1000 + "&"));
     }
 
+    /** Refresh lists every 30 days: when a month has too many changes, a week's are asked for, not the month's again. */
+    @Test
+    public void aMonthsLogThatIsTooLongIsAskedForAWeekBack() throws Exception {
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < RadioRepository.MAX_CHANGES; i++) many.add(change("h" + i, "pull"));
+        String full = "[" + String.join(",", many) + "]", one = "[" + change("n1", "new") + "]";
+        stations.add(station("n1", "FR", "Nouvelle"));
+        server.close();
+        server = TestServer.start(r -> {
+            asked.add(r.path);
+            return TestServer.reply(200, "Content-Type: application/json\r\n", r.path.startsWith("/json/stations/changed")
+                    ? r.path.contains("&fallbackseconds=604800&") ? one : full : "[" + stations.get(0) + "]");
+        });
+        RadioRepository radio = new RadioRepository(null, "http://127.0.0.1:" + server.getLocalPort());
+        radio.setMaxAge(30 * DAY);
+        radio.setNewFor(14 * DAY);
+        assertEquals(Collections.singletonList("Nouvelle"), Fakes.names(radio.added()));
+        assertTrue("30 days first: " + asked, asked.get(0).contains("&fallbackseconds=2592000&"));
+    }
+
     /** A change as the directory's log has it: with its own id, by which the log is read on from it. */
     private static String change(int n, String station, String source, String at) {
         return numbered(n, change(station, source, at));

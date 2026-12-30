@@ -40,6 +40,24 @@ public class CompanionColoursTest {
         assertEquals("the app's highlight and chosen pill", "#3B82F6 #2563EB", Palette.css(Palette.ACCENT) + " " + Palette.css(Palette.PILL_ON));
     }
 
+    /** Owner (2026-12-29): the same lettering as Sidestream's. A setting's name is as bold as the menu's, what it does is not. */
+    @Test
+    public void theNamesOfTheSettingsAreAsBoldAsTheMenu() {
+        assertTrue("the menu", style("nav a").contains("font-weight:700") && style("nav a").contains("font-size:17px"));
+        assertTrue("a setting's row", style(".set").contains("font-size:16px"));
+        assertTrue("a switch's name", style(".set>div").contains("font-weight:700") && !style(".set>div").contains("var(--muted)"));
+        String chosen = style(".set .lbl"); // over a list's: a label, grey elsewhere
+        assertTrue(chosen, chosen.contains("font-weight:700") && chosen.contains("font-size:16px") && chosen.contains("color:var(--text)"));
+        assertTrue("what a setting does", style(".set p").contains("font-weight:400"));
+    }
+
+    /** The declarations of one rule. */
+    private static String style(String selector) {
+        Matcher rule = Pattern.compile("(?:^|[}\\n>])" + Pattern.quote(selector) + "\\{([^}]*)\\}").matcher(STYLES);
+        assertTrue(selector + " has a style", rule.find());
+        return rule.group(1);
+    }
+
     @Test
     public void eachColourIsWrittenOnceAndUsedByName() {
         Map<String, String> vars = variables();

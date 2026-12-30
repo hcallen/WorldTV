@@ -488,6 +488,115 @@ public class ReviewFixesDeviceTest {
         return out;
     }
 
+    /** Random asks the directory, which can take seconds: a station chosen meanwhile was replaced (audit of 2026-12-29). */
+    @Test
+    public void aStationChosenWhileRandomLooksForOneStays() throws Exception {
+        whileRandomLooks(false, a -> Reach.call(a, "play", Reach.shown(a), 3, false));
+    }
+
+    /** The same for OK on the station that plays already, which opens it in full screen (review of the same day). */
+    @Test
+    public void theStationThatPlaysOpenedWhileRandomLooksStays() throws Exception {
+        whileRandomLooks(true, a -> Reach.call(a, "enterFullscreen"));
+    }
+
+    /** And for OK on the station that is paused. */
+    @Test
+    public void theStationThatWasPausedStaysWhileRandomLooks() throws Exception {
+        whileRandomLooks(false, a -> {
+            Reach.call(a, "togglePause", android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+            assertTrue((boolean) Reach.call(a, "endPause", Reach.call(a, "current")));
+        });
+    }
+
+    /** And for another of its streams, chosen in the options (audit of the same day). */
+    @Test
+    public void aStreamChosenWhileRandomLooksStays() throws Exception {
+        whileRandomLooks(false, a -> Reach.call(a, "selectStreamSource", 0));
+    }
+
+    /** Nor does Random's answer end a pause, or the sleep timer's (release review of 2026-12-29). */
+    @Test
+    public void aPauseWhileRandomLooksStays() throws Exception {
+        whileRandomLooks(false, a -> Reach.call(a, "togglePause", android.view.KeyEvent.KEYCODE_MEDIA_PAUSE));
+    }
+
+    /** Also when nothing was chosen before, so there is nothing to pause yet. */
+    @Test
+    public void thePauseKeyWhileRandomLooksForTheFirstStationStopsIt() throws Exception {
+        for (int i = 0; i < 30; i++) station("s" + i, name(i), "jazz");
+        CountDownLatch answer = new CountDownLatch(1);
+        AllStationsDeviceTest.inRadio(radio(), scenario -> {
+            browse(scenario);
+            AllStationsDeviceTest.loaded(scenario, false);
+            int before = directory.asked.size();
+            directory.slow = params -> {
+                try {
+                    answer.await();
+                } catch (InterruptedException e) {
+                    throw new java.io.IOException(e);
+                }
+            };
+            scenario.onActivity(a -> {
+                Reach.set(Reach.call(a, "active"), "channel", null);
+                Reach.call(a, "playRandomStation", false);
+            });
+            assertTrue("Random never asked", Reach.waitFor(scenario, a -> directory.asked.size() > before, 10_000));
+            scenario.onActivity(a -> {
+                for (int action : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) {
+                    a.dispatchKeyEvent(new android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE));
+                }
+            });
+            answer.countDown();
+            assertFalse("Random came all the same", Reach.waitFor(scenario, a -> Reach.call(a, "current") != null, 3_000));
+            scenario.onActivity(a -> Reach.call(a, "playRandomStation", false));
+            assertTrue("Random plays nothing", Reach.waitFor(scenario, a -> Reach.call(a, "current") != null, 10_000));
+        });
+    }
+
+    @Test
+    public void theSleepTimerEndingWhileRandomLooksStays() throws Exception {
+        whileRandomLooks(false, a -> {
+            Reach.set(a, "sleepEndAt", android.os.SystemClock.elapsedRealtime() - 1);
+            ((Runnable) Reach.field(a, "sleepTick")).run();
+            assertTrue("the timer didn't end", (boolean) Reach.field(a, "paused"));
+        });
+    }
+
+    /** With a station in the preview, Random is chosen, then something else is done before its answer comes. */
+    private void whileRandomLooks(boolean full, ActivityScenario.ActivityAction<MainActivity> meanwhile) throws Exception {
+        for (int i = 0; i < 30; i++) station("s" + i, name(i), "jazz");
+        CountDownLatch answer = new CountDownLatch(1);
+        AllStationsDeviceTest.inRadio(radio(), scenario -> {
+            browse(scenario);
+            AllStationsDeviceTest.loaded(scenario, false);
+            int before = directory.asked.size();
+            directory.slow = params -> {
+                try {
+                    answer.await();
+                } catch (InterruptedException e) {
+                    throw new java.io.IOException(e);
+                }
+            };
+            scenario.onActivity(a -> {
+                Reach.call(a, "play", Reach.shown(a), 1, false);
+                Reach.call(a, "playRandomStation", false);
+            });
+            assertTrue("Random never asked", Reach.waitFor(scenario, a -> directory.asked.size() > before, 10_000));
+            String chosen = Reach.read(scenario, a -> {
+                meanwhile.perform(a);
+                return ((Channel) Reach.call(a, "current")).key();
+            });
+            answer.countDown();
+            assertFalse("Random came all the same", Reach.waitFor(scenario, a -> full != (boolean) Reach.field(a, "fullscreen")
+                    || !chosen.equals(((Channel) Reach.call(a, "current")).key()), 3_000));
+            assertEquals(chosen, Reach.read(scenario, a -> ((Channel) Reach.call(a, "current")).key()));
+            if (full) return;
+            scenario.onActivity(a -> Reach.call(a, "playRandomStation", false));
+            assertTrue("Random plays nothing", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen"), 10_000));
+        });
+    }
+
     // ------------------------------------------------------------------ the update pop-up
 
     private static final long SOON = 5_000, NEVER = 2_500;
@@ -510,6 +619,32 @@ public class ReviewFixesDeviceTest {
 
     private static void staysAway(ActivityScenario<MainActivity> scenario, String when) {
         assertFalse("it came " + when, Reach.waitFor(scenario, ReviewFixesDeviceTest::told, NEVER));
+    }
+
+    /** Asked for on the website, or in Settings that were left before the answer came: nothing said that there is an update (audit of 2026-12-29). */
+    @Test
+    public void anUpdateAskedForIsToldOfOutsideSettingsToo() {
+        inTv(scenario -> {
+            scenario.onActivity(a -> {
+                assertFalse((boolean) Reach.call(a, "settingsShowing"));
+                Reach.set(a, "manualUpdateCheck", true);
+            });
+            found(scenario, "2099.1.1");
+            comes(scenario, "over the list", "2099.1.1");
+        });
+    }
+
+    /** Android's question was up while the screen was built anew (another language), and then canceled: WorldTV crashed (audit of 2026-12-29). */
+    @Test
+    public void anInstallCanceledAfterTheScreenWasBuiltAnewIsLetGo() {
+        inTv(scenario -> scenario.onActivity(a -> {
+            Reach.set(a, "updateRelease", null);
+            Reach.set(a, "activeInstallSessionId", -1);
+            android.content.Intent canceled = new android.content.Intent((String) Reach.field(a, "ACTION_INSTALL_STATUS"))
+                    .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED);
+            ((android.content.BroadcastReceiver) Reach.field(a, "installReceiver")).onReceive(a, canceled);
+            assertEquals("Settings offers the check", I18n.t("Check"), Reach.call(a, "updateLabel"));
+        }));
     }
 
     /** With the TV's list and WorldTV open; what the test left open is closed afterward. */

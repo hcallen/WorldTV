@@ -56,7 +56,7 @@ final class BusyNote extends LinearLayout {
         label = new TextView(c);
         label.setTextColor(Color.WHITE);
         label.setTextSize(14);
-        label.setTypeface(Palette.Type.MEDIUM);
+        label.setTypeface(Palette.Type.STRONG);
         label.setGravity(Gravity.CENTER); // what is told can take several rows, each centered
         label.setMaxWidth(getResources().getDisplayMetrics().widthPixels * 2 / 3);
         addView(label);

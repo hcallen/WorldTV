@@ -43,19 +43,23 @@ final class Palette {
     static final int RADIUS = 12, RADIUS_LG = 18, PILL = 999;
 
     /**
-     * Text sizes, in sp, by role: one size per kind of text on every screen. TITLE a full page's title (WorldTV,
-     * Settings, Stats, Guide…), POPUP_TITLE a pop-up's or side panel's, HEADING a column's or section's heading, MENU
+     * Text sizes, in sp, by role: one size per kind of text on every screen, Settings' and the menus' as in Sidestream (owner, 2026-12-29). TITLE a full page's title (WorldTV,
+     * Settings, Stats, Guide…), POPUP_TITLE a pop-up's or side panel's, SECTION the open section's title in Settings, HEADING a column's heading, MENU
      * the left menu's and Settings' section list's entries, ROW a row's title, VALUE the value at a row's right,
      * HINT the hints under a title and the key hints, SUB a row's second line and the small headings over rows.
      */
-    static final int TITLE_SP = 22, POPUP_TITLE_SP = 20, HEADING_SP = 18, MENU_SP = 19, ROW_SP = 16, VALUE_SP = 15,
-            HINT_SP = 13, SUB_SP = 12;
+    static final int TITLE_SP = 22, POPUP_TITLE_SP = 20, SECTION_SP = 26, HEADING_SP = 18, MENU_SP = 17, ROW_SP = 17, VALUE_SP = 16,
+            HINT_SP = 13, SUB_SP = 13;
 
-    /** The one typeface of titles, headings, row titles and menu entries (body text stays regular): made once, on first use. */
+    /** The menus' icons for text of size 1, 24 dp beside their entries, and the room added before the name: as in Sidestream (owner, 2026-12-29). */
+    static final float MENU_ICON_EM = 24f / MENU_SP;
+    static final int MENU_ICON_ROOM_DP = 8;
+
+    /** The one typeface of titles, headings, row titles and menu entries (body text stays regular): bold, and the menus' size 17, as in Sidestream (owner, 2026-12-29). */
     static final class Type {
         private Type() {}
 
-        static final android.graphics.Typeface MEDIUM = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL);
+        static final android.graphics.Typeface STRONG = android.graphics.Typeface.DEFAULT_BOLD;
     }
 
     /** A colour with another opacity (0–255). */

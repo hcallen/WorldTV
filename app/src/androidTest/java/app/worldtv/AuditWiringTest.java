@@ -120,7 +120,7 @@ public class AuditWiringTest {
                 Reach.call(a, "startTvLoad", false);
                 assertTrue((Boolean) Reach.field(a, "tvLoading"));
                 assertEquals("the menu's entries aren't there while the list loads",
-                        java.util.Arrays.asList("search", "guide", "globe", "recent", "fav", "custom", "stats", "settings", "refresh"), shownMenuIds(a));
+                        java.util.Arrays.asList("search", "guide", "globe", "fav", "custom", "recent", "stats", "settings", "refresh"), shownMenuIds(a));
                 assertEquals("an entry is marked as open", -1, Reach.leftMenu(a).getCheckedItemPosition());
                 String says = ((TextView) Reach.field(a, "emptyText")).getText().toString();
                 assertTrue(says, says.startsWith(I18n.t("Loading the channel list…\nThe first launch takes a little longer.").split("\n")[0]));
@@ -426,6 +426,32 @@ public class AuditWiringTest {
                 assertEquals("a second one", before + 3, told.settings());
                 Reach.call(a, "rememberSearch", "news", false);
                 assertEquals("one kept already", before + 3, told.settings());
+            });
+        }
+    }
+
+    /** A recent search removed: only its drop-down can have changed, but the list was made again and lost its place (audit of 2026-12-29). */
+    @Test
+    public void aRecentSearchRemovedLeavesTheListWhereItIs() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                Reach.prefs("worldtv_state").edit().remove("recentSearchesTv").commit();
+                Reach.call(a, "openBrowse", false);
+                Reach.call(a, "rememberSearch", "news", false);
+                Reach.call(a, "refreshRecentSearches", false);
+                assertTrue("no drop-down for it", Reach.chipTags((android.view.ViewGroup) Reach.field(a, "browseCountryRow")).contains("recent"));
+                Reach.channelList(a).setSelection(60);
+            });
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                List<Channel> before = Reach.shown(a);
+                assertEquals(60, Reach.channelList(a).getSelectedItemPosition());
+                Reach.prefs("worldtv_state").edit().remove("recentSearchesTv").commit();
+                Reach.call(a, "refreshRecentSearches", false);
+                assertFalse("the drop-down is still there", Reach.chipTags((android.view.ViewGroup) Reach.field(a, "browseCountryRow")).contains("recent"));
+                assertEquals("the list went to another place", 60, Reach.channelList(a).getSelectedItemPosition());
+                assertTrue("the list was made again", before == Reach.shown(a));
             });
         }
     }

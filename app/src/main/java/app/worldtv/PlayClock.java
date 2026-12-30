@@ -35,6 +35,18 @@ final class PlayClock {
         since = on ? now : -1;
     }
 
+    /**
+     * The player said that it played on, but for this long nothing had moved: that is no time it played.
+     *
+     * @return how much was left out: no more than the time since it went on last
+     */
+    long stoodStill(long still, long now) {
+        if (since < 0) return 0;
+        long out = Math.min(still, now - since);
+        ms -= out;
+        return out;
+    }
+
     long playedMs(long now) {
         return since < 0 ? ms : ms + now - since;
     }

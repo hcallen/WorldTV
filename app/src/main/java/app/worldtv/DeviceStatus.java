@@ -54,9 +54,7 @@ final class DeviceStatus {
         rows.clear();
         long now = SystemClock.uptimeMillis();
         int cores = Runtime.getRuntime().availableProcessors();
-        ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
-        ActivityManager.MemoryInfo mem = new ActivityManager.MemoryInfo();
-        if (am != null) am.getMemoryInfo(mem);
+        ActivityManager.MemoryInfo mem = Util.memory(c);
         int thermal = -1;
         float headroom = Float.NaN;
         if (Build.VERSION.SDK_INT >= 29) {

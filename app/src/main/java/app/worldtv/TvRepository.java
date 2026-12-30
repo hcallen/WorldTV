@@ -858,7 +858,7 @@ final class TvRepository {
                     default: r.skipValue();
                 }
             }
-            if (url == null) return;
+            if (url == null || !Http.isWebLink(url)) return; // rtsp, rtmp, srt: nothing here plays those
             boolean geo = false;
             if (labels != null) for (String l : labels) if (l != null && l.toLowerCase(Locale.ROOT).contains("geo")) geo = true;
             Channel c;
@@ -1064,9 +1064,28 @@ final class TvRepository {
                 c.countries.put(DataFile.get(in, same), new String[]{DataFile.get(in, null), DataFile.get(in, null)});
             }
             for (int n = in.readInt(); n > 0; n--) c.categoryNames.put(DataFile.get(in, same), DataFile.get(in, null));
-            for (int n = in.readInt(); n > 0; n--) c.all.add(DataFile.getChannel(in, false, same));
+            for (int n = in.readInt(); n > 0; n--) {
+                Channel ch = DataFile.getChannel(in, false, same);
+                if (keepPlayable(ch)) c.all.add(ch);
+            }
             return c;
         });
+    }
+
+    /**
+     * Takes the streams nothing here plays (rtsp, rtmp, srt) off a channel or station read from disk: versions up to
+     * 2026.12.14 kept them, and those files are still read, so a start without a network has its lists. False when
+     * it has no other stream, and isn't listed.
+     */
+    static boolean keepPlayable(Channel c) {
+        for (int i = c.sources.size() - 1; i >= 0; i--) {
+            Channel.Source s = c.sources.get(i);
+            if (Http.isWebLink(s.url)) continue; // nearly every one
+            String url = s.url.trim(); // they kept one with a space in front too, and it played
+            if (Http.isWebLink(url)) c.sources.set(i, new Channel.Source(url, s.referrer, s.userAgent, s.quality, s.label, s.geoBlocked, s.feed));
+            else c.sources.remove(i);
+        }
+        return !c.sources.isEmpty();
     }
 
     private static final java.util.regex.Pattern PLAIN_FEED = java.util.regex.Pattern.compile("[SFUH]?H?D|4K");

@@ -52,24 +52,6 @@ final class Stats {
         }
     }
 
-    /** A channel that didn't play, or one stream of a channel whose other streams do. */
-    static final class Failing {
-        final Entry entry;
-        final Stream stream; // null for the whole channel
-        final String url;    // the stream's address, or null
-        final int fails, tries;
-        final long last;
-
-        Failing(Entry e, String url, Stream s) {
-            this.url = url;
-            entry = e;
-            stream = s;
-            fails = s == null ? e.fails : s.fails;
-            tries = s == null ? Math.max(e.tries, e.fails) : s.fails + s.works;
-            last = s == null ? e.lastFail : s.lastFail;
-        }
-    }
-
     static final class Entry {
         final String key, name, country;
         final boolean radio;
@@ -127,7 +109,7 @@ final class Stats {
     private static final int SURE_DAYS = 7;
 
     private final SharedPreferences prefs;
-    private final Map<String, Entry> entries = new LinkedHashMap<>();
+    final Map<String, Entry> entries = new LinkedHashMap<>();
     /** "yyyy-MM-dd" → {TV ms, radio ms, TV bytes, radio bytes}. */
     private final Map<String, long[]> days = new HashMap<>();
     // Independent of the bounded channel and day histories. TV first, radio second.
@@ -186,7 +168,8 @@ final class Stats {
                         en.lastFail = e.optLong("lf");
                         en.played = e.optLong("p");
                         lastPlayed = Math.max(lastPlayed, en.played);
-                        entries.put(en.key, en);
+                        Entry same = entries.put(en.key, en);
+                        if (same != null) addTo(en, same); // an own channel that was stored under two ids
                     } catch (JSONException ignored) {
                     }
                 }
@@ -217,6 +200,42 @@ final class Stats {
             }
         } catch (JSONException ignored) {
         }
+    }
+
+    /**
+     * Adds the times and counts of an entry for the same channel. How it and its streams do is as the one that failed
+     * last has it, but what works in the one played last works: a success has no time of its own.
+     */
+    private static void addTo(Entry e, Entry other) {
+        Entry playedLast = other.played > e.played ? other : e.played > other.played ? e : null;
+        int failStreak = playedLast != null && playedLast.failStreak == 0 ? 0 : (other.lastFail > e.lastFail ? other : e).failStreak;
+        e.ms += other.ms;
+        for (Map.Entry<Integer, Long> y : other.years.entrySet()) e.years.merge(y.getKey(), y.getValue(), Long::sum);
+        for (Map.Entry<String, Stream> s : other.streams.entrySet()) {
+            Stream mine = e.streams.get(s.getKey());
+            if (mine == null) {
+                e.streams.put(s.getKey(), s.getValue());
+                continue;
+            }
+            Stream last = playedLast == null ? null : playedLast == e ? mine : s.getValue();
+            boolean works = last != null && last.works > 0 && !last.failing;
+            mine.ms += s.getValue().ms;
+            for (Map.Entry<Integer, Long> y : s.getValue().years.entrySet()) mine.years.merge(y.getKey(), y.getValue(), Long::sum);
+            mine.works += s.getValue().works;
+            mine.fails += s.getValue().fails;
+            mine.views += s.getValue().views;
+            if (s.getValue().lastFail > mine.lastFail) {
+                mine.failing = s.getValue().failing;
+                mine.lastFail = s.getValue().lastFail;
+            }
+            if (works) mine.failing = false;
+        }
+        e.tries += other.tries;
+        e.views += other.views;
+        e.fails += other.fails;
+        e.failStreak = failStreak;
+        e.lastFail = Math.max(e.lastFail, other.lastFail);
+        e.played = Math.max(e.played, other.played);
     }
 
     private static void readYears(JSONObject y, Map<Integer, Long> into) {
@@ -839,7 +858,7 @@ final class Stats {
         return out.size() > n ? out.subList(0, n) : out;
     }
 
-    /** How many a list of the most watched holds: channels, stations, countries, and the streams that failed most. */
+    /** How many a list of the most watched holds: channels, stations and countries. */
     static final int TOP = 5;
 
     /** Country code → time, TV and radio together, largest first. */
@@ -870,26 +889,13 @@ final class Stats {
         return n > 0 && out.size() > n ? out.subList(0, n) : out;
     }
 
-    /** What failed at least once, most failures first. */
-    List<Failing> failing(int n) {
-        List<Failing> out = new ArrayList<>();
-        for (Entry e : entries.values()) {
-            if (e.fails > 0) out.add(new Failing(e, null, null));
-            for (Map.Entry<String, Stream> s : e.streams.entrySet()) {
-                if (s.getValue().fails > 0) out.add(new Failing(e, s.getKey(), s.getValue()));
-            }
-        }
-        Collections.sort(out, (a, b) -> a.fails != b.fails ? Integer.compare(b.fails, a.fails) : Long.compare(b.last, a.last));
-        return out.size() > n ? out.subList(0, n) : out;
-    }
-
     /** A chart for the website: its bars, and its time scale's step as in the app's (see {@link #chartStep}). */
     private static JSONObject chart(List<long[]> series) throws JSONException {
         return new JSONObject().put("bars", new JSONArray(series)).put("step", chartStep(series));
     }
 
     /** Companion data is requested only when Stats is opened. Never serialize channel snapshots or keys. */
-    synchronized JSONObject summary(int year) throws JSONException { // the website asks on its own thread
+    synchronized JSONObject summary(int year) throws JSONException { // the website asks through the UI thread
         JSONObject result = new JSONObject().put("year", year).put("streak", currentStreak())
                 .put("best", longestStreak(0)).put("average", averagePerActiveDay(30))
                 .put("days", chart(dailySeries(14))).put("months", chart(monthlySeries(year)))
@@ -901,15 +907,12 @@ final class Stats {
                     .put("week", lastDays(7, radio)).put("count", count(radio)).put("year", yearTotal(year, radio))
                     .put("top", topRows(radio, 0)).put("yearTop", topRows(radio, year)));
         }
-        JSONArray countries = new JSONArray(), failures = new JSONArray();
+        JSONArray countries = new JSONArray();
         // The top countries, as the app's Stats lists them: each written out with its flag before its name, so the
         // website needs no copy of either (owner, 2026-12-26: they replace its list of every country explored).
         for (Map.Entry<String, Long> e : topCountries(TOP)) {
             String code = e.getKey(), name = I18n.countryInEnglish(code); // as the app's own lists name it
             countries.put(new JSONArray().put(code).put(e.getValue()).put(Util.flag(code) + "  " + (name.isEmpty() ? code : name)));
-        }
-        for (Failing f : failing(TOP)) {
-            failures.put(new JSONArray().put(displayName(f.entry, f.stream)).put(f.fails).put(f.tries));
         }
         // Written out here, as the app shows them, so the website needs no copy of formatBytes.
         long tvBytes = totalBytes(false), radioBytes = totalBytes(true);
@@ -920,7 +923,7 @@ final class Stats {
                 .put("total", formatBytes(totalBytes()))
                 .put("year", formatBytes(yearBytes(year)))
                 .put("split", tvBytes > 0 && radioBytes > 0 ? formatBytes(tvBytes) + " · " + formatBytes(radioBytes) : "");
-        return result.put("countries", countries).put("failures", failures).put("data", data);
+        return result.put("countries", countries).put("data", data);
     }
 
     private JSONArray topRows(boolean radio, int year) {
@@ -1017,13 +1020,19 @@ final class Stats {
         return hadFailing;
     }
 
+    /** A backup or another TV's setup goes in, or is in and WorldTV hasn't opened anew yet: no other one meanwhile. */
     private boolean restoring;
+    /** Of these, a backup with stats of its own: what is counted here is no longer saved. */
+    private boolean replaced;
 
-    boolean beginRestore() {
+    /** @param replaces whether it replaces the stats; after a sync they stay, and what plays until WorldTV opens anew is saved */
+    boolean beginRestore(boolean replaces) {
         synchronized (writing) { // a save that is being written finishes first; one still waiting is dropped
             synchronized (this) {
                 if (restoring) return false;
                 restoring = true;
+                if (!replaces) return true;
+                replaced = true;
                 if (unwritten != null) dirty = true; // written after all if the restore fails
                 unwritten = null;
                 return true;
@@ -1031,7 +1040,7 @@ final class Stats {
         }
     }
 
-    synchronized void resumeSaving() { restoring = false; }
+    synchronized void resumeSaving() { restoring = replaced = false; }
 
     private final Object writing = new Object();
     /** What the latest save holds, until it is written. */
@@ -1075,7 +1084,7 @@ final class Stats {
 
     /** Notes everything as it is now; returns whether there is something new to write. */
     private synchronized boolean stage() {
-        if (restoring || !dirty) return false;
+        if (replaced || !dirty) return false;
         dirty = false;
         // Keep the busiest channels and about a year of days so the stored data stays small. Those played last are kept
         // too: a new one starts with the least time of all, and would never get to add it up. What is marked as

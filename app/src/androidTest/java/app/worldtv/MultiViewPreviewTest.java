@@ -55,6 +55,17 @@ public class MultiViewPreviewTest {
                 for (Object pane : panes(a)) if (((View) Reach.field(pane, "box")).isLayoutRequested()) return false;
                 return !(boolean) Reach.field(a, "fullscreen");
             }));
+            // Paused as at a quiet start, every stream asks for what the side lists (audit of 2026-12-29).
+            scenario.onActivity(a -> {
+                for (Object pane : panes(a)) Reach.call(pane, "status", Reach.call(a, "notPlaying"));
+                Reach.call(a, "switchMode", true);
+                for (Object pane : panes(a)) assertEquals("Select a station", ((android.widget.TextView) Reach.field(pane, "status")).getText().toString());
+                Reach.call(a, "switchMode", false);
+                for (Object pane : panes(a)) {
+                    assertEquals("Select a channel", ((android.widget.TextView) Reach.field(pane, "status")).getText().toString());
+                    Reach.call(pane, "status", (Object) null);
+                }
+            });
             scenario.onActivity(a -> {
                 assertEquals("BACK lost a stream", 2, (int) Reach.field(a, "splitCount"));
                 View slot = (View) Reach.field(a, "previewSlot");

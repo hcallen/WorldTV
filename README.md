@@ -19,48 +19,24 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 <td width="50%" valign="top"><img src="docs/screenshots/globe-time-zones.jpg" alt="The globe with time zones and the Prime time filter on: Each country in its time zone&#x27;s color, and the local time where it is prime time" width="100%"><br><b>Time zones and prime time:</b> The globe as a time zone map, with the local time where it's prime time now</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-us-zones.jpg" alt="The globe with the United States selected, split into its time zones with the time in each" width="100%"><br><b>Time zones inside a country:</b> Each zone with its own local time</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-zoom.jpg" alt="The globe zoomed in on Finland, with only countries that have News channels lit" width="100%"><br><b>Globe filters:</b> Only the countries that match stay lit, zoomed in on the one you chose</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: Channels down the side and their programs along a timeline, with the current one partly filled in" width="100%"><br><b>Guide:</b> What's on now, how far along it is, and what's next</td>
-<td width="50%" valign="top"><img src="docs/screenshots/tv-guide-later.jpg" alt="The Guide moved on to programs later in the day" width="100%"><br><b>Guide, later on:</b> Programs up to three days ahead</td>
+<td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br><b>Multi-view:</b> Watch up to 4 channels at once</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="Searching for “japan”: The country Japan above matching channels, with country, category and language filters" width="100%"><br><b>Search &amp; browse:</b> Search by name, or filter by country, category and language</td>
-<td width="50%" valign="top"><img src="docs/screenshots/radio.jpg" alt="Radio Search &amp; browse with France and Jazz chosen in the filters" width="100%"><br><b>Radio:</b> Browse stations by country, genre or language</td>
+<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a wildlife channel with captions, with stream health shown in a corner" width="100%"><br><b>Full-screen options:</b> Add a stream, change the channel, set the quality and captions, manage groups and show stream health</td>
+<td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br><b>Radio Now Playing:</b> The station's artwork, the song playing and a clock</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The left menu open over the list of channels, with Search &amp; browse focused" width="100%"><br><b>Menu:</b> The TV / Radio switch on its own row, above every page of the app</td>
-<td width="50%" valign="top"><img src="docs/screenshots/streams.jpg" alt="Choosing which of a channel&#x27;s streams to watch, each with its name and quality" width="100%"><br><b>Several streams?</b> Choose the one you want, by name and quality</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/screenshots/my-channels.jpg" alt="My channels, with an Add a channel row and channels imported from a playlist" width="100%"><br><b>My channels / My stations:</b> Add your own links and playlists</td>
+<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
 <td width="50%" valign="top"><img src="docs/screenshots/stats.jpg" alt="The Stats page with the yearly recap, a 14-day chart and habits" width="100%"><br><b>Stats:</b> Your yearly recap, a 14-day chart and streaks</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/recap.jpg" alt="The yearly recap: Time tuned in, data used, days, streak, countries and month by month" width="100%"><br><b>Your year in WorldTV:</b> Time tuned in, data used, days, longest streak and countries explored</td>
-<td width="50%" valign="top"><img src="docs/screenshots/globe-explored.jpg" alt="The countries you&#x27;ve tuned in to, listed beside the globe with their ranks" width="100%"><br><b>Countries explored:</b> Ranked on the globe, for TV, radio or both</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings:</b> Grouped into sections</td>
-<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>14 menu languages:</b> The whole app translated, country names included</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/screenshots/captions.jpg" alt="Closed captions on a wildlife channel in full screen" width="100%"><br><b>Closed captions:</b> In full screen, on streams that include them</td>
-<td width="50%" valign="top"><img src="docs/screenshots/options.jpg" alt="Full-screen options over a wildlife channel with captions, with stream health shown in a corner" width="100%"><br><b>Full-screen options:</b> Add a stream, change the channel, set the quality and captions, manage groups and show stream health</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br><b>Multi-view:</b> Watch up to 4 channels at once</td>
-<td width="50%" valign="top"><img src="docs/screenshots/stream-picker.jpg" alt="Change channel for one stream in multi-view, filtered to News channels from every country" width="100%"><br><b>Change channel:</b> Swap any stream in multi-view, with the same search and filters</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing display with live track metadata" width="100%"><br><b>Radio Now Playing:</b> The station's artwork, the song playing and a clock</td>
-<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of channels, with the group drop-down and its Sort, Edit and Random buttons" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><img src="docs/screenshots/website.jpg" alt="The companion website showing TV and radio stats and a 14-day chart" width="100%"><br><b>Companion website:</b> Stats, settings and backups from a phone or computer</td>
-<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up offering a newer version" width="100%"><br><b>Updates:</b> Installed from inside the app, with the release notes</td>
+<td width="50%" valign="top"><img src="docs/screenshots/settings.jpg" alt="Settings, with its sections on the left and Playback open" width="100%"><br><b>Settings:</b> Grouped into sections</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/language.jpg" alt="Search &amp; browse in Japanese" width="100%"><br><b>14 menu languages:</b> The whole app translated, country names included</td>
+<td width="50%"></td>
 </tr>
 </table>
 
@@ -80,7 +56,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **Sleep timer:** Stops playback after the time you set.
 - **Stream health:** Resolution, bitrate and buffer, in the corner you choose.
 - **Device status:** The TV's CPU, memory, network, storage and heat, in a corner of its own.
-- **Opens where you left off,** or always in TV, Radio or the groups of either, with or without the preview playing.
+- **Opens where you left off,** or always in TV, Radio, the Guide or your groups, with or without the preview playing.
 
 ### Finding things
 - **Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
@@ -101,6 +77,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 - **More room for the list:** The menu folds to a slim row of icons while you browse.
 - **Easy on the eyes:** Clear white icons, and logos on a background that keeps them readable.
 - **Light and fast:** An app of about 2 MB that runs well on small streaming sticks.
+- **Low memory mode:** Loads less of a stream ahead on TVs with little memory.
 
 ### Stats, languages and more
 - **Stats:** Time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
@@ -161,7 +138,7 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # path to your Android SDK
 
 Or open the folder in Android Studio and choose **Build → Build APK(s)**.
 
-To sign with your own release key, create `~/.config/worldtv-signing/keystore.properties` (see **Notes** below). If you fork this repository, add your own key (with the alias `worldtv`) as the two repository secrets so GitHub Actions can publish releases, and point `UPDATE_API` and `UPDATE_PAGE` in `MainActivity.java` at your repository.
+To sign with your own release key, create `~/.config/worldtv-signing/keystore.properties` (see **Notes** below). If you fork this repository, add your own key (with the alias `worldtv`) as the two repository secrets so GitHub Actions can publish releases, and point `REPO` in `MainActivity.java` at your repository.
 
 ## Privacy
 
@@ -176,8 +153,8 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 
 - **Signing:** Releases are signed with a private key that is not in this repository. GitHub Actions gets it from the repository secrets `WORLDTV_KEYSTORE_BASE64` (the PKCS12 keystore, base64-encoded) and `WORLDTV_KEYSTORE_PASSWORD`, and refuses to publish without them. Local builds read `~/.config/worldtv-signing/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without a key, release builds fall back to the standard Android debug key: They install fine, but not over a copy signed with the release key.
 - **Country names** in English follow the data sources (for example, Turkiye). Search also accepts other familiar names ("turkey", "czechia", "holland").
-- **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java), [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java) and [`I18nGreek.java`](app/src/main/java/app/worldtv/I18nGreek.java); corrections are welcome.
-- **Lists** are cached and downloaded again once a week by default (**Settings → Sync & data → Refresh lists**). **Refresh lists now**, in the same place, fetches both the TV and the radio lists right away. So does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.
+- **Translations** live in [`I18n.java`](app/src/main/java/app/worldtv/I18n.java), [`I18nAsia.java`](app/src/main/java/app/worldtv/I18nAsia.java), [`I18nGreek.java`](app/src/main/java/app/worldtv/I18nGreek.java) and, for the companion website, [`I18nWebsite.java`](app/src/main/java/app/worldtv/I18nWebsite.java); corrections are welcome.
+- **Lists** are cached and downloaded again once a week by default (**Settings → Channels & stations → Refresh lists**). **Refresh lists now**, in the same place, fetches both the TV and the radio lists right away. So does **Refresh channel list** or **Refresh stations** at the bottom of the menu, for the mode you're in.
 
 ## Credits
 
@@ -195,4 +172,4 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 
 ## License
 
-WorldTV is released under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You're free to use, study, change and share it for any noncommercial purpose; selling it or using it commercially isn't permitted. The channel and station lists, logos and streams belong to their respective owners and sources (see **Credits**).
+WorldTV is released under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You're free to use, study, change and share it for any noncommercial purpose; selling it or using it commercially isn't permitted. The channel and station lists, logos and streams belong to their respective owners and sources (see **Credits**). The full license of every part inside the app is in [app/src/main/assets/licenses](app/src/main/assets/licenses) and, in the app, in Settings → About & updates.

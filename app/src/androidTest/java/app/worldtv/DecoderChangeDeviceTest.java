@@ -65,8 +65,8 @@ public class DecoderChangeDeviceTest {
 
     @Test
     public void aChannelPlaysAfterOneWithInterlacedPictures() throws IOException {
-        Channel interlaced = PanePlayers.channel(server, "scan-i", "Interlaced", "interlaced.m3u8");
-        Channel whole = PanePlayers.channel(server, "scan-p", "Not interlaced", "progressive.m3u8");
+        Channel interlaced = PanePlayers.channel(server, "scan-i.us", "Interlaced", "interlaced.m3u8");
+        Channel whole = PanePlayers.channel(server, "scan-p.us", "Not interlaced", "progressive.m3u8");
         List<String> stuck = new ArrayList<>();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
@@ -91,8 +91,8 @@ public class DecoderChangeDeviceTest {
     @Test
     public void aStuckDecoderIsStartedAgain() throws IOException {
         String name = "Live " + Long.toString(System.nanoTime(), 36); // the log may hold an earlier run's
-        Channel interlaced = PanePlayers.channel(server, "scan-i", "Interlaced", "interlaced.m3u8");
-        Channel live = PanePlayers.channel(server, "scan-live", name, "live.m3u8");
+        Channel interlaced = PanePlayers.channel(server, "scan-i.us", "Interlaced", "interlaced.m3u8");
+        Channel live = PanePlayers.channel(server, "scan-live.us", name, "live.m3u8");
         WholePictures.renewsAfterInterlaced = false;
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);

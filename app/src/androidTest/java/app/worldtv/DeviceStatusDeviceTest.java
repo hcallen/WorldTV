@@ -481,11 +481,12 @@ public class DeviceStatusDeviceTest {
                 assertFalse(device(a).isShown());
                 Reach.optionRow(a, last).requestFocus();
                 Reach.optionRow(a, last).performClick();
-                assertEquals(java.util.Arrays.asList("Device status", "Device status position"), Reach.optionTitles(a));
+                assertEquals("no position while it is hidden (owner, 2026-12-29)", java.util.Collections.singletonList("Device status"), Reach.optionTitles(a));
                 assertEquals("Hidden", Reach.optionText(Reach.optionRow(a, "Device status"), 1));
-                assertEquals("its own corner, not Stream health's", "◱  Bottom left", Reach.optionText(Reach.optionRow(a, "Device status position"), 1));
                 Reach.optionRow(a, "Device status").performClick();
                 assertEquals("Shown", Reach.optionText(Reach.optionRow(a, "Device status"), 1));
+                assertEquals(java.util.Arrays.asList("Device status", "Device status position"), Reach.optionTitles(a));
+                assertEquals("its own corner, not Stream health's", "◱  Bottom left", Reach.optionText(Reach.optionRow(a, "Device status position"), 1));
                 assertEquals("on", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_device", ""));
                 assertEquals("Stream health was not asked for", "off", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_health", "off"));
                 assertTrue("the tile doesn't show at once", device(a).isShown());
@@ -513,6 +514,7 @@ public class DeviceStatusDeviceTest {
             Reach.exitFullScreen(scenario);
             // Settings and the companion website have the same two rows, right after Stream health's.
             scenario.onActivity(a -> {
+                ((SharedPreferences) Reach.field(a, "prefs")).edit().putString("set_health", "on").commit(); // its position is only there then
                 Reach.call(a, "showSettings");
                 List<String> texts = Reach.texts((View) Reach.field(a, "root"));
                 int health = texts.indexOf("Stream health position"), status = texts.indexOf("Device status"), place = texts.indexOf("Device status position");

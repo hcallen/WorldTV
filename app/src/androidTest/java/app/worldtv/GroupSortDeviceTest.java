@@ -47,6 +47,7 @@ public class GroupSortDeviceTest {
             open.run();
             plays.run();
         };
+        Reach.prefs("worldtv").edit().putString("groups", "[]").commit(); // others would come before these in Hold OK's choices
     }
 
     @After
@@ -223,7 +224,7 @@ public class GroupSortDeviceTest {
                 Reach.call(a, "play", Reach.shown(a), 0, false); // in the preview: its row is the one shaded
             });
             assertTrue("the keys don't say a row can be moved", Reach.waitFor(scenario,
-                    a -> keysSay(a, "Hold OK  ·  move it, or change its groups")));
+                    a -> keysSay(a, "Hold OK  ·  move it or change its groups")));
             // With the remote: OK held opens the choices, ▲ goes to the first one, OK chooses it. The row is then
             // being moved, and stays so when OK is let go.
             holdOk();
@@ -371,7 +372,7 @@ public class GroupSortDeviceTest {
                 Reach.channelList(a).setSelection(0);
             });
             assertTrue(Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario,
-                    a -> keysSay(a, "▲ at the top  ·  select, sort or edit the group") && keysSay(a, "Hold OK  ·  move it, or change its groups")));
+                    a -> keysSay(a, "▲ at the top  ·  select, sort or edit the group") && keysSay(a, "Hold OK  ·  move it or change its groups")));
             for (String tag : new String[]{"group", "sort", "edit", "multi", "random"}) {
                 scenario.onActivity(a -> chip(a, false, tag).requestFocus());
                 String ok = tag.equals("multi") ? "OK  ·  open" : tag.equals("random") ? "OK  ·  play something from this list" : "OK  select";

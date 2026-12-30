@@ -50,8 +50,10 @@ public class GroupBackupTest {
         assertEquals(mine, prefs.getString("custom", ""));
         restore.apply("{'app':'WorldTV','settings':{'set_example':'new'},'custom':[" + good + "],'recents':" + empty + "}");
         assertEquals("new", prefs.getString("set_example", ""));
-        assertEquals("a", new org.json.JSONArray(prefs.getString("custom", "")).getJSONObject(0).getString("id"));
-        assertEquals("a", new org.json.JSONArray(prefs.getString("recents", "")).getJSONObject(0).getString("id"));
+        assertEquals("A", new org.json.JSONArray(prefs.getString("custom", "")).getJSONObject(0).getString("name")); // its id becomes its link's
+        String own = new org.json.JSONArray(prefs.getString("custom", "")).getJSONObject(0).getString("id");
+        assertTrue(own, own.startsWith("custom:"));
+        assertEquals("the same one in Recent", own, new org.json.JSONArray(prefs.getString("recents", "")).getJSONObject(0).getString("id"));
     }
 
     @Test public void emptyGroupsAndPlayableChannelsRoundTrip() throws Exception {

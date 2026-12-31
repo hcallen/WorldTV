@@ -361,9 +361,10 @@ public class LeftMenuTest {
         int[] heights = new int[m.getChildCount()];
         for (int i = 0; i < heights.length; i++) {
             View row = m.getChildAt(i);
-            boolean noted = Reach.menuNote(row).getVisibility() == View.VISIBLE;
-            if (noted) grown = notePx;
-            heights[i] = row.getHeight() - (noted ? notePx : 0);
+            TextView note = Reach.menuNote(row);
+            int noted = note.getVisibility() == View.VISIBLE ? note.getHeight() : 0;
+            grown += noted;
+            heights[i] = row.getHeight() - noted;
         }
         View last = m.getChildAt(m.getChildCount() - 1);
         int spare = m.getHeight() - m.getPaddingBottom() - last.getBottom();

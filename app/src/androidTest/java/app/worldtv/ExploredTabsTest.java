@@ -131,17 +131,9 @@ public class ExploredTabsTest {
     public void theOpenTabIsWhatTheListShows() {
         Reach.prefs("worldtv").edit().putString("set_lang", "en").commit();
         Reach.prefs("worldtv_state").edit().putInt("exploredKind", 2).commit();
-        android.content.Context app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
-        android.content.SharedPreferences played = app.getSharedPreferences("explored-tabs-test", 0);
-        played.edit().clear().commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> {
-                Stats stats = new Stats(played);
-                Channel tv = new Channel(false, "explored-tabs-test.fr", "Une chaîne");
-                tv.country = "FR";
-                tv.sources.add(new Channel.Source("https://example.com/fr.m3u8", null, null, null, null, false));
-                stats.add(tv, null, null, 3_600_000L);
-                Reach.set(a, "stats", stats);
+                Reach.watchedInFrance(a);
                 Reach.call(a, "showStats");
                 Reach.call(a, "showExploredGlobe");
             });
@@ -169,8 +161,6 @@ public class ExploredTabsTest {
                 Reach.call(a, "hideGlobe");
             });
         } finally {
-            played.edit().clear().commit();
-            new java.io.File(app.getApplicationInfo().dataDir, "shared_prefs/explored-tabs-test.xml").delete();
         }
     }
 

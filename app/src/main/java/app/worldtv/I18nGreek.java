@@ -371,8 +371,6 @@ final class I18nGreek {
         // ---- Globe
         g("Select a country", "Επίλεξε χώρα");
         g("▼  go to globe", "▼  μετάβαση στην υδρόγειο");
-        g("▼  go to channels", "▼  μετάβαση στα κανάλια");
-        g("▼  go to stations", "▼  μετάβαση στους σταθμούς");
         g("No channels match these filters", "Δεν ταιριάζει κανένα κανάλι με αυτά τα φίλτρα");
         g("▲ at the top  ·  go to TV/Radio switch", "▲ στην κορυφή  ·  διακόπτης TV/Ραδιόφωνο");
         g("OK  ·  show played", "OK  ·  εμφάνιση όσων έπαιξαν");
@@ -396,7 +394,7 @@ final class I18nGreek {
         g("Help", "Βοήθεια");
         g("Key hints", "Υποδείξεις πλήκτρων");
         g("Shows what the remote's keys do on each page", "Δείχνει τι κάνουν τα πλήκτρα του τηλεχειριστηρίου σε κάθε σελίδα");
-        g("Plays your last channel or station in the preview when WorldTV opens without affecting full screen", "Παίζει το τελευταίο κανάλι ή τον τελευταίο σταθμό σου στην προεπισκόπηση όταν ανοίγει το WorldTV χωρίς να επηρεάζει την πλήρη οθόνη");
+        g("Plays your last channel or station in the preview when WorldTV opens", "Παίζει το τελευταίο κανάλι ή τον τελευταίο σταθμό σου στην προεπισκόπηση όταν ανοίγει το WorldTV");
         g("Start in", "Άνοιγμα σε");
         g("Which page WorldTV opens on", "Σε ποια σελίδα ανοίγει το WorldTV");
         g("Browsing", "Περιήγηση");
@@ -406,9 +404,13 @@ final class I18nGreek {
         g("Flag", "Σημαία");
         g("Stream", "Ροή");
         g("Channel badge", "Σήμα καναλιών");
-        g("Which details to show under the name of each channel and station in the lists", "Ποια στοιχεία εμφανίζονται κάτω από το όνομα κάθε καναλιού και σταθμού στις λίστες");
-        g("Which details to show in the badge of each channel and station in the lists", "Ποια στοιχεία εμφανίζονται στο σήμα κάθε καναλιού και σταθμού στις λίστες");
-        g("Which details to show under the name of each channel in the Guide", "Ποια στοιχεία εμφανίζονται κάτω από το όνομα κάθε καναλιού στον Οδηγό");
+        g("Station details", "Στοιχεία σταθμών");
+        g("Station badge", "Σήμα σταθμών");
+        g("Which details to show under the name of each TV channel in the lists", "Ποια στοιχεία εμφανίζονται κάτω από το όνομα κάθε καναλιού TV στις λίστες");
+        g("Which details to show in the badge of each TV channel in the lists", "Ποια στοιχεία εμφανίζονται στο σήμα κάθε καναλιού TV στις λίστες");
+        g("Which details to show under the name of each radio station in the lists", "Ποια στοιχεία εμφανίζονται κάτω από το όνομα κάθε ραδιοφωνικού σταθμού στις λίστες");
+        g("Which details to show in the badge of each radio station in the lists", "Ποια στοιχεία εμφανίζονται στο σήμα κάθε ραδιοφωνικού σταθμού στις λίστες");
+        g("Which details to show under the name of each TV channel in the Guide", "Ποια στοιχεία εμφανίζονται κάτω από το όνομα κάθε καναλιού TV στον Οδηγό");
         g("Example", "Παράδειγμα");
         g("Hold OK  ·  move up or down", "Κράτα OK  ·  μετακίνηση πάνω ή κάτω");
         g("▲ ▼  ·  move detail", "▲ ▼  ·  μετακίνηση στοιχείου");
@@ -492,9 +494,9 @@ final class I18nGreek {
         g("Version %s is installed and %s is available", "Η έκδοση %s είναι εγκατεστημένη και η %s είναι διαθέσιμη");
         g("Check", "Έλεγχος");
         g("Checking…", "Έλεγχος…");
-        g("Up to date", "Ενημερωμένο");
+        g("Version %s is up to date", "Η έκδοση %s είναι ενημερωμένη");
         g("Downloading…", "Λήψη…");
-        g("Couldn't check", "Ο έλεγχος απέτυχε");
+        g("Version %s is installed but the check for a newer one failed", "Η έκδοση %s είναι εγκατεστημένη, αλλά ο έλεγχος για νεότερη απέτυχε");
         g("Couldn't install the update", "Η ενημέρωση δεν εγκαταστάθηκε");
         g("Couldn't delete the files", "Δεν ήταν δυνατή η διαγραφή των αρχείων");
         g("Try again", "Δοκίμασε ξανά");
@@ -527,10 +529,11 @@ final class I18nGreek {
         // ---- On-screen key hints
         g("OK  ·  next choice", "OK  ·  επόμενη επιλογή");
         g("BACK  ·  close menu", "ΠΙΣΩ  ·  κλείσιμο μενού");
-        g("BACK 2x  ·  exit WorldTV", "ΠΙΣΩ 2x  ·  έξοδος από το WorldTV");
         g("Hold ◀  ·  jump to filters", "Κράτα ◀  ·  μετάβαση στα φίλτρα");
+        g("▶  ·  open full screen", "▶  ·  άνοιγμα πλήρους οθόνης");
+        g("OK or ▶  ·  open full screen", "OK ή ▶  ·  άνοιγμα πλήρους οθόνης");
+        g("OK  ·  open full screen", "OK  ·  άνοιγμα πλήρους οθόνης");
         g("Hold ◀  ·  jump to group menu", "Κράτα ◀  ·  μετάβαση στο μενού της ομάδας");
-        g("BACK  ·  exit full screen", "ΠΙΣΩ  ·  έξοδος από πλήρη οθόνη");
 
         // ---- Sorting and captions
         g("Show captions", "Εμφάνιση υποτίτλων");

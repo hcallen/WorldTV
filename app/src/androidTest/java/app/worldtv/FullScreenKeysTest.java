@@ -98,17 +98,23 @@ public class FullScreenKeysTest {
         }
     }
 
-    /** ◀ and ▶ do nothing in full screen, pressed or held (owner, 2026-12-29). */
+    /**
+     * ◀ leaves full screen at once, its info up or not, and held goes no further than the list; ▶ does nothing there (owner,
+     * 2026-12-30: "in full screen and only one stream is being watched, then left can take you back").
+     */
     @Test
-    public void leftAndRightNeverLeaveFullScreen() throws IOException {
+    public void leftLeavesFullScreenAndRightDoesnt() throws IOException {
         List<Channel> three = three();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Reach.playFullScreen(scenario, three);
-            Reach.hold(KeyEvent.KEYCODE_DPAD_LEFT, 8);
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertFalse("◀ or ▶ left full screen", Reach.waitFor(scenario, a -> !full(a), 1_500));
-            plays(scenario, "◀ and ▶", three.get(0));
+            assertFalse("▶ left full screen", Reach.waitFor(scenario, a -> !full(a), 1_500));
+            scenario.onActivity(a -> Reach.call(a, "showInfo"));
+            assertTrue("its info isn't up", Reach.waitFor(scenario, a -> ((android.view.View) Reach.field(a, "infoBar")).isShown(), 5_000));
+            Reach.hold(KeyEvent.KEYCODE_DPAD_LEFT, 12);
+            assertTrue("◀ held should stop at the list", Reach.waitFor(scenario, a -> !full(a) && Reach.channelList(a).hasFocus(), 5_000));
+            plays(scenario, "◀", three.get(0));
             scenario.onActivity(PanePlayers::stop);
         }
     }
@@ -216,6 +222,11 @@ public class FullScreenKeysTest {
             Reach.playFullScreen(scenario, stations);
             Keys.down();
             plays(scenario, "▼", stations.get(1));
+            // Not that BACK leaves it (owner, 2026-12-30: "you can remove the back exits hint on the overlay").
+            scenario.onActivity(a -> {
+                Reach.call(a, "showInfo");
+                assertEquals("▲ ▼ Change station Hold OK Open options", Reach.words(a, "infoHint"));
+            });
             Keys.openOptions(scenario);
             scenario.onActivity(a -> {
                 assertTrue("no Change station", Keys.option(a, "Change station") != null);
@@ -229,7 +240,7 @@ public class FullScreenKeysTest {
         }
     }
 
-    /** From a list: OK plays in the preview, OK again goes to full screen, BACK back to the list, and BACK there opens the menu; ◀ ▶ do neither. */
+    /** From a list: OK plays in the preview, OK again goes to full screen, BACK back to the list, and BACK there opens the menu; ▶ and ◀ go the same way: menu, list, full screen. */
     @Test
     public void okGoesToFullScreenAndBackToTheListAndThenToTheMenu() throws IOException {
         List<Channel> three = three();
@@ -245,16 +256,46 @@ public class FullScreenKeysTest {
             Keys.ok();
             plays(scenario, "OK in the list", three.get(2));
             assertFalse("one OK is the preview, not full screen", Reach.read(scenario, FullScreenKeysTest::full));
+            hint(scenario, "OK or ▶ Open full screen");
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertFalse("▶ in the list went to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 1_500));
+            assertTrue("▶ in the list should go to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 5_000));
+            plays(scenario, "▶", three.get(2));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("◀ in the list left it", Reach.read(scenario, a -> Reach.channelList(a).hasFocus()));
+            assertTrue("◀ should go back to the list", Reach.waitFor(scenario, a -> !full(a) && Reach.channelList(a).hasFocus(), 5_000));
+            // From another row too it is what plays that fills the screen, and a held ▶ goes nowhere.
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            hint(scenario, "▶ Open full screen"); // OK would play that row in the preview
+            Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, 12);
+            assertFalse("▶ held went to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 1_500));
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ from another row should go to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 5_000));
+            plays(scenario, "▶ from another row", three.get(2));
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue(Reach.waitFor(scenario, a -> !full(a) && Reach.channelList(a).hasFocus(), 5_000));
+            assertEquals("◀ lost the row one was on", 1, (int) Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition()));
+            // Another channel chosen in full screen: that one's row then.
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue(Reach.waitFor(scenario, FullScreenKeysTest::full, 5_000));
+            Keys.down();
+            Keys.down();
+            plays(scenario, "▼ twice", three.get(0));
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue(Reach.waitFor(scenario, a -> !full(a) && Reach.channelList(a).hasFocus(), 5_000));
+            assertTrue("not on the row that plays now", Reach.waitFor(scenario, a -> {
+                int at = Reach.channelList(a).getSelectedItemPosition();
+                return at >= 0 && Reach.shown(a).get(at).key().equals(three.get(0).key());
+            }, 5_000));
+            hint(scenario, "OK or ▶ Open full screen");
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ in the list should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus(), 5_000));
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should close the menu", Reach.waitFor(scenario, a -> Reach.channelList(a).hasFocus(), 5_000));
             Keys.ok();
             assertTrue("OK again should go to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 5_000));
             scenario.onActivity(a -> Reach.call(a, "dismissInfo"));
             Keys.back();
             assertTrue("BACK should go back to the list", Reach.waitFor(scenario, a -> !full(a) && Reach.channelList(a).hasFocus(), 5_000));
-            plays(scenario, "the preview", three.get(2));
+            plays(scenario, "the preview", three.get(0));
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK in the list should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus(), 5_000));
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -340,5 +381,13 @@ public class FullScreenKeysTest {
                 PanePlayers.stop(a);
             });
         }
+    }
+
+    /** The list's last key, of how to get to full screen (owner, 2026-12-30). */
+    private static void hint(ActivityScenario<MainActivity> scenario, String says) {
+        assertTrue("the keys: " + Reach.read(scenario, a -> Reach.words(a, "hintsView")), Reach.waitFor(scenario, a -> {
+            String keys = Reach.words(a, "hintsView");
+            return keys.endsWith(says) && keys.contains("OK or ▶") == says.startsWith("OK");
+        }, 5_000));
     }
 }

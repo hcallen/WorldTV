@@ -79,9 +79,9 @@ public class LetterJumpTest {
         }
     }
 
-    /** Owner (2026-12-29): ◀ ▶ go through the letters of a list from A to Z, as in the filters' lists; not of any other. */
+    /** Owner (2026-12-30): "remove the letter jump for left and right on lists": ◀ opens the menu, ▶ goes to full screen (FullScreenKeysTest), and only a held ▲ or ▼ jumps. */
     @Test
-    public void leftAndRightGoLetterByLetterInAListFromAToZ() {
+    public void leftAndRightNoLongerJumpInAListFromAToZ() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Keys.open(scenario, Group.SEARCH);
@@ -90,26 +90,16 @@ public class LetterJumpTest {
             assertTrue("it doesn't jump by letter", Reach.read(scenario, a -> (boolean) Reach.call(a, "jumpsByLetter", Reach.channelList(a))));
             List<String> names = names(scenario);
             int start = folders(scenario);
-            scenario.onActivity(a -> Reach.channelList(a).setSelection(start));
-            char last = LetterJump.letter(names.get(start));
-            int[] at = new int[4];
-            at[0] = start;
-            for (int i = 1; i < at.length; i++) {
-                Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
-                int before = at[i - 1];
-                assertTrue("▶ didn't move on from " + names.get(before), Reach.waitFor(scenario, a -> Reach.channelList(a).getSelectedItemPosition() > before));
-                at[i] = Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition());
-                char now = LetterJump.letter(names.get(at[i]));
-                assertTrue("▶ should come to a later letter: " + last + " " + now, LetterJump.before(last, now));
-                assertEquals("on its first channel", last, LetterJump.letter(names.get(at[i] - 1)));
-                last = now;
-            }
+            scenario.onActivity(a -> Reach.channelList(a).setSelection(start + 3));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("◀ should go back a letter, to " + names.get(at[2]), Reach.waitFor(scenario, a -> Reach.channelList(a).getSelectedItemPosition() == at[2]));
+            assertTrue("◀ should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus()));
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should close it", Reach.waitFor(scenario, a -> Reach.channelList(a).hasFocus()));
+            assertEquals("on the row it was", "true at " + (start + 3), where(scenario));
 
             // ◀ held, to the filters, and no further along them; ▼ comes back to the same channel. ▶ held is kept free (owner, 2026-12-30).
             assertTrue("the keys: " + hints(scenario), hints(scenario).contains("Hold ◀ Jump to filters"));
-            Reach.press(KeyEvent.KEYCODE_DPAD_UP); // from the middle of a letter
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             int from = Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition());
             Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, 12);
             scenario.onActivity(a -> {
@@ -130,8 +120,8 @@ public class LetterJumpTest {
                 assertTrue("▼ should go back to the list", Reach.channelList(a).hasFocus());
                 assertEquals("on the same channel", from, Reach.channelList(a).getSelectedItemPosition());
             });
-            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertTrue("after a hold a press is a letter again", Reach.waitFor(scenario, a -> Reach.channelList(a).getSelectedItemPosition() > from));
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("after a hold a press opens the menu again", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus()));
 
             Keys.open(scenario, Group.RECENT);
             assertFalse("Recent isn't from A to Z: " + hints(scenario), hints(scenario).contains("letter"));

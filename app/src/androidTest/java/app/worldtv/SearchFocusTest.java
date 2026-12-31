@@ -111,7 +111,8 @@ public class SearchFocusTest {
                 Reach.call(a, "openBrowse", false);
                 Reach.call(a, "setChannels", new java.util.ArrayList<Channel>(), "Nothing here");
                 assertTrue("the empty message can't take the highlight", ((android.view.View) Reach.field(a, "emptyText")).requestFocus());
-                Reach.call(a, "browseBarKey", android.view.KeyEvent.KEYCODE_DPAD_UP, true);
+                android.view.KeyEvent up = new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_UP);
+                Reach.call(a, "browseBarKey", up, up.getKeyCode(), true);
                 // Where ▲ from the list goes: the filter in use, else the search box.
                 android.view.View bar = (android.view.View) Reach.field(a, "browseBar"), at = a.getCurrentFocus();
                 boolean inBar = false;

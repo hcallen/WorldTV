@@ -330,19 +330,7 @@ public class ModernLookTest {
     }
 
     private static void reachesAcross(ActivityScenario<MainActivity> scenario, String when) {
-        scenario.onActivity(a -> {
-            ViewGroup row = (ViewGroup) Reach.field(a, "browseCountryRow");
-            View scroll = (View) row.getParent(), last = null, search = (View) Reach.field(a, "searchChip");
-            for (int i = 0; i < row.getChildCount(); i++) {
-                View chip = row.getChildAt(i);
-                if (chip.getVisibility() != View.VISIBLE) continue;
-                last = chip;
-                assertTrue(when + ": chip " + i + " has " + chip.getPaddingLeft() + " px beside it, 🔍 " + search.getPaddingLeft(),
-                        Math.abs(chip.getPaddingLeft() - search.getPaddingLeft()) <= 1);
-            }
-            int short_ = scroll.getWidth() - last.getRight() - ((ViewGroup.MarginLayoutParams) last.getLayoutParams()).rightMargin;
-            assertTrue(when + ": the filters end " + short_ + " px before their row does", short_ >= 0 && short_ <= 2);
-        });
+        scenario.onActivity(a -> Reach.reachesAcross((ViewGroup) Reach.field(a, "browseCountryRow"), (View) Reach.field(a, "searchChip"), when));
     }
 
     /** A highlighted Settings row is drawn clearly lighter than the same row without the highlight, inside a paler ring. */
@@ -515,6 +503,7 @@ public class ModernLookTest {
      */
     @Test
     public void aRowHasItsQualityInABadgeAtTheEndAndTheHighlightIsIceBlue() {
+        Runnable details = Reach.badge("category,quality");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             assertTrue("no channel with a quality on screen", Reach.waitFor(scenario, a -> qualityRow(a) >= 0));
@@ -548,6 +537,8 @@ public class ModernLookTest {
                 double reads = androidx.core.graphics.ColorUtils.calculateContrast(meta.getCurrentTextColor(), left);
                 assertTrue("its second line is hard to read there: " + reads, reads >= 4.5);
             });
+        } finally {
+            details.run();
         }
     }
 
@@ -558,7 +549,7 @@ public class ModernLookTest {
     @Test
     public void aLongKindIsCutOnlyBesideALongTitle() {
         String kind = "Documentary / Entertainment", title = "The Great Outdoors and Wildlife Channel of the North";
-        Runnable details = fullestBadge();
+        Runnable details = Reach.badge("category,flag,streams,quality,group,-new,lock");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> {
@@ -597,17 +588,10 @@ public class ModernLookTest {
         }
     }
 
-    /** The flag and the number of streams in the badge too, as someone may choose: the most it can hold beside a name. */
-    private static Runnable fullestBadge() {
-        Runnable putBack = Reach.keep(Reach.prefs("worldtv"), "set_rowBadge");
-        Reach.prefs("worldtv").edit().putString("set_rowBadge", "category,flag,streams,quality,group,-new,lock").commit();
-        return putBack;
-    }
-
     /** A channel in many qualities keeps its name (found 2026-12-30: five of them, 24 streams and the flag left "Bloomberg Television" one letter). */
     @Test
     public void manyQualitiesLeaveTheNameItsRoom() {
-        Runnable details = fullestBadge();
+        Runnable details = Reach.badge("category,flag,streams,quality,group,-new,lock");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> {
@@ -644,6 +628,7 @@ public class ModernLookTest {
      */
     @Test
     public void theBadgeHasRoomForItsKindInEveryMenuLanguage() {
+        Runnable details = Reach.badge("category,quality,group,lock");
         String title = "The Great Outdoors and Wildlife Channel of the North";
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
@@ -694,6 +679,7 @@ public class ModernLookTest {
             assertEquals("", wrong.toString());
         } finally {
             I18n.set("en");
+            details.run();
         }
     }
 

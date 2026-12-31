@@ -27,6 +27,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -77,7 +78,7 @@ public class OnScreenKeysTest {
             assertTrue("BACK should open the menu again", on(scenario, "leftList"));
             assertFalse("opened out, with its names", (boolean) Reach.read(scenario, a -> (boolean) Reach.field(a, "leftCollapsed")));
 
-            assertTrue("the keys: " + hints(scenario), hints(scenario).contains("BACK Close menu BACK 2x Exit WorldTV"));
+            assertTrue("the keys: " + hints(scenario), hints(scenario).endsWith("BACK Close menu"));
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK should close the menu", on(scenario, "channelList"));
             assertEquals("on the row it was", 1, (int) Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition()));
@@ -97,10 +98,10 @@ public class OnScreenKeysTest {
             openMenu(scenario);
             Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             assertTrue("▲ never went to the switch", on(scenario, "modeTv"));
-            assertTrue("the keys: " + hints(scenario), hints(scenario).startsWith("BACK Close menu BACK 2x Exit WorldTV"));
+            assertTrue("the keys: " + hints(scenario), hints(scenario).equals("BACK Close menu"));
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ should go to Radio", on(scenario, "modeRadio"));
-            assertTrue("▶ goes to the list from there: " + hints(scenario), hints(scenario).startsWith("BACK Close menu BACK 2x Exit WorldTV"));
+            assertTrue("▶ goes to the list from there: " + hints(scenario), hints(scenario).equals("BACK Close menu"));
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go back to the menu", on(scenario, "leftList"));
 
@@ -112,16 +113,16 @@ public class OnScreenKeysTest {
             if (onFilter) Reach.press(KeyEvent.KEYCODE_DPAD_LEFT); // expands 🔍 onto search box on the same row
             assertTrue("◀ from first filter should expand the search box", on(scenario, "searchBox"));
             // Its keys alone: no remark about typing a name after OK (owner, 2026-12-26).
-            assertTrue("the keys: " + hints(scenario), hints(scenario).equals("▼ Go to channels"));
+            assertEquals("the keys", "no box", Reach.read(scenario, a -> boxed(a, "hintsView"))); // owner, 2026-12-30: ▼ to the list is obvious
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ should go to the filters", Reach.waitFor(scenario, a -> a.getCurrentFocus() != null
                     && a.getCurrentFocus().getParent() == Reach.field(a, "browseCountryRow")));
-            assertTrue("the keys: " + hints(scenario), hints(scenario).equals("▼ Go to channels"));
+            assertEquals("the keys", "no box", Reach.read(scenario, a -> boxed(a, "hintsView"))); // owner, 2026-12-30: ▼ to the list is obvious
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go to the results", on(scenario, "channelList"));
             // With nothing listed there is nowhere to go.
             Reach.press(KeyEvent.KEYCODE_DPAD_UP);
-            assertTrue("▲ should go to the filters", Reach.waitFor(scenario, a -> text(a, "hintsView").equals("▼ Go to channels")));
+            assertTrue("▲ should go to the filters", Reach.waitFor(scenario, a -> boxed(a, "hintsView").equals("no box")));
             scenario.onActivity(a -> Reach.call(a, "setResults", new java.util.ArrayList<Group>(), new java.util.ArrayList<Channel>(), ""));
             assertTrue("the keys of an empty list: " + hints(scenario), Reach.waitFor(scenario, a -> boxed(a, "hintsView").equals("no box")));
         }
@@ -167,7 +168,7 @@ public class OnScreenKeysTest {
             assertFalse("opened out, with its names", (boolean) Reach.read(scenario, a -> (boolean) Reach.field(a, "leftCollapsed")));
             assertTrue("over Stats", showing(scenario, "statsOverlay"));
             assertEquals("the highlight in it", Group.STATS, (int) Reach.read(scenario, a -> ((Group) Reach.leftMenu(a).getSelectedItem()).type));
-            assertTrue("the keys: " + keys(scenario, "statsKeys"), keys(scenario, "statsKeys").endsWith("BACK Close menu BACK 2x Exit WorldTV"));
+            assertTrue("the keys: " + keys(scenario, "statsKeys"), keys(scenario, "statsKeys").endsWith("BACK Close menu"));
             assertTrue("the keys start under the menu", Reach.waitFor(scenario, a -> clearOfTheMenu(a, "statsKeys"), 3_000));
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK should close the menu", inStats(scenario));
@@ -182,6 +183,7 @@ public class OnScreenKeysTest {
             scenario.onActivity(a -> Reach.call(a, "showRecap"));
             assertEquals("the recap has no keys to tell of", "no box", Reach.read(scenario, a -> boxed(a, "statsKeys")));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ in the recap should open the menu", on(scenario, "leftList"));
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("the recap should still be open", inStats(scenario) && (boolean) Reach.read(scenario, a -> (boolean) Reach.field(a, "statsRecap")));
             Reach.press(KeyEvent.KEYCODE_BACK);
@@ -251,7 +253,10 @@ public class OnScreenKeysTest {
             assertTrue("OK on Stats should close the menu", inStats(scenario));
 
             // The globe of countries explored, with a list opened again under it meanwhile (the website can): Stats stays lit.
-            scenario.onActivity(a -> Reach.call(a, "showExploredGlobe"));
+            scenario.onActivity(a -> {
+                Reach.watchedInFrance(a);
+                Reach.call(a, "showExploredGlobe");
+            });
             assertTrue("the globe never opened", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 30_000));
             scenario.onActivity(a -> {
                 Reach.call(a, "openGroup", (Object) Reach.field(a, "currentGroup"));
@@ -533,11 +538,12 @@ public class OnScreenKeysTest {
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertEquals("▼ ▼ in the sections", 2, section(scenario));
 
-            // ◀ ▶ never go in or out (owner, 2026-12-29).
-            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertEquals("◀ left the sections", 2, section(scenario));
+            // ▶ goes in and ◀ back out (owner, 2026-12-30).
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertEquals("▶ went into the section", 2, section(scenario));
+            assertEquals("▶ should go into the section", -1, section(scenario));
+            assertTrue("▶ left Settings", in(scenario, "settingsOverlay"));
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertEquals("◀ should go back to the sections", 2, section(scenario));
 
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should open the menu", on(scenario, "leftList"));
@@ -547,7 +553,7 @@ public class OnScreenKeysTest {
             assertTrue("the list isn't there", Reach.read(scenario, a -> ((View) Reach.field(a, "midPane")).isShown()));
             assertEquals("the highlight in it", Group.SETTINGS, (int) Reach.read(scenario, a -> ((Group) Reach.leftMenu(a).getSelectedItem()).type));
             assertEquals("the icon lit", Group.SEARCH, lit(scenario));
-            assertTrue("the menu's keys: " + hints(scenario), hints(scenario).endsWith("BACK Close menu BACK 2x Exit WorldTV"));
+            assertTrue("the menu's keys: " + hints(scenario), hints(scenario).endsWith("BACK Close menu"));
 
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK should open Settings again", in(scenario, "settingsOverlay"));
@@ -557,8 +563,8 @@ public class OnScreenKeysTest {
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertEquals("OK goes into the section", -1, section(scenario));
-            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertEquals("◀ left the section", -1, section(scenario));
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertEquals("▶ on a setting has nowhere to go", -1, section(scenario));
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertEquals("BACK in a section goes to the sections, not to the menu", 2, section(scenario));
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -748,7 +754,7 @@ public class OnScreenKeysTest {
             assertTrue("BACK should open the menu", on(scenario, "leftList"));
             assertTrue("over the Guide", showing(scenario, "guidePage"));
             assertEquals("the highlight in it", Group.GUIDE, (int) Reach.read(scenario, a -> ((Group) Reach.leftMenu(a).getSelectedItem()).type));
-            assertEquals("the menu's keys", "▲ at the top Go to TV/Radio switch BACK Close menu BACK 2x Exit WorldTV", keys(scenario, "guideKeys"));
+            assertEquals("the menu's keys", "▲ at the top Go to TV/Radio switch BACK Close menu", keys(scenario, "guideKeys"));
             assertTrue("the keys aren't under the menu", Reach.waitFor(scenario, a -> clearOfTheMenu(a, "guideKeys"), 3_000));
             scenario.onActivity(a -> Reach.call(a, "fillGuide")); // the programs or the clock move on meanwhile
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
@@ -778,7 +784,10 @@ public class OnScreenKeysTest {
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ from a later program should go back to the one on now", on(scenario, "guideList"));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertTrue("◀ on the program on now left the Guide", on(scenario, "guideList"));
+            assertTrue("◀ on the program on now should open the menu", on(scenario, "leftList"));
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should close the menu", on(scenario, "guideList"));
+            assertTrue("▶ moved the time too", Reach.read(scenario, a -> (long) Reach.field(a, "guideCursor") <= System.currentTimeMillis()));
             // Held, it goes to the filters from any row, as in the lists, and ▼ comes back to that row (owner, 2026-12-30). BACK
             // there opens the menu, as on every page's filters ("it's inconsistent"), and OK comes back to the filter.
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
@@ -841,7 +850,7 @@ public class OnScreenKeysTest {
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should open the menu", on(scenario, "leftList"));
             assertTrue("over the globe", showing(scenario, "globeOverlay"));
-            assertEquals("the menu's keys", "▲ at the top Go to TV/Radio switch BACK Close menu BACK 2x Exit WorldTV", keys(scenario, "globeKeys"));
+            assertEquals("the menu's keys", "▲ at the top Go to TV/Radio switch BACK Close menu", keys(scenario, "globeKeys"));
             assertTrue("the card is under the open menu", Reach.waitFor(scenario, a -> {
                 View card = (View) Reach.field(a, "globeCard"), menu = (View) Reach.field(a, "leftPane");
                 int[] at = new int[2], pane = new int[2];
@@ -1117,7 +1126,7 @@ public class OnScreenKeysTest {
             choose(scenario, Group.GLOBE);
             assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
             scenario.onActivity(a -> Reach.call(a, "focusGlobeFilters"));
-            leftStopsOnTheFirst(scenario, Group.GLOBE, "globeShowing", "globeFilterRow", false);
+            leftFromTheFirstOpensTheMenu(scenario, Group.GLOBE, "globeShowing", "globeFilterRow", false);
         }
     }
 
@@ -1129,8 +1138,8 @@ public class OnScreenKeysTest {
             choose(scenario, Group.GUIDE);
             assertTrue("the Guide never had its rows", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() > 2
                     && ((View) Reach.field(a, "guideList")).hasFocus(), 30_000));
-            leftStopsOnTheFirst(scenario, Group.GUIDE, "guideShowing", "guideFilters", true);
-            assertEquals("the keys", "▼ Go to channels", keys(scenario, "guideKeys"));
+            leftFromTheFirstOpensTheMenu(scenario, Group.GUIDE, "guideShowing", "guideFilters", true);
+            assertEquals("the keys", "", keys(scenario, "guideKeys"));
             // From the rows the menu still goes back to the rows.
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go to the rows", on(scenario, "guideList"));
@@ -1143,7 +1152,7 @@ public class OnScreenKeysTest {
                 Reach.call(a, "listGuide");
                 assertTrue("rows from no country", Reach.guideChannels(a).isEmpty());
             });
-            leftStopsOnTheFirst(scenario, Group.GUIDE, "guideShowing", "guideFilters", true);
+            leftFromTheFirstOpensTheMenu(scenario, Group.GUIDE, "guideShowing", "guideFilters", true);
             assertEquals("the keys", "no box", Reach.read(scenario, a -> boxed(a, "guideKeys")));
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK without rows should open the menu", on(scenario, "leftList"));
@@ -1153,9 +1162,10 @@ public class OnScreenKeysTest {
     }
 
     /**
-     * ◀ on a page's second filter goes to the first, then to the search before it (the Guide's), and stops there (owner, 2026-12-29).
+     * ◀ on a page's second filter goes to the first, then to the search before it (the Guide's), where a held one stops; pressed
+     * again it opens the menu over the page, and ▶ comes back to that same filter (owner, 2026-12-30).
      */
-    private static void leftStopsOnTheFirst(ActivityScenario<MainActivity> scenario, int page, String showing, String row, boolean search) {
+    private static void leftFromTheFirstOpensTheMenu(ActivityScenario<MainActivity> scenario, int page, String showing, String row, boolean search) {
         java.util.function.Predicate<MainActivity> country = a -> ((ViewGroup) Reach.field(a, row)).getChildAt(0).hasFocus(),
                 first = search ? a -> ((View) Reach.field(Reach.field(a, "guidePill"), "box")).hasFocus() : country;
         scenario.onActivity(a -> ((ViewGroup) Reach.field(a, row)).getChildAt(1).requestFocus()); // the category
@@ -1165,8 +1175,13 @@ public class OnScreenKeysTest {
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ on the country should go to the search", Reach.read(scenario, first::test));
         }
+        scenario.onActivity(a -> ((ViewGroup) Reach.field(a, row)).getChildAt(1).requestFocus());
+        Reach.hold(KeyEvent.KEYCODE_DPAD_LEFT, 12);
+        assertTrue("◀ held should stop on the first, not on " + Reach.lit(scenario), Reach.read(scenario, first::test));
         Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-        assertTrue("◀ on the first left it", Reach.read(scenario, first::test));
+        assertTrue("◀ on the first should open the menu", on(scenario, "leftList"));
+        Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+        assertTrue("▶ should come back to the first, not to " + Reach.lit(scenario), Reach.read(scenario, first::test));
         assertTrue("the page stays", Reach.read(scenario, a -> (boolean) Reach.call(a, showing)));
         assertEquals("its icon is lit", page, lit(scenario));
     }
@@ -1600,7 +1615,7 @@ public class OnScreenKeysTest {
             scenario.onActivity(a -> Reach.leftMenu(a).setSelection(0));
             Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             assertTrue("▲ should go to the switch", on(scenario, "modeTv"));
-            assertEquals("the switch's keys", "BACK Close menu BACK 2x Exit WorldTV", hints(scenario));
+            assertEquals("the switch's keys", "BACK Close menu", hints(scenario));
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("Radio should take its place", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "settingsShowing")
@@ -1783,6 +1798,38 @@ public class OnScreenKeysTest {
         return out.toString();
     }
 
+    /** Check for updates: its button says what OK does after a check too, the line under its name what came of it, and no hint is needed (owner, 2026-12-30). */
+    @Test
+    public void theUpdateButtonSaysWhatOkDoesAndTheLineWhatCameOfTheCheck() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            assertTrue(Reach.waitFor(scenario, a -> !Reach.waitsToRun(a, "updateCheckAtStart"), 10_000)); // its own check would come between
+            Reach.waitForUpdateCheck(scenario);
+            View row = Keys.toSetting(scenario, "Check for updates");
+            String version = Reach.read(scenario, a -> (String) Reach.call(a, "installedVersion"));
+            Object was = Reach.read(scenario, a -> Reach.field(a, "updateState"));
+            try {
+                Object[][] states = {{MainActivity.UPDATE_CURRENT, "Version " + version + " is up to date", "Check"},
+                        {MainActivity.UPDATE_CHECK_FAILED, "Version " + version + " is installed but the check for a newer one failed", "Check"},
+                        {MainActivity.UPDATE_CHECKING, "Version " + version + " is installed", "Checking…"},
+                        {MainActivity.UPDATE_IDLE, "Version " + version + " is installed", "Check"}};
+                for (Object[] state : states) {
+                    scenario.onActivity(a -> {
+                        Reach.set(a, "updateState", state[0]);
+                        Reach.call(a, "showUpdateState");
+                    });
+                    assertEquals("the row", Arrays.asList("Check for updates", state[1], state[2]), Reach.read(scenario, a -> Reach.texts(row)));
+                    assertEquals("a hint for " + state[2], "no box", Reach.read(scenario, a -> boxed(a, "settingsKeys")));
+                }
+            } finally {
+                scenario.onActivity(a -> {
+                    Reach.set(a, "updateState", was);
+                    Reach.call(a, "showUpdateState");
+                });
+            }
+        }
+    }
+
     /** Another TV's question, answered over a setting: the highlight goes back to that setting, in its section. */
     @Test
     public void anotherTvsQuestionGoesBackToTheSettingItCameOver() {
@@ -1896,15 +1943,133 @@ public class OnScreenKeysTest {
             scenario.onActivity(a -> ((android.widget.ListView) Reach.field(a, "guideList")).setSelection(0));
             Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             assertTrue("the search's keys: " + keys(scenario, "guideKeys"), Reach.waitFor(scenario,
-                    a -> text(a, "guideKeys").equals("▼ Go to channels")));
+                    a -> boxed(a, "guideKeys").equals("no box")));
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("the next filter's keys: " + keys(scenario, "guideKeys"), Reach.waitFor(scenario,
-                    a -> text(a, "guideKeys").equals("▼ Go to channels")));
+                    a -> boxed(a, "guideKeys").equals("no box")));
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             assertEquals("the keys' height", height, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "guideKeys")).getHeight()));
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go back to the list", Reach.waitFor(scenario, a -> text(a, "guideKeys").startsWith(GUIDE_KEYS)));
         }
+    }
+
+    /**
+     * Owner (2026-12-30): "add a hint to the guide that when you are on a program that is current playing in preview, you can
+     * press ok to open in full screen": on that program alone, and only while OK does so. Paused it plays on, failed it tries again.
+     */
+    @Test
+    public void theGuideTellsOfFullScreenOnTheProgramThatPlays() {
+        String full = GUIDE_KEYS + " OK Open full screen";
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            Reach.openGuide(scenario);
+            // A row with a program on now and another after it, its programs loaded.
+            assertTrue("no row with a program on now and one after it", Reach.waitFor(scenario, a -> rowWithNext(a) >= 0, 60_000));
+            scenario.onActivity(a -> {
+                android.widget.ListView rows = (android.widget.ListView) Reach.field(a, "guideList");
+                rows.requestFocus();
+                rows.setSelection(rowWithNext(a));
+            });
+            assertTrue("before anything plays: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            int height = Reach.read(scenario, a -> ((View) Reach.field(a, "guideKeys")).getHeight());
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("on the program that plays: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
+            assertEquals("the keys' height", height, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "guideKeys")).getHeight()));
+
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("on a later program: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("back on it: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("on another channel: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("back on its channel: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
+
+            Reach.press(KeyEvent.KEYCODE_MEDIA_PAUSE);
+            scenario.onActivity(a -> { if (!(boolean) Reach.field(a, "paused")) Reach.call(a, "pause"); }); // nothing to pause while it still connects
+            assertTrue("paused, OK plays on: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("playing again: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
+            assertFalse("OK after a pause opened full screen", (boolean) Reach.read(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("OK never opened full screen, as its hint says", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
+            Reach.press(KeyEvent.KEYCODE_BACK); // the channel's info first, if it is up
+            if (Reach.read(scenario, a -> (boolean) Reach.field(a, "fullscreen"))) Reach.press(KeyEvent.KEYCODE_BACK);
+            assertTrue("back in the Guide: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
+        }
+    }
+
+    /** In a list too, OK is told of on the row that plays only while it opens full screen: not once the channel has failed, nor paused. */
+    @Test
+    public void okIsNotToldOfOnAPausedOrFailedRow() {
+        Channel station = new Channel(true, "failed-row-test", "Failed row");
+        station.sources.add(new Channel.Source("http://127.0.0.1:9/x.mp3", null, null, null, null, false));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            scenario.onActivity(a -> {
+                Reach.call(a, "setChannels", new java.util.ArrayList<>(Collections.singletonList(station)), "");
+                Reach.channelList(a).requestFocus();
+                Reach.channelList(a).setSelection(0);
+                Reach.call(a, "play", Reach.shown(a), 0, false);
+                assertTrue("while it is tried: " + text(a, "hintsView"), text(a, "hintsView").endsWith("OK or ▶ Open full screen"));
+                Reach.call(a, "pause");
+                assertTrue("paused: " + text(a, "hintsView"), text(a, "hintsView").endsWith("▶ Open full screen") && !text(a, "hintsView").contains("OK or"));
+                Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PLAY); // as the Play key: the player goes on too, and fails
+                assertTrue("played on: " + text(a, "hintsView"), text(a, "hintsView").endsWith("OK or ▶ Open full screen"));
+            });
+            assertTrue("it never failed", Reach.waitFor(scenario, a -> (boolean) Reach.field(Reach.call(a, "active"), "failed"), 40_000));
+            String told = Reach.read(scenario, a -> text(a, "hintsView"));
+            assertTrue("failed: " + told, told.endsWith("▶ Open full screen") && !told.contains("OK or"));
+            // The Play key tries it again, as a network that is back does.
+            told = Reach.read(scenario, a -> {
+                Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PLAY);
+                return text(a, "hintsView");
+            });
+            assertTrue("tried again: " + told, told.endsWith("OK or ▶ Open full screen"));
+        }
+    }
+
+    /** A group's row of another stream than the one playing: OK plays that stream in the preview, so only ▶ is told of (found by the review of 2026-12-30). */
+    @Test
+    public void okIsNotToldOfOnAnotherStreamOfTheChannelThatPlays() {
+        List<Channel> rows = new java.util.ArrayList<>();
+        for (int stream = 0; stream < 2; stream++) {
+            Channel c = new Channel(true, "two-streams-test", "Two streams");
+            for (int i = 0; i < 2; i++) c.sources.add(new Channel.Source("http://127.0.0.1:9/" + i + ".mp3", null, null, null, null, false));
+            rows.add(c.withStream(c.sources.get(stream).url));
+        }
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            scenario.onActivity(a -> {
+                Reach.call(a, "setChannels", new java.util.ArrayList<>(rows), "");
+                Reach.channelList(a).requestFocus();
+                Reach.channelList(a).setSelection(0);
+                Reach.call(a, "play", Reach.shown(a), 0, false);
+                assertTrue("on the stream that plays: " + text(a, "hintsView"), text(a, "hintsView").endsWith("OK or ▶ Open full screen"));
+                Reach.channelList(a).setSelection(1);
+                Reach.call(a, "updateHints", Reach.channelList(a));
+                assertTrue("on the other: " + text(a, "hintsView"), text(a, "hintsView").endsWith("▶ Open full screen") && !text(a, "hintsView").contains("OK or"));
+                Reach.call(a, "onChannelClicked", 1);
+                assertFalse("OK there opened full screen", (boolean) Reach.field(a, "fullscreen"));
+            });
+        }
+    }
+
+    private static boolean guideSays(ActivityScenario<MainActivity> scenario, String keys) {
+        return Reach.waitFor(scenario, a -> text(a, "guideKeys").equals(keys), 5_000);
+    }
+
+    /** The first row of the Guide, but for the last, that has a program on now and one in view after it, and doesn't play yet; -1 for none yet. */
+    private static int rowWithNext(MainActivity a) {
+        long now = System.currentTimeMillis(), until = (long) Reach.field(a, "guideFrom") + GuideTimeline.SPAN;
+        int rows = Math.min(((android.widget.ListView) Reach.field(a, "guideList")).getChildCount(), Reach.guideChannels(a).size() - 1);
+        for (int i = 0; i < rows; i++) {
+            Guide.Program[] all = (Guide.Program[]) Reach.call(a, "guidePrograms", i);
+            Guide.Program on = Guide.now(all, now), next = on == null ? null : Guide.now(all, on.stop);
+            if (next != null && !(boolean) Reach.call(a, "playingRow", Reach.guideChannels(a).get(i)) && next.start < until && on.stop - now > 120_000) return i;
+        }
+        return -1;
     }
 
     /** Paused in full screen, OK plays on, as the message says: many remotes have no Play key. */
@@ -2112,7 +2277,7 @@ public class OnScreenKeysTest {
             assertEquals("the bar stayed without its keys", View.GONE, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "infoBar")).getVisibility()));
             Reach.exitFullScreen(scenario);
             hintsTo(scenario, "on");
-            assertEquals("back at once", GUIDE_KEYS, Reach.read(scenario, a -> boxed(a, "hintsView")));
+            assertEquals("back at once, with full screen's now that the station plays in the preview", GUIDE_KEYS + " ▶ Open full screen", Reach.read(scenario, a -> boxed(a, "hintsView")));
             assertEquals("the Guide's too", GUIDE_KEYS, keys(scenario, "guideKeys"));
         } finally {
             set.run();

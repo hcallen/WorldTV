@@ -343,6 +343,7 @@ public class GuideLoadingTest {
                 Object pane = Reach.call(a, "active");
                 return !((View) Reach.field(pane, "spinner")).isShown() && (boolean) Reach.call(pane, "running");
             }, 60_000));
+            scenario.onActivity(a -> Reach.call(a, "finishSettings")); // its last step lays out once, some seconds after a start
             SystemClock.sleep(1_000);
             int[] layouts = {0};
             java.util.Map<View, String> seen = new java.util.HashMap<>();
@@ -609,6 +610,14 @@ public class GuideLoadingTest {
     @Test
     public void theKeysLeaveRoomForFiveRowsInEveryLanguage() {
         try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            // On the program that plays, whose keys are the longest: they have full screen's too (owner, 2026-12-30). The Guide may
+            // have to come back from full screen first, when that channel was left playing.
+            scenario.onActivity(a -> {
+                ((View) Reach.field(a, "guideList")).requestFocus();
+                ((ListView) Reach.field(a, "guideList")).setSelection(0);
+                Reach.previewFromGuide(a, 0);
+            });
+            assertTrue("the first row never played", Reach.waitFor(scenario, a -> !Reach.guideChannels(a).isEmpty() && (boolean) Reach.call(a, "onPlayingProgram"), 30_000));
             scenario.onActivity(a -> {
                 TextView keys = (TextView) Reach.field(a, "guideKeys");
                 StringBuilder tall = new StringBuilder();
@@ -630,6 +639,7 @@ public class GuideLoadingTest {
                         for (int state : new int[]{0, 2, 3, 4}) {
                             Reach.call(a, "showGuideKeys", state == 2 ? menu : state == 3 ? filters(a).getChildAt(0)
                                     : state == 4 ? Reach.field(Reach.field(a, "guidePill"), "box") : null);
+                            if (state == 0 && !Reach.words(a, "guideKeys").contains(KeyHints.parse(I18n.t("OK  ·  open full screen")).get(0)[1])) tall.append(lang).append(": full screen isn't told of; ");
                             keys.setMinHeight(0);
                             keys.measure(View.MeasureSpec.makeMeasureSpec(keys.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
                             int lines = keys.getLineCount();
@@ -700,6 +710,37 @@ public class GuideLoadingTest {
                         Reach.place((View) Reach.field(Reach.field(a, "guidePill"), "row")).left, 1);
             });
         }
+    }
+
+    /** The filters are as wide as the panel under them, also beside a program with a long description (found 2026-12-30: 50 px short, 🔍 crowded). */
+    @Test
+    public void theFiltersReachAcrossWhateverTheProgramTells() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            scenario.onActivity(a -> guide(a).requestFocus());
+            StringBuilder told = new StringBuilder();
+            while (told.length() < 700) told.append("The inhabitants of the valley rely on the herbs around them. ");
+            for (String about : new String[]{"Short.", told.toString()}) {
+                scenario.onActivity(a -> ((android.widget.TextView) Reach.field(a, "guideDescription")).setText(about));
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                assertTrue("never laid out", Reach.waitFor(scenario, a -> !filters(a).isLayoutRequested() && filters(a).getWidth() > 0));
+                scenario.onActivity(a -> Reach.reachesAcross((ViewGroup) filters(a), searchIcon(a), about.length() + " letters told"));
+            }
+            // And whatever width the row was tried in before.
+            scenario.onActivity(a -> {
+                View tray = (View) Reach.field(Reach.field(a, "guidePill"), "row");
+                int high = View.MeasureSpec.makeMeasureSpec(tray.getHeight(), View.MeasureSpec.EXACTLY), wide = tray.getWidth();
+                for (int first : new int[]{8 * wide, 0, wide}) {
+                    tray.measure(View.MeasureSpec.makeMeasureSpec(first, View.MeasureSpec.EXACTLY), high);
+                    tray.measure(View.MeasureSpec.makeMeasureSpec(wide, View.MeasureSpec.EXACTLY), high);
+                    tray.layout(tray.getLeft(), tray.getTop(), tray.getRight(), tray.getBottom());
+                    Reach.reachesAcross((ViewGroup) filters(a), searchIcon(a), "tried " + first + " px wide");
+                }
+            });
+        }
+    }
+
+    private static View searchIcon(MainActivity a) {
+        return (View) Reach.field(Reach.field(a, "guidePill"), "chip");
     }
 
     /** Owner (2026-12-16): no Guide row is cut off at the bottom (or top), at the start or after moving down. */

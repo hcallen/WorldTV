@@ -10,8 +10,8 @@ import org.junit.Test;
 
 /** What a row of the lists tells (owner, 2026-12-29, "D3"): its country under the name, the rest in one badge, its kind first (owner, 2026-12-30). */
 public class ChannelRowTest {
-    /** What is there until someone chooses, and the number of streams. */
-    private static final int IN_BADGE = Channel.Row.USUAL_IN_BADGE | Channel.Row.STREAMS;
+    /** Most of what a badge can tell. */
+    private static final int IN_BADGE = Channel.Row.KIND | Channel.Row.LOCK | Channel.Row.GROUP | Channel.Row.QUALITY | Channel.Row.STREAMS;
     private static final int FROM = Channel.Row.FLAG | Channel.Row.PLACE;
     /** The same as in the badge for a channel in no group. */
     private static final int ALONE = IN_BADGE & ~Channel.Row.GROUP;
@@ -226,15 +226,15 @@ public class ChannelRowTest {
         assertEquals("", c.guideLine(0));
     }
 
-    /** Under the preview and in the Guide's card (owner, 2026-12-30: "just have the title, country, category, quality"). */
+    /** Under the preview (owner, 2026-12-30: "show the quality badge instead" of the category). */
     @Test
-    public void theCardsTellItsCountryCategoryAndQuality() {
+    public void thePanelTellsItsCountryAndQuality() {
         Channel c = channel(stream(1, "720p", null, true), stream(2, "1080p", "West", false));
         assertEquals(ABOUT, c.inCard(1).place);
-        assertEquals("nor its lock", "Documentary / Nature  │  720p", inBadge(c.inCard(0)));
-        assertEquals("nor its stream's name or number", "Documentary / Nature  │  1080p", inBadge(c.inCard(1)));
-        assertEquals("no stream chosen", "Documentary / Nature  │  1080p / 720p", inBadge(c.inCard(-1)));
-        assertEquals("a stream that doesn't say", "Documentary / Nature", inBadge(channel(stream(1, null, null, false)).inCard(0)));
+        assertEquals("nor its lock", "720p", inBadge(c.inCard(0)));
+        assertEquals("nor its stream's name or number", "1080p", inBadge(c.inCard(1)));
+        assertEquals("no stream chosen", "1080p / 720p", inBadge(c.inCard(-1)));
+        assertEquals("a stream that doesn't say", "", inBadge(channel(stream(1, null, null, false)).inCard(0)));
     }
 
     /** Under the preview (owner, 2026-12-30: "do your recommendation"): which of its streams is on, by its place among the ones to choose from. */
@@ -258,7 +258,7 @@ public class ChannelRowTest {
     public void theFlagIsUnderTheTitleAndNoStreamsAreCountedUntilSomeoneChooses() {
         Channel.Row row = channel(stream(1, "720p", null, true), stream(2, "720p", null, true)).row();
         assertEquals(ABOUT, row.line(Channel.Row.USUAL));
-        assertEquals("nor is the number of streams there", "News  │  720p  │  📁  🔒", row.badge("", "", "News", Channel.Row.USUAL_IN_BADGE));
+        assertEquals("the badge has the category and the region lock", "News  │  🔒", row.badge("", "", "News", "", MainActivity.badgeDetails().tells));
         int alone = ALONE | Channel.Row.FLAG;
         assertEquals(row.flag() + "  │  News  │  📡 2  │  720p  │  🔒", row.badge("", "", "News", alone));
         assertEquals("with its name beside it", ABOUT + "  │  News  │  📡 2  │  720p  │  🔒", row.badge("Canada", "", "News", alone | Channel.Row.PLACE));
@@ -282,10 +282,17 @@ public class ChannelRowTest {
     @Test
     public void theDetailsAreKeptInTheirOrder() {
         MainActivity.Details d = MainActivity.badgeDetails();
-        assertEquals("-flag,-country,-language,category,-streams,quality,group,-new,lock", d.saved());
-        org.junit.Assert.assertArrayEquals("the usual order", Channel.Row.usual(Channel.Row.USUAL_IN_BADGE), d.tells);
+        assertEquals("the category and the region lock (owner, 2026-12-30)", "-flag,-country,-language,category,-streams,-quality,-group,-new,lock", d.saved());
+        org.junit.Assert.assertArrayEquals(new int[]{Channel.Row.KIND, Channel.Row.LOCK}, d.tells);
+        d.read("-flag,-country,-language,category,-streams,quality,group,-new,lock");
         org.junit.Assert.assertArrayEquals(Channel.Row.usual(Channel.Row.USUAL), MainActivity.channelDetails().tells);
         org.junit.Assert.assertArrayEquals(Channel.Row.usual(Channel.Row.USUAL_IN_GUIDE), MainActivity.guideDetails().tells);
+        // The stations' own (owner, 2026-12-30: "I only want a genre badge for radio stations and not the quality"): no region lock, which none has.
+        assertEquals("-flag,-country,-language,category,-streams,-quality,-group,-new", MainActivity.stationBadge().saved());
+        assertEquals("flag,country,-language,-category,-streams,-quality,-group,-new", MainActivity.stationDetails().saved());
+        MainActivity.Details station = MainActivity.stationBadge();
+        station.read("lock,quality");
+        assertEquals("a region lock from elsewhere", "quality,-flag,-country,-language,category,-streams,-group,-new", station.saved());
         assertTrue(d.set("quality", "up"));
         assertTrue(d.set("quality", "up"));
         assertTrue(d.set("streams", "on"));
@@ -300,6 +307,6 @@ public class ChannelRowTest {
         assertEquals(d.saved(), again.saved());
         org.junit.Assert.assertArrayEquals(d.tells, again.tells);
         again.read("lock,xxx,-quality,lock,,-");
-        assertEquals("the rest after them, as they usually are", "lock,-quality,-flag,-country,-language,category,-streams,group,-new", again.saved());
+        assertEquals("the rest after them, as they usually are", "lock,-quality,-flag,-country,-language,category,-streams,-group,-new", again.saved());
     }
 }

@@ -87,6 +87,7 @@ public class GroupModesDeviceTest {
     /** Owner (2026-12-29): the folder at the end of a row says nothing where every row is in a group; elsewhere it stays. */
     @Test
     public void aGroupsOwnRowsHaveNoFolder() {
+        Runnable details = Reach.badge("category,group");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             String name = Reach.read(scenario, a -> {
@@ -104,6 +105,8 @@ public class GroupModesDeviceTest {
             });
             assertTrue("the group's own row: " + Reach.read(scenario, GroupModesDeviceTest::firstRow),
                     Reach.waitFor(scenario, a -> firstRow(a).contains(name) && !folder(a) && (boolean) Reach.call(a, "onGroupPage"), 5_000));
+        } finally {
+            details.run();
         }
     }
 

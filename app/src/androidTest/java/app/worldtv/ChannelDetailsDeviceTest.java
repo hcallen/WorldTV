@@ -32,7 +32,7 @@ public class ChannelDetailsDeviceTest {
 
     @Before
     public void asNew() {
-        String[] keys = {"set_rowDetails", "set_rowBadge", "set_guideDetails"};
+        String[] keys = {"set_rowDetails", "set_rowBadge", "set_stationDetails", "set_stationBadge", "set_guideDetails", "radioMode"};
         settings = Reach.keep(prefs, keys);
         plays = Reach.keepPlays();
         SharedPreferences.Editor e = prefs.edit();
@@ -52,18 +52,23 @@ public class ChannelDetailsDeviceTest {
     public void eachPlaceHasASwitchForEveryDetail() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            String[][] places = {{"Channel details", "set_rowDetails", "2"}, {"Channel badge", "set_rowBadge", "4"}, {"Guide details", "set_guideDetails", "5"}};
-            List<String> usual = java.util.Arrays.asList("flag country", "category quality group lock", "flag country category streams lock");
+            String[][] places = {{"Channel details", "set_rowDetails", "2"}, {"Channel badge", "set_rowBadge", "2"},
+                    {"Guide details", "set_guideDetails", "5"}, {"Station details", "set_stationDetails", "2"}, {"Station badge", "set_stationBadge", "1"}};
+            assertEquals("not in the order asked for (owner, 2026-12-30: Guide details under Channel badge)", java.util.Arrays.asList("Channel details", "Channel badge", "Guide details", "Station details", "Station badge"),
+                    Reach.read(scenario, ChannelDetailsDeviceTest::rowsInOrder));
+            List<String> usual = java.util.Arrays.asList("flag country", "category lock", "flag country category streams lock", "flag country", "category");
             for (int p = 0; p < places.length; p++) {
                 String pref = places[p][1];
+                String[] has = places[p][0].startsWith("Station") ? java.util.Arrays.copyOf(KEYS, KEYS.length - 1) : KEYS; // no region lock
+                String of = " / " + has.length;
                 View row = Keys.toSetting(scenario, places[p][0]);
-                assertTrue(Keys.settingValue(scenario, row), Keys.settingValue(scenario, row).startsWith(places[p][2] + " / 9"));
+                assertTrue(Keys.settingValue(scenario, row), Keys.settingValue(scenario, row).startsWith(places[p][2] + of));
                 Keys.ok();
                 assertTrue("no pop-up", Reach.waitFor(scenario, Keys::choicesOpen, 5_000));
-                assertEquals(java.util.Arrays.asList(KEYS), keys(scenario));
+                assertEquals(java.util.Arrays.asList(has), keys(scenario));
                 allInSight(scenario);
                 String first = sample(scenario);
-                for (String key : KEYS) {
+                for (String key : has) {
                     boolean on = java.util.Arrays.asList(usual.get(p).split(" ")).contains(key);
                     Keys.goTo(scenario, key);
                     assertEquals(places[p][0] + ", " + key + " at first", on ? "On" : "Off", word(scenario));
@@ -77,12 +82,13 @@ public class ChannelDetailsDeviceTest {
                     assertTrue(Reach.waitFor(scenario, a -> wordNow(a).equals(on ? "On" : "Off")));
                     assertEquals(key + " back", first, sample(scenario));
                 }
-                Keys.choose(scenario, "lock");
+                String turned = has == KEYS ? "lock" : "new";
+                Keys.choose(scenario, turned);
                 Keys.back();
                 assertTrue("BACK left it open", Reach.waitFor(scenario, a -> !Keys.choicesOpen(a), 5_000));
                 assertTrue("the highlight isn't back on the setting", Reach.read(scenario, a -> row.isFocused()));
-                int left = Integer.parseInt(places[p][2]) + (p == 0 ? 1 : -1);
-                assertTrue(Keys.settingValue(scenario, row), Keys.settingValue(scenario, row).startsWith(left + " / 9"));
+                int left = Integer.parseInt(places[p][2]) + (usual.get(p).contains(turned) ? -1 : 1);
+                assertTrue(Keys.settingValue(scenario, row), Keys.settingValue(scenario, row).startsWith(left + of));
             }
             // Another list of choices is one again, not switches.
             View other = Keys.toSetting(scenario, "Recently played");
@@ -100,6 +106,8 @@ public class ChannelDetailsDeviceTest {
      */
     @Test
     public void holdOkMovesADetail() {
+        String chosen = "-flag,-country,-language,category,-streams,quality,group,-new,lock";
+        prefs.edit().putString("set_rowBadge", chosen).commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             Keys.toSetting(scenario, "Channel badge");
@@ -114,7 +122,7 @@ public class ChannelDetailsDeviceTest {
             assertEquals("quality,flag,country,language,category,streams,group,new,lock", String.join(",", keys(scenario)));
             assertEquals("the highlight stayed behind", 0, (int) Reach.read(scenario, a -> ((ListView) Reach.field(a, "listPickerList")).getSelectedItemPosition()));
             assertTrue("the example doesn't follow: " + sample(scenario), sample(scenario).contains("1080p / 720p  │  News"));
-            assertEquals("kept before it has its place", null, prefs.getString("set_rowBadge", null));
+            assertEquals("kept before it has its place", chosen, prefs.getString("set_rowBadge", null));
             Keys.back();
             assertTrue("BACK closed the pop-up", Reach.read(scenario, Keys::choicesOpen));
             assertEquals("not back", java.util.Arrays.asList(KEYS), keys(scenario));
@@ -177,6 +185,48 @@ public class ChannelDetailsDeviceTest {
         }
     }
 
+    /**
+     * Owner (2026-12-30): "can it be separated": a station's row goes by the stations' own two settings, its genre alone in the
+     * badge at first, and a channel's by its own: neither changes the other's.
+     */
+    @Test
+    public void stationsHaveSettingsOfTheirOwn() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("no station with a country, a genre and a quality", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "radioMode")
+                    && rowWithAll(a) != null && channel(a, rowWithAll(a)).radio, 60_000));
+            scenario.onActivity(a -> {
+                View row = rowWithAll(a);
+                Channel.Row tells = channel(a, row).row();
+                String genre = part(row, "badge").getText().toString(), under = part(row, "meta").getText().toString();
+                assertFalse("no genre", genre.isEmpty());
+                assertTrue(genre + " isn't the start of " + tells.kind, tells.kind.startsWith(genre.replace("…", "").trim()));
+                assertEquals("the flag and the country", tells.place, under);
+                for (String key : KEYS) {
+                    website(a).set("rowBadge." + key, "off");
+                    website(a).set("rowDetails." + key, "off");
+                }
+                assertEquals("the channels' setting changed a station's badge", genre, part(row, "badge").getText().toString());
+                assertEquals("the channels' setting changed a station's line", under, part(row, "meta").getText().toString());
+                assertTrue(website(a).set("stationBadge.category", "off"));
+                assertEquals("an empty badge", View.GONE, part(row, "badge").getVisibility());
+                assertTrue(website(a).set("stationBadge.quality", "on"));
+                assertEquals(tells.badge("", "", "", Channel.Row.QUALITY), part(row, "badge").getText().toString());
+                assertTrue(website(a).set("stationDetails.flag", "off"));
+                assertEquals("the country alone", tells.country(), part(row, "meta").getText().toString());
+                assertFalse("a region lock, which no station has", website(a).set("stationBadge.lock", "on"));
+            });
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+            assertTrue("TV never came back", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "radioMode") && Reach.channelList(a).getChildCount() > 3
+                    && Reach.shown(a).size() > 100 && !Reach.shown(a).get(0).radio, 60_000));
+            scenario.onActivity(a -> {
+                View row = Reach.channelList(a).getChildAt(Reach.channelList(a).getChildCount() - 2);
+                assertEquals("the stations' setting changed a channel's badge", View.GONE, part(row, "badge").getVisibility());
+                assertEquals("the stations' setting changed a channel's line", View.GONE, part(row, "meta").getVisibility());
+            });
+        }
+    }
+
     /** Owner: "add settings to change what appears in the guide rows too": the rows follow, and a name alone stands in the middle. */
     @Test
     public void theGuidesRowsTellWhatIsChosen() {
@@ -210,6 +260,16 @@ public class ChannelDetailsDeviceTest {
         return list.getChildCount() > 0 && !list.isLayoutRequested();
     }
 
+    /** Settings' rows about what a row tells, from top to bottom; the website's are made from the same list. */
+    private static List<String> rowsInOrder(MainActivity a) {
+        List<String> rows = new java.util.ArrayList<>();
+        for (Object r : (List<?>) Reach.field(a, "settingsFocusRows")) {
+            String title = Reach.texts((View) r).get(0);
+            if (title.endsWith(" details") || title.endsWith(" badge")) rows.add(title);
+        }
+        return rows;
+    }
+
     private static SettingsModel website(MainActivity a) {
         return (SettingsModel) Reach.field(a, "settingsModel");
     }
@@ -229,7 +289,7 @@ public class ChannelDetailsDeviceTest {
             View row = list.getChildAt(i);
             if (row.getTag() == null || !row.getTag().getClass().getSimpleName().equals("ChannelHolder")) continue;
             Channel.Row tells = channel(a, row).row();
-            if (!tells.place.isEmpty() && !tells.badge("", "", "", Channel.Row.QUALITY).isEmpty()) return row;
+            if (!tells.place.isEmpty() && !tells.kind.isEmpty() && !tells.badge("", "", "", Channel.Row.QUALITY).isEmpty()) return row;
         }
         return null;
     }
@@ -335,7 +395,7 @@ public class ChannelDetailsDeviceTest {
                 assertTrue(website(a).set("rowBadge.quality", "on"));
                 assertTrue("no outline again", ((View) Reach.field(a, "sampleBadge")).getBackground() != null);
             });
-            for (String lines : new String[]{"Channel details", "Guide details"}) {
+            for (String lines : new String[]{"Channel details", "Station details", "Guide details"}) {
                 Keys.back();
                 Keys.toSetting(scenario, lines);
                 Keys.ok();

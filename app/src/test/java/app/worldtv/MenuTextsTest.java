@@ -167,12 +167,12 @@ public class MenuTextsTest {
         for (int thermal = 0; thermal <= 6; thermal++) if (!heats.contains(DeviceStatus.heat(thermal))) heats.add(DeviceStatus.heat(thermal));
         out.put("sampleDevice: device.state.label", deviceStates.toArray(new String[0]));
         out.put("sample: heat", heats.toArray(new String[0]));
-        for (String label : new String[]{"buildSettings: c.labels", "showCaptionMenu: c.labels", "showCaptionMenu: label"}) out.put(label, captions.toArray(new String[0]));
-        for (String title : new String[]{"buildSettings: c.title", "showCaptionMenu: c.title"}) out.put(title, titles.toArray(new String[0]));
+        for (String label : new String[]{"captionSettings: c.labels", "showCaptionMenu: c.labels", "showCaptionMenu: label"}) out.put(label, captions.toArray(new String[0]));
+        for (String title : new String[]{"captionSettings: c.title", "showCaptionMenu: c.title"}) out.put(title, titles.toArray(new String[0]));
         List<String> sections = new ArrayList<>();
         for (String[] section : MainActivity.SETTINGS_ICONS) sections.add(section[0]);
         List<String> details = new ArrayList<>(), pages = new ArrayList<>(), abouts = new ArrayList<>();
-        for (MainActivity.Details d : new MainActivity.Details[]{MainActivity.channelDetails(), MainActivity.badgeDetails(), MainActivity.guideDetails()}) {
+        for (MainActivity.Details d : new MainActivity.Details[]{MainActivity.channelDetails(), MainActivity.badgeDetails(), MainActivity.stationDetails(), MainActivity.stationBadge(), MainActivity.guideDetails()}) {
             pages.add(d.title);
             abouts.add(d.about);
             for (Object[] e : d.each) details.add(d.name(e));
@@ -183,14 +183,14 @@ public class MenuTextsTest {
         out.put("kinds: genre", genres.toArray(new String[0]));
         out.put("kinds: category", I18n.CATEGORIES);
         out.put("longestMenuName: section", sections.toArray(new String[0]));
-        out.put("buildSettings: c.description", descriptions.toArray(new String[0]));
+        out.put("captionSettings: c.description", descriptions.toArray(new String[0]));
         out.put("sampleHealth: state.label", states.toArray(new String[0]));
-        out.put("buildSettings: I18n.GENERAL_SETTINGS", new String[]{I18n.GENERAL_SETTINGS});
-        out.put("buildSettings: I18n.NAMES", new String[]{I18n.NAMES[0]}); // the others are each in their own language
-        out.put("buildSettings: secs", new String[0]); // translated already
-        out.put("buildSettings: Diagnostics.KEEP_LABELS", new String[]{"Off"}); // the others are numbers
-        out.put("buildSettings: newLabels", new String[0]); // translated already ("%d days")
-        out.put("buildSettings: primeTimes", new String[0]); // times of day, written as in the menu language
+        out.put("generalSettings: I18n.GENERAL_SETTINGS", new String[]{I18n.GENERAL_SETTINGS});
+        out.put("generalSettings: I18n.NAMES", new String[]{I18n.NAMES[0]}); // the others are each in their own language
+        out.put("playbackSettings: secs", new String[0]); // translated already
+        out.put("historySettings: Diagnostics.KEEP_LABELS", new String[]{"Off"}); // the others are numbers
+        out.put("browsingSettings: newLabels", new String[0]); // translated already ("%d days")
+        out.put("browsingSettings: primeTimes", new String[0]); // times of day, written as in the menu language
         for (String sync : new String[]{"showSync: TvSync.VPN_ON", "startSync: TvSync.VPN_ON"}) out.put(sync, new String[]{TvSync.VPN_ON});
         for (String row : new String[]{"fillOptions: TRACK_ROWS", "tracksChanged: TRACK_ROWS"}) out.put(row, MainActivity.TRACK_ROWS);
         Set<String> layouts = new java.util.TreeSet<>(Arrays.asList(MultiLayout.choices(2)));
@@ -586,7 +586,6 @@ public class MenuTextsTest {
     public void greekKeysAreNamedInTheirKeycaps() {
         I18n.set("el");
         assertEquals("[OK ή ΠΙΣΩ]Κλείσιμο πληροφοριών", keys("OK or BACK  ·  close overlay"));
-        assertEquals("[ΠΙΣΩ 2x]Έξοδος από το WorldTV", keys("BACK 2x  ·  exit WorldTV"));
         assertEquals("[OK]Προβολή καναλιών", keys("OK  ·  view channels"));
         assertEquals("[Κράτα OK]Άνοιγμα επιλογών", keys("Hold OK  open options"));
         assertEquals("[Κράτα ◀]Μετάβαση στα φίλτρα", keys("Hold ◀  ·  jump to filters"));

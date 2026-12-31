@@ -102,7 +102,7 @@ public class PopupWordsTest {
                     says(a, "Hold ◀  ·  jump to filters");
                     press(a, KeyEvent.KEYCODE_DPAD_UP);
                     assertTrue("▲ should go to the search and filters", ((View) Reach.field(a, "splitPickerSearchRow")).hasFocus());
-                    says(a, "▼  ·  go to channels"); // owner, 2026-12-30: "add a hint to use down"
+                    saysNothing(a);
                     press(a, KeyEvent.KEYCODE_DPAD_UP);
                     onOpenTab(a, 0);
                     saysNothing(a);

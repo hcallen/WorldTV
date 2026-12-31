@@ -4622,12 +4622,9 @@ public class WorldTVAuditTest {
                 assertNotEquals(lang, "BACK  ·  close overlay", I18n.t("BACK  ·  close overlay"));
                 // One name for BACK, wherever it is told of.
                 String key = KeyHintsTest.shown(I18n.t("BACK  ·  close menu")).split("]")[0];
-                for (String does : new String[]{"close overlay", "exit full screen", "cancel move"}) {
+                for (String does : new String[]{"close overlay", "cancel move"}) {
                     assertEquals(lang, key, KeyHintsTest.shown(I18n.t("BACK  ·  " + does)).split("]")[0]);
                 }
-                // Twice leaves WorldTV (owner, 2026-12-29): the same name, and more than it alone.
-                String twice = KeyHintsTest.shown(I18n.t("BACK 2x  ·  exit WorldTV")).split("]")[0], name = key.substring(1);
-                assertTrue(lang + ": " + twice, twice.contains(name) && twice.length() > key.length());
             }
         } finally {
             I18n.set("en");

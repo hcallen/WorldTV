@@ -17,6 +17,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,7 @@ public class RecentlyAddedDeviceTest {
     public void keep() {
         PrimeClock.reset();
         putBack.add(Reach.keepPlays());
-        putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang", "set_hideFailed", "set_hideGeo", "set_refreshHours", "set_primeTime", "set_newDays", "set_rowBadge"));
+        putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang", "set_hideFailed", "set_hideGeo", "set_refreshHours", "set_primeTime", "set_newDays", "set_rowBadge", "set_stationBadge"));
         putBack.add(Reach.keep(Reach.prefs("worldtv_state"), "last", "primeOnly", "addedOnly", "browseCountry", "browseCategory",
                 "guideCountry", "guideCategory", "radioCountry", "radioGenre"));
         Reach.startOnTheMenu();
@@ -354,6 +355,18 @@ public class RecentlyAddedDeviceTest {
                 press(a, "recentSearchRow", "added");
             });
             assertTrue("no new stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && allAdded(Reach.shown(a)), 90_000));
+            // Their rows say so where the stations' own badge has it, whatever the channels' has (owner, 2026-12-30: "can it be separated").
+            scenario.onActivity(a -> {
+                SettingsModel details = (SettingsModel) Reach.field(a, "settingsModel");
+                assertTrue(details.set("rowBadge.new", "on"));
+                Collection<Object> rows = Reach.channelHolders(a).values();
+                assertTrue("no rows in sight", rows.size() > 3);
+                for (Object row : rows) assertFalse(Reach.rowLine(row), Reach.rowLine(row).contains("🆕"));
+                assertTrue(details.set("stationBadge.new", "on"));
+                for (Object row : rows) assertTrue(Reach.rowLine(row), Reach.rowLine(row).contains("🆕"));
+                assertTrue(details.set("stationBadge.new", "off"));
+                assertTrue(details.set("rowBadge.new", "off"));
+            });
             String country = Reach.read(scenario, a -> {
                 @SuppressWarnings("unchecked")
                 Map<String, Integer> counts = (Map<String, Integer>) Reach.call(a, "addedCounts", "");

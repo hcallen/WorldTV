@@ -52,6 +52,7 @@ public class PerformanceDeviceTest {
     /** Switching playback or toggling a group updates only affected visible rows without notifying the whole adapter. */
     @Test
     public void playbackAndGroupChangesRefreshOnlyAffectedRowsWithoutRebuildingList() {
+        putBack.add(Reach.badge("category,group"));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             SharedPreferences prefs = Reach.prefs("worldtv");
@@ -199,6 +200,12 @@ public class PerformanceDeviceTest {
             putBack.add(Reach.keep(Reach.statsPrefs(), Stores.STATS));
             int[] fills = new int[2];
             int[] guideNotifyOnZap = new int[1];
+            // From the first row, wherever the Guide was left: the rows read below have to be there.
+            scenario.onActivity(a -> ((ListView) Reach.field(a, "guideList")).setSelection(0));
+            assertTrue("the first rows never came", Reach.waitFor(scenario, a -> {
+                ListView list = (ListView) Reach.field(a, "guideList");
+                return !list.isLayoutRequested() && list.getFirstVisiblePosition() == 0 && list.getChildCount() >= 2;
+            }));
             AtomicReference<String> zapRow0 = new AtomicReference<>(), zapRow1 = new AtomicReference<>();
             AtomicReference<String> tunedName = new AtomicReference<>();
             try {
@@ -218,7 +225,6 @@ public class PerformanceDeviceTest {
 
                     // Also verify zapping in Guide refreshes ▶ in place without notifyDataSetChanged on guideAdapter
                     ListView guideList = (ListView) Reach.field(a, "guideList");
-                    guideList.setSelection(0);
                     BaseAdapter guideAdapter = (BaseAdapter) Reach.field(a, "guideAdapter");
                     DataSetObserver obs = new DataSetObserver() {
                         @Override public void onChanged() { guideNotifyOnZap[0]++; }

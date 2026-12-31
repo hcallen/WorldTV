@@ -80,7 +80,7 @@ public class SiteRefreshTest {
     public void manyChangesBetweenTwoLooksCostTheWebsiteOneFetch() {
         BackupServer.Revisions r = new BackupServer.Revisions(10);
         r.counts(0, 0);
-        // A setting changed from the options and its row redrawn; "Checking…" then "Up to date"; a channel added twice.
+        // A setting changed from the options and its row redrawn; "Checking…" then what came of it; a channel added twice.
         r.stored("set_previewSound", -1, -1);
         r.settingsChanged();
         r.settingsChanged();

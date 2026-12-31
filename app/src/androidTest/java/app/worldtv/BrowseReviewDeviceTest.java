@@ -187,6 +187,7 @@ public class BrowseReviewDeviceTest {
 
     private static void openStatsGlobe(ActivityScenario<MainActivity> scenario) {
         scenario.onActivity(a -> {
+            Reach.watchedInFrance(a);
             Reach.call(a, "showStats");
             Reach.call(a, "showExploredGlobe");
         });
@@ -265,7 +266,7 @@ public class BrowseReviewDeviceTest {
                 @SuppressWarnings("unchecked") List<Runnable> refreshers = (List<Runnable>) Reach.field(a, "settingsRefreshers");
                 refreshers.add(count);
                 try {
-                    updateCheckEnds(a); // whatever the row said before, it says "Couldn't check" now
+                    updateCheckEnds(a); // whatever the row said before, it says that the check failed now
                     assertEquals("the check's end wasn't noted", MainActivity.UPDATE_CHECK_FAILED, Reach.field(a, "updateState"));
                     assertEquals("Settings were brought up to date while closed", 0, refreshed[0]);
 

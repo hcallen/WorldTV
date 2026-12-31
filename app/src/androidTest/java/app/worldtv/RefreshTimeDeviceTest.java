@@ -123,7 +123,7 @@ public class RefreshTimeDeviceTest {
 
             // Before: where the name sits in its row.
             selectMenuRow(scenario, Group.SETTINGS);
-            int[] before = Reach.read(scenario, a -> new int[]{Reach.menuLabel(refreshRow(a)).getTop() + ((View) Reach.menuLabel(refreshRow(a)).getParent()).getTop(), refreshRow(a).getHeight()});
+            int[] before = Reach.read(scenario, a -> new int[]{nameTop(refreshRow(a)), refreshRow(a).getHeight()});
             assertEquals("no note off Refresh", View.GONE, Reach.menuNote(Reach.read(scenario, RefreshTimeDeviceTest::refreshRow)).getVisibility());
 
             selectMenuRow(scenario, Group.REFRESH);
@@ -140,8 +140,7 @@ public class RefreshTimeDeviceTest {
                 assertTrue("under the icon, not the name: " + note.getPaddingLeft(), note.getPaddingLeft() > name.getPaddingLeft() + name.getTextSize() * 0.8f);
                 assertTrue("past the name's start", note.getPaddingLeft() < name.getPaddingLeft() + name.getTextSize() * 3);
                 // Grown down: the name where it was, the row taller by the note, and all of the menu still in it.
-                int nameTop = name.getTop() + ((View) name.getParent()).getTop();
-                assertEquals("the name moved", before[0], nameTop, 1);
+                assertEquals("the name moved", before[0], nameTop(row), 1);
                 assertTrue("not grown: " + row.getHeight() + " " + before[1], row.getHeight() >= before[1] + note.getHeight());
                 assertTrue("the note is under the name", note.getTop() >= ((View) name.getParent()).getBottom());
                 ListView menu = Reach.leftMenu(a);
@@ -181,9 +180,86 @@ public class RefreshTimeDeviceTest {
             // Found unchanged on the server a minute ago: that is an update too.
             if (!checked.exists()) return;
             assertTrue(checked.setLastModified(System.currentTimeMillis() - 60_000));
-            String line = Reach.read(scenario, a -> (String) Reach.call(a, "updatedLine", false));
+            String line = Reach.read(scenario, a -> (String) Reach.call(a, "updatedLine", false, false));
             assertFalse("still the older time: " + line, line.contains("9:05"));
         }
+    }
+
+    /**
+     * With its date too the note is read whole, in every menu language with the menu as wide as it is there (owner,
+     * 2026-12-30: "gets cut off if it includes a date"): the date and time are never broken in the middle, the name stays
+     * where it is, and every entry still shows. A day of each of the last ten months, for dates of any length, and one
+     * 400 days ago, which has its year and no time.
+     */
+    @Test
+    public void theNoteIsWholeWithItsDateInEveryMenuLanguage() {
+        File files = InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir();
+        File streams = new File(files, "streams.json"), checked = new File(files, "streams.json.etag");
+        putBack.add(Reach.keep(Reach.prefs("worldtv"), "set_lang"));
+        StringBuilder wrong = new StringBuilder();
+        java.util.Set<Integer> lineCounts = new java.util.TreeSet<>();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("the list never came", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 100));
+            dated(streams, streams.lastModified()); // puts its own time back afterward
+            if (checked.exists()) dated(checked, checked.lastModified());
+            long own = streams.lastModified();
+            for (String lang : I18n.CODES) {
+                if (lang.equals("auto")) continue;
+                assertTrue(streams.setLastModified(own)); // so that it isn't downloaded again as old
+                if (checked.exists()) assertTrue(checked.setLastModified(own));
+                Reach.prefs("worldtv").edit().putString("set_lang", lang).commit();
+                scenario.recreate();
+                assertTrue(lang + ": the list never came", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 100 && Reach.leftMenu(a).getChildCount() == Reach.leftMenu(a).getCount()));
+                scenario.onActivity(a -> assertEquals(lang, I18n.locale().getLanguage().replace("in", "id"))); // Android still says "in" for Indonesian
+                selectMenuRow(scenario, Group.SETTINGS);
+                int[] before = Reach.read(scenario, a -> new int[]{nameTop(refreshRow(a)), refreshRow(a).getHeight()});
+                selectMenuRow(scenario, Group.REFRESH);
+                for (int back = 0; back <= 10; back++) {
+                    Calendar when = Calendar.getInstance();
+                    when.add(Calendar.DAY_OF_YEAR, back == 10 ? -400 : -1 - 29 * back);
+                    when.set(Calendar.HOUR_OF_DAY, 22);
+                    when.set(Calendar.MINUTE, 58);
+                    if (checked.exists()) assertTrue(checked.setLastModified(when.getTimeInMillis()));
+                    assertTrue(streams.setLastModified(when.getTimeInMillis()));
+                    scenario.onActivity(a -> Reach.call(a, "showRefreshNote"));
+                    assertTrue(lang + ": the note never came", Reach.waitFor(scenario, a -> {
+                        TextView note = Reach.menuNote(refreshRow(a));
+                        return note.getVisibility() == View.VISIBLE && !Reach.leftMenu(a).isLayoutRequested() && !note.isLayoutRequested() && note.getHeight() > 0;
+                    }));
+                    boolean old = back == 10;
+                    lineCounts.add(Reach.read(scenario, a -> {
+                        View row = refreshRow(a);
+                        TextView note = Reach.menuNote(row);
+                        android.text.Layout lines = note.getLayout();
+                        String says = note.getText().toString(), date = (String) Reach.call(a, "when", when.getTimeInMillis());
+                        int last = lines.getLineCount() - 1;
+                        String what = "\n" + lang + " \"" + says.replace("\n", " / ") + "\" on " + (last + 1) + ": ";
+                        android.util.Log.i("RefreshNote", what.trim());
+                        if (says.contains("58") == old) wrong.append(what).append(old ? "a time so long after" : "not the time");
+                        if (old && !says.contains(String.valueOf(when.get(Calendar.YEAR)))) wrong.append(what).append("not its year");
+                        if (last > 1 || lines.getLineEnd(last) != says.length()) wrong.append(what).append("cut short");
+                        if (last > 0 && !says.substring(lines.getLineStart(last)).equals(date)) wrong.append(what).append("broken within the date");
+                        for (int i = 0; i <= last; i++) if (lines.getLineWidth(i) > note.getWidth() - note.getPaddingLeft()) wrong.append(what).append("wider than its room");
+                        if (note.getHeight() < lines.getHeight()) wrong.append(what).append("cut at the bottom");
+                        if (Math.abs(nameTop(row) - before[0]) > 1) wrong.append(what).append("the name moved from " + before[0] + " to " + nameTop(row));
+                        if (row.getHeight() < before[1] + note.getHeight()) wrong.append(what).append("its row hasn't grown by it");
+                        ListView menu = Reach.leftMenu(a);
+                        View end = menu.getChildAt(menu.getChildCount() - 1);
+                        if (menu.getChildCount() != menu.getCount() || end.getBottom() > menu.getHeight() - menu.getPaddingBottom()) wrong.append(what).append("the menu's last entry is pushed out");
+                        return last + 1;
+                    }));
+                }
+            }
+        }
+        assertEquals("", wrong.toString());
+        assertEquals("one line and two should both have been tried", "[1, 2]", lineCounts.toString());
+    }
+
+    /** Where an entry's name is in its row. */
+    private static int nameTop(View row) {
+        TextView name = Reach.menuLabel(row);
+        return name.getTop() + ((View) name.getParent()).getTop();
     }
 
     /**

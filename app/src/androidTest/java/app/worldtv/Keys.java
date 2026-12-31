@@ -184,7 +184,7 @@ final class Keys {
     static void chooseFromRecent(ActivityScenario<MainActivity> scenario, Channel c) {
         assertTrue("the channel pop-up never opened", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "splitPickerShowing")
                 && ((List<?>) Reach.field(a, "splitPickerChannels")).size() > 0 && ((View) Reach.field(a, "splitPickerList")).hasFocus()));
-        for (int step = 0; step < 6 && !Reach.read(scenario, a -> ((View) Reach.field(a, "splitPickerTabs")).hasFocus()); step++) { // from the list ▶ goes to a letter
+        for (int step = 0; step < 6 && !Reach.read(scenario, a -> ((View) Reach.field(a, "splitPickerTabs")).hasFocus()); step++) { // up through the filters
             Reach.press(KeyEvent.KEYCODE_DPAD_UP);
         }
         for (int tab = 1; tab <= 2; tab++) { // Groups, then Recent

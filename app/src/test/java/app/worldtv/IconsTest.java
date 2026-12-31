@@ -181,7 +181,7 @@ public class IconsTest {
     /** Owner (2026-12-30): two things listed together never have the same icon: Flag had Country's globe, and General the language's. */
     @Test
     public void whatIsListedTogetherHasIconsOfItsOwn() {
-        for (MainActivity.Details d : new MainActivity.Details[]{MainActivity.channelDetails(), MainActivity.badgeDetails(), MainActivity.guideDetails()}) {
+        for (MainActivity.Details d : new MainActivity.Details[]{MainActivity.channelDetails(), MainActivity.badgeDetails(), MainActivity.stationDetails(), MainActivity.stationBadge(), MainActivity.guideDetails()}) {
             Set<Object> icons = new TreeSet<>();
             for (Object[] each : d.each) assertTrue(d.title + ": " + each[3] + " has another's icon", icons.add(each[2]));
         }

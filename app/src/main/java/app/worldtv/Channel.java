@@ -237,7 +237,7 @@ public class Channel {
     static final class Row {
         /** What a row can tell of, and what it does until someone chooses. */
         static final int KIND = 1, LOCK = 2, STREAMS = 4, GROUP = 8, ADDED = 16, QUALITY = 32, PLACE = 64, LANGUAGE = 128, FLAG = 256,
-                USUAL = FLAG | PLACE, USUAL_IN_BADGE = KIND | LOCK | GROUP | QUALITY, USUAL_IN_GUIDE = FLAG | PLACE | KIND | LOCK | STREAMS;
+                USUAL = FLAG | PLACE, USUAL_IN_GUIDE = FLAG | PLACE | KIND | LOCK | STREAMS;
         /** The order they come in until someone moves them: Region lock at the end (owner, 2026-12-30). */
         static final int[] ORDER = {FLAG, PLACE, LANGUAGE, KIND, STREAMS, QUALITY, GROUP, ADDED, LOCK};
         /** In a badge these are icons, which stand together; a thin line is only beside words. */
@@ -541,12 +541,12 @@ public class Channel {
     }
 
     /**
-     * What the cards under the preview and in the Guide tell besides its name (owner, 2026-12-30: "just have the title, country,
-     * category, quality"): of a stream its own quality, of a channel with none chosen (-1) all that its streams come in.
+     * What the panel under the preview tells besides its name, its place and quality (owner, 2026-12-30: "show the quality badge
+     * instead" of the category): of a stream its own quality, of a channel with none chosen (-1) all that its streams come in.
      */
     Row inCard(int stream) {
         String quality = stream < 0 || stream >= sources.size() ? qualities() : sources.get(stream).quality;
-        return new Row(place().toString(), "", "", new String[0], kind(), false, 1, quality == null ? "" : quality);
+        return new Row(place().toString(), "", "", new String[0], "", false, 1, quality == null ? "" : quality);
     }
 
     /**

@@ -72,8 +72,8 @@ public class QuietRefreshTest {
                 scenario.onActivity(a -> two.set(Reach.singleStreamChannels(a, 40)));
                 Channel first = playUntilInRecent(scenario, two.get(), null);
                 playUntilInRecent(scenario, two.get(), first); // both in Recent now
-                // The update check at start changes the Check for updates row the website shows ("Check", then "Up
-                // to date"): a real change, so it is let finish before the revision is read.
+                // The update check at start changes the Check for updates row the website shows (that
+                // WorldTV is up to date): a real change, so it is let finish before the revision is read.
                 Reach.waitForUpdateCheck(scenario);
                 // The page fetches the settings when they change, as Recent just did: it notes what they show then.
                 assertTrue(new JSONObject(Reach.page(port, "/settings.json", null)).has("sections"));

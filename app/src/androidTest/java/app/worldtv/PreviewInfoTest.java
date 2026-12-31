@@ -312,7 +312,7 @@ public class PreviewInfoTest {
         }
     }
 
-    /** A channel's name, country and a badge with its category and quality (owner, 2026-12-30); what it hasn't takes no room. */
+    /** A channel's name, country and a badge with its quality, not its category (owner, 2026-12-30); what it hasn't takes no room. */
     @Test
     public void whatPlaysHasItsNameAndWhatItIsAndNothingEmpty() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -328,10 +328,10 @@ public class PreviewInfoTest {
             assertTrue("it never showed", Reach.waitFor(scenario, a -> "Preview info test".contentEquals(((TextView) Reach.field(a, "nowName")).getText()) && settled(a)));
             int[] high = new int[1];
             scenario.onActivity(a -> {
-                // Owner (2026-12-30): "just have the title, country, category, quality", the last two in a badge as a row's.
+                // Owner (2026-12-30): "show the quality badge instead": the category is in the rows' badges.
                 assertTrue(tag(a, "nowMeta"), tag(a, "nowMeta").endsWith("United States"));
                 TextView badge = (TextView) Reach.field(Reach.field(a, "nowHead"), "badge");
-                assertEquals("News / Nature  │  1080p", badge.getText().toString());
+                assertEquals("1080p", badge.getText().toString());
                 assertTrue("the badge is cut", badge.getLayout().getEllipsisCount(0) == 0);
                 TextView name = (TextView) Reach.field(a, "nowName");
                 assertTrue("the badge is beside the name, whose line is its own", Reach.place(badge).top >= Reach.place(name).bottom);
@@ -369,7 +369,7 @@ public class PreviewInfoTest {
             try {
                 scenario.onActivity(a -> {
                     String said = badge(a), on = (int) Reach.field(Reach.call(a, "active"), "sourceIndex") + 1 + " / 2";
-                    assertTrue("which stream is on: " + said, said.endsWith("p  │  📡 " + on));
+                    assertTrue("which stream is on: " + said, said.matches("\\d+p  │  📡 " + on));
                     Reach.set(Reach.call(a, "active"), "cuesSeen", true);
                     Reach.call(a, "tracksChanged");
                     assertEquals("captions are told of (owner, the same day: \"remove cc and speaker icon\")", said, badge(a));
@@ -395,10 +395,42 @@ public class PreviewInfoTest {
         }
     }
 
-    /**
-     * The panel's country keeps its name as long as it fits beside the badge (found in review, 2026-12-30: without a category
-     * the badge was measured with one), and the fullest badge there can be is whole.
-     */
+    /** A station's panel has its quality in the badge too and the folder of one in a group, not its genre nor which of its streams is on (owner, 2026-12-30). */
+    @Test
+    public void aStationsBadgeHasItsQualityAndItsFolder() {
+        Runnable mode = Reach.keep(Reach.prefs("worldtv"), "radioMode");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Channel station = new Channel(true, "preview-station-test", "Preview station test");
+            station.country = "US";
+            station.countryName = "United States";
+            station.tags = "jazz";
+            for (int i = 1; i < 3; i++) station.sources.add(new Channel.Source("http://127.0.0.1:9/" + i + ".mp3", null, null, "MP3 128 kbps", null, false));
+            scenario.onActivity(a -> {
+                Reach.call(a, "switchMode", true);
+                Reach.call(a, "play", Collections.singletonList(station), 0, false);
+            });
+            assertTrue("it never showed", Reach.waitFor(scenario, a -> "Preview station test".contentEquals(((TextView) Reach.field(a, "nowName")).getText()) && settled(a)));
+            assertEquals("MP3 128 kbps", Reach.read(scenario, PreviewInfoTest::badge));
+            ChannelGroups groups = Reach.read(scenario, a -> (ChannelGroups) Reach.field(a, "channelGroups"));
+            try {
+                scenario.onActivity(a -> {
+                    groups.add("Badge test", true);
+                    groups.toggle("Badge test", station, 0);
+                    Reach.call(a, "groupsChanged");
+                    assertEquals("MP3 128 kbps  │  📁", badge(a));
+                });
+            } finally {
+                scenario.onActivity(a -> {
+                    groups.delete("Badge test", true);
+                    Reach.call(a, "groupsChanged");
+                });
+            }
+        } finally {
+            mode.run();
+        }
+    }
+
+    /** The panel's country keeps its name as long as it fits beside the badge, and the fullest badge there can be is whole. */
     @Test
     public void theCountryGivesWayOnlyWhereItMust() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -441,7 +473,7 @@ public class PreviewInfoTest {
     }
 
     /**
-     * Owner (2026-12-30), going between a channel with a category and a quality and one with neither: "the panels size just
+     * Owner (2026-12-30), going between a channel with a badge and one without: "the panels size just
      * twitches". The panel is as high without a badge, and no empty outline shows.
      */
     @Test
@@ -453,8 +485,8 @@ public class PreviewInfoTest {
                 Channel c = new Channel(false, "preview-info-badge-" + i, "Badge " + i);
                 c.country = "JP";
                 c.countryName = "Japan";
-                if (i == 1) c.tags = "Shop";
-                c.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
+                c.tags = "Shop"; // told in neither
+                c.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, i == 1 ? "720p" : null, null, false));
                 scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(c), 0, false));
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                 assertTrue(Reach.waitFor(scenario, PreviewInfoTest::settled, 5_000));
@@ -539,8 +571,8 @@ public class PreviewInfoTest {
                         if (lang.equals("auto")) continue;
                         I18n.set(lang);
                         for (String key : new String[]{"Hold OK  ·  add or remove from group",
-                                "◀ ▶ or Hold ▲ ▼  jump by letter", "Hold ◀  ·  jump to filters", "Hold ◀  ·  jump to group menu", "▲ at the top  ·  go to TV/Radio switch",
-                                "BACK  ·  close menu", "BACK 2x  ·  exit WorldTV", "▼  go to channels", "▼  go to stations"}) {
+                                "◀ ▶ or Hold ▲ ▼  jump by letter", "Hold ◀  ·  jump to filters", "Hold ◀  ·  jump to group menu", "▶  ·  open full screen", "OK or ▶  ·  open full screen", "▲ at the top  ·  go to TV/Radio switch",
+                                "BACK  ·  close menu"}) {
                             String said = I18n.t(key);
                             if (!lang.equals("en") && said.equals(key)) wide.append("\n").append(lang).append(" has no words for ").append(key);
                             float is = android.text.Layout.getDesiredWidth(KeyHints.row(said), keys.getPaint());

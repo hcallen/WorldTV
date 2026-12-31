@@ -314,7 +314,7 @@ public class GroupSortDeviceTest {
                     assertNotNull("no Random in the group's row", random);
                     random.requestFocus();
                 });
-                assertTrue("the keys never came: " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keysSay(a, "▼  go to channels")));
+                assertTrue("the keys never came: " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keys(a).isEmpty()));
                 scenario.onActivity(a -> {
                     chip(a, false, "random").performClick();
                     assertTrue("Random didn't open full screen", (boolean) Reach.field(a, "fullscreen"));
@@ -349,7 +349,7 @@ public class GroupSortDeviceTest {
                     for (Object g : (List<?>) Reach.field(a, "groups")) if (((Group) g).type == Group.GROUPS) Reach.call(a, "openGroup", g);
                     Reach.call(a, "chooseGroup", TWO, false);
                     chip(a, false, "random").requestFocus();
-                    assertTrue(keys(a), keysSay(a, "▼  go to stations")); // owner, 2026-12-30: "back to channels or stations"
+                    assertEquals("", keys(a)); // ▼ to the stations is obvious (owner, 2026-12-30)
                     chip(a, false, "random").performClick();
                     assertEquals("Radio's Random didn't pick from the group", Waits.names(stations),
                             Waits.names((List<?>) Reach.field(Reach.call(a, "active"), "randomPool")));
@@ -384,7 +384,7 @@ public class GroupSortDeviceTest {
                     a -> keysSay(a, "Hold ◀  ·  jump to group menu") && keysSay(a, "Hold OK  ·  add or remove from group")));
             for (String tag : new String[]{"group", "sort", "edit", "multi", "random"}) {
                 scenario.onActivity(a -> chip(a, false, tag).requestFocus());
-                assertTrue(tag + ": " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keysSay(a, "▼  go to channels") && !keysSay(a, "Hold OK  ·  add or remove from group")));
+                assertTrue(tag + ": " + Reach.read(scenario, GroupSortDeviceTest::keys), Reach.waitFor(scenario, a -> keys(a).isEmpty()));
             }
             scenario.onActivity(a -> {
                 Reach.call(a, "longPressRow", 0);
@@ -401,7 +401,7 @@ public class GroupSortDeviceTest {
                     Reach.call(a, "chooseGroup", ONE, true);
                     chip(a, true, "sort").requestFocus();
                 });
-                assertTrue(Reach.read(scenario, a -> popKeys(a)), Reach.waitFor(scenario, a -> popKeys(a).replace('\u00A0', ' ').equals("▼  Go to channels")));
+                assertTrue(Reach.read(scenario, a -> popKeys(a)), Reach.waitFor(scenario, a -> popKeys(a).isEmpty()));
             } finally {
                 scenario.onActivity(a -> {
                     if ((boolean) Reach.call(a, "splitPickerShowing")) Reach.call(a, "hideSplitPicker");

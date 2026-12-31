@@ -66,7 +66,7 @@ final class Reach {
      */
     /**
      * Waits for the update check WorldTV makes 4 seconds after starting to finish: it changes the Check for updates
-     * row ("Check", then "Up to date"), which the website shows too.
+     * row ("Checking…", then what came of it), which the website shows too.
      */
     static void waitForUpdateCheck(ActivityScenario<MainActivity> scenario) {
         org.junit.Assert.assertTrue("the update check at start never finished", waitFor(scenario, a -> {
@@ -109,6 +109,18 @@ final class Reach {
             Diagnostics.keep(prefs("worldtv"));
             KeepDevice.empty(folder);
         };
+    }
+
+    /** An hour watched in France, in Stats of the test's own: Stats' globe opens only with a country to show, and a device may have none. */
+    static void watchedInFrance(MainActivity a) {
+        android.content.SharedPreferences own = prefs("worldtv-test-stats");
+        own.edit().clear().commit();
+        Stats stats = new Stats(own);
+        Channel tv = new Channel(false, "watched-in-france.fr", "Une chaîne");
+        tv.country = "FR";
+        tv.sources.add(new Channel.Source("https://example.com/fr.m3u8", null, null, null, null, false));
+        stats.add(tv, null, null, 3_600_000L);
+        set(a, "stats", stats);
     }
 
     static java.io.File logFolder() {
@@ -690,6 +702,13 @@ final class Reach {
         }
     }
 
+    /** What a channel's badge tells from the next start on, as Settings keeps it; what puts it back is returned. */
+    static Runnable badge(String details) {
+        Runnable putBack = keep(prefs("worldtv"), "set_rowBadge");
+        prefs("worldtv").edit().putString("set_rowBadge", details).commit();
+        return putBack;
+    }
+
     /**
      * A channel row's line (in a list or the Guide) as it reads on screen: its text, then the text of anything else the
      * row shows besides its name, with what is between kinds. Neither lists nor the Guide have icons at the end of a
@@ -731,6 +750,9 @@ final class Reach {
 
     /** A field of MainActivity or of one of its own parts (a pane, a Guide row). */
     static Object field(Object o, String name) {
+        // Settings is made in steps after a start: a test that looks into it finds all of it, as whoever opens it does.
+        if (o instanceof MainActivity && (name.startsWith("settings") || name.startsWith("website")) && !name.equals("settingsSteps") && !name.equals("settingsAhead")
+                && Looper.myLooper() == Looper.getMainLooper()) call(o, "finishSettings");
         try {
             Field f = o.getClass().getDeclaredField(name);
             f.setAccessible(true);
@@ -847,5 +869,19 @@ final class Reach {
         String name = ((android.widget.TextView) field(holder, "name")).getText().toString();
         assertTrue("the mark is in the name: " + name, !name.contains("▶"));
         return (PlayingMark.on((android.widget.ImageView) field(holder, "logo")) ? "playing " : "") + name;
+    }
+
+    /** The filters of a row have the same room around each, 🔍 before them too, and end where their row does. */
+    static void reachesAcross(android.view.ViewGroup row, View search, String when) {
+        View scroll = (View) row.getParent(), last = null;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View chip = row.getChildAt(i);
+            if (chip.getVisibility() != View.VISIBLE) continue;
+            last = chip;
+            org.junit.Assert.assertTrue(when + ": chip " + i + " has " + chip.getPaddingLeft() + " px beside it, 🔍 " + search.getPaddingLeft(),
+                    Math.abs(chip.getPaddingLeft() - search.getPaddingLeft()) <= 1);
+        }
+        int left = scroll.getWidth() - last.getRight() - ((android.view.ViewGroup.MarginLayoutParams) last.getLayoutParams()).rightMargin;
+        org.junit.Assert.assertTrue(when + ": the filters end " + left + " px before their row does", left >= 0 && left <= 2);
     }
 }

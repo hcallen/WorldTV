@@ -176,7 +176,7 @@ final class BackupServer {
         private final java.util.concurrent.atomic.AtomicLong settings, channels;
         /**
          * Changed since the page last asked: the revision moves once when it's next read, so however many changes come
-         * between two looks (a setting and its row, "Checking…" then "Up to date"), the page fetches once.
+         * between two looks (a setting and its row, "Checking…" then what came of it), the page fetches once.
          */
         private final AtomicBoolean settingsDirty = new AtomicBoolean(), channelsDirty = new AtomicBoolean();
         /** The counts of Recent and of groups the settings last showed; -1: not known yet. */

@@ -100,7 +100,9 @@ public class AddChannelFormTest {
                     assertTrue(title, title.endsWith(I18n.t(radio ? "Add a station" : "Add a channel")));
                     fill(scenario, "not a link");
                     List<String> said = Reach.messages(scenario, Keys::ok);
-                    assertTrue("said: " + said, said.contains(I18n.t("Enter a link that starts with http:// or https://")));
+                    assertTrue("said: " + said + "; " + Reach.read(scenario, a -> "the note: " + Reach.field(Reach.field(a, "busy"), "said") + ", highlight: " + a.getCurrentFocus()
+                            + ", the form's: " + form(a) + ", the window's: " + a.hasWindowFocus() + ", the link: " + ((TextView) Reach.field(a, "addLink")).getText()
+                            + ", busy: " + Reach.call(Reach.field(a, "form"), "busy")), said.contains(I18n.t("Enter a link that starts with http:// or https://")));
                     assertTrue("the form should stay, on the link", Reach.read(scenario, a -> form(a) && focused(a, "addLink")));
 
                     link(scenario, link);

@@ -221,7 +221,7 @@ public class BrowseRailTest {
         }
     }
 
-    /** ▲ from the top of the list reaches the filter row; ◀ to the start expands searchBox; ◀ again stays, and BACK opens the menu. */
+    /** ▲ from the top of the list reaches the filter row; ◀ to the start expands searchBox; ◀ again opens the menu, as BACK does, and ▶ comes back to the box. */
     @Test
     public void upFromTheListReachesSearchAndBackOpensTheMenu() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -232,7 +232,9 @@ public class BrowseRailTest {
             if (!"searchBox".equals(focused(scenario))) Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertEquals("reaching the left end of the filter row should expand and focus searchBox", "searchBox", focused(scenario));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
-            assertEquals("◀ left the box", "searchBox", focused(scenario));
+            assertTrue("◀ in the empty box should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus() && menuOver(a) > 0));
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue("▶ should come back to the box", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "searchBox")).hasFocus() && menuOver(a) <= 0));
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus() && menuOver(a) > 0));
         }
@@ -344,14 +346,12 @@ public class BrowseRailTest {
         }
     }
 
-    /** BACK in the open menu folds it and says nothing: the menu's keys tell of the second one (owner, 2026-12-30: "can that toast message not pop-up"). */
+    /** BACK in the open menu folds it and says nothing (owner, 2026-12-30: "can that toast message not pop-up"), nor do the menu's keys tell of a second one ("you can remove the back 2x hint"). */
     @Test
     public void backInTheMenuShowsNoNote() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openMenuOverSearch(scenario);
-            for (String told : new String[]{"Close menu", "BACK 2x"}) {
-                assertTrue("the menu's keys don't tell of it: " + told, Reach.waitFor(scenario, a -> Reach.words(a, "hintsView").contains(told)));
-            }
+            assertTrue("the menu's keys: " + Reach.read(scenario, a -> Reach.words(a, "hintsView")), Reach.waitFor(scenario, a -> Reach.words(a, "hintsView").endsWith("BACK Close menu")));
             assertEquals("a note popped up", new ArrayList<String>(), Reach.messages(scenario, () -> {
                 Reach.press(KeyEvent.KEYCODE_BACK);
                 assertTrue("BACK should fold the menu", Reach.waitFor(scenario, a -> !Reach.leftMenu(a).hasFocus()));

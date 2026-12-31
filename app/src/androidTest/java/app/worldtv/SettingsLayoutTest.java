@@ -132,7 +132,7 @@ public class SettingsLayoutTest {
                             section(website.getJSONObject(0)));
                     assertEquals(Arrays.asList("Browsing", "[What to list]", "Recently played", "Mark as new for", "Hide region-locked TV channels",
                             "[Row appearance]",
-                            "Channel details", "Channel badge", "Guide details",
+                            "Channel details", "Channel badge", "Guide details", "Station details", "Station badge",
                             "[Prime time]", "Prime time start", "Prime time end"), section(website.getJSONObject(1)));
                     assertEquals(Arrays.asList("Playback", "[Watching]", "Sound in the preview", "Even volume", "Sleep timer", "Low memory mode",
                             "[Streams that don't work]", "Give up on a stream after", "Skip channels that fail", "Skip failed streams for",
@@ -233,13 +233,14 @@ public class SettingsLayoutTest {
         return ((BackupServer.Revisions) Reach.field(Reach.field(a, "site"), "revisions")).settings();
     }
 
-    /** What the grammar asks a comma of: two in Chinese, a subordinate clause in German, and the Greek word for "whatever". */
+    /** What the grammar asks a comma of: two in Chinese, a subordinate clause in German, the Greek word for "whatever", and "but" in four languages. */
     private static boolean needsItsComma(String d) {
         for (String en : new String[]{"How far ahead the Guide lists programs though some channels publish less",
                 "Adds a little extra security by asking new browsers for the code shown on this TV. The website **isn't encrypted** and someone on your network **could still get the code**."}) {
             String text = I18n.t(en).replace("**", "");
             if (d.equals(text) && (text.contains("，") || text.contains(", auch wenn "))) return true;
         }
+        d = d.replaceFirst(", (aber|pero|mas|αλλά) ", " $1 "); // before the word for "but", in German, Spanish, Portuguese and Greek
         return !d.replace("ό,τι", "").contains(",") && !d.matches("(?s).*[，、].*");
     }
 

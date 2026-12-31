@@ -648,13 +648,7 @@ public class PrimeTimeDeviceTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> {
-                android.content.SharedPreferences played = Reach.prefs("globe-times-test");
-                played.edit().clear().commit();
-                Stats stats = new Stats(played);
-                Channel tv = new Channel(false, "globe-times-test.fr", "Une chaîne");
-                tv.country = "FR";
-                stats.add(tv, null, null, 3_600_000L);
-                Reach.set(a, "stats", stats);
+                Reach.watchedInFrance(a);
                 Reach.call(a, "showStats");
                 Reach.call(a, "showExploredGlobe");
             });

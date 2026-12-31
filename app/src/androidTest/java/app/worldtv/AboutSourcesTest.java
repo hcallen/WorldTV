@@ -34,6 +34,7 @@ public class AboutSourcesTest {
     /** Owner (2026-12-29): the website is off at first and its code on, and the warning's important words are bold. */
     @Test
     public void theWebsiteIsOffAtFirstAndItsCodeAndAddressComeWithIt() {
+        String text = "Adds a little extra security by asking new browsers for the code shown on this TV. The website isn't encrypted and someone on your network could still get the code.";
         Reach.prefs("worldtv").edit().remove("webSite").remove("webCode").commit();
         Reach.startOnTheMenu();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -63,8 +64,9 @@ public class AboutSourcesTest {
                 java.util.List<?> rows = (java.util.List<?>) Reach.call(a, "sectionRows");
                 assertEquals("turned on, its code and address are there", 3, rows.size());
                 for (Object row : rows) assertTrue(((View) row).isShown());
-                assertEquals("Request a code to access the website", texts((View) rows.get(1)).get(0).getText().toString());
+                assertEquals("Require a code to access the website", texts((View) rows.get(1)).get(0).getText().toString());
                 assertEquals("On", texts((View) rows.get(1)).get(2).getText().toString());
+                assertEquals(text, texts((View) rows.get(1)).get(1).getText().toString());
                 assertEquals("Open on a phone or computer", texts((View) rows.get(2)).get(0).getText().toString());
                 TextView[] code = (TextView[]) Reach.field(a, "websiteCode");
                 assertEquals("Code", code[0].getText().toString());
@@ -81,7 +83,7 @@ public class AboutSourcesTest {
             scenario.onActivity(a -> {
                 assertTrue("the code of a setting that is off", !((TextView[]) Reach.field(a, "websiteCode"))[0].isShown());
                 String open = texts((View) ((java.util.List<?>) Reach.call(a, "sectionRows")).get(1)).get(1).getText().toString();
-                assertEquals("Adds a little extra security because anyone on your network can open the website and change your settings", open);
+                assertEquals("off, it says the same as on", text, open); // owner, 2026-12-31
                 Reach.call(a, "focusSettingsRow", 0);
             });
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);

@@ -2479,8 +2479,7 @@ public class MainActivity extends Activity {
                     websiteAccessChanged();
                     showDependentRows();
                 }, () -> { }).appOnly();
-        onlyWhile(action("Request a code to access the website", () -> I18n.t(WebAccess.codeOn(prefs) ? "Adds a little extra security by asking new browsers for the code shown on this TV. The website **isn't encrypted** and someone on your network **could still get the code**."
-                        : "Adds a little extra security because **anyone on your network** can open the website and **change your settings**"),
+        onlyWhile(action("Require a code to access the website", () -> I18n.t("Adds a little extra security by asking new browsers for the code shown on this TV. The website **isn't encrypted** and someone on your network **could still get the code**."),
                 () -> onOff(WebAccess.codeOn(prefs)), () -> {
                     WebAccess.turnCode(prefs, !WebAccess.codeOn(prefs));
                     websiteAccessChanged();

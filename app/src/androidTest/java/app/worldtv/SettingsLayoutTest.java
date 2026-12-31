@@ -595,14 +595,11 @@ public class SettingsLayoutTest {
                     Reach.opened(scenario);
                     List<String> all = Reach.read(scenario, a -> {
                         Reach.call(a, "showSettings");
-                        List<String> both = descriptions(a);
-                        WebAccess.turnCode(Reach.prefs("worldtv"), false); // the code's setting says something else then
+                        List<String> shown = descriptions(a);
+                        WebAccess.turnCode(Reach.prefs("worldtv"), false); // the code's setting says the same then (owner, 2026-12-31)
                         Reach.call(a, "showSettingsAsTheyAre");
-                        List<String> off = descriptions(a);
-                        assertEquals(lang + ": the code's text", both.size(), off.size());
-                        assertNotEquals(lang + ": the code's text", both, off);
-                        both.addAll(off);
-                        return both;
+                        assertTrue(lang + ": the code's text while it is off", descriptions(a).contains(I18n.t("Adds a little extra security by asking new browsers for the code shown on this TV. The website **isn't encrypted** and someone on your network **could still get the code**.").replace("**", "")));
+                        return shown;
                     });
                     assertTrue(lang + ": only " + all, all.size() > 50);
                     for (String d : all) {

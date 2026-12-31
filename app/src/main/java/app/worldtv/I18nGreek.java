@@ -183,9 +183,8 @@ final class I18nGreek {
         g("Companion website", "Ιστότοπος");
         g("Enable the companion website", "Ενεργοποίηση του συνοδευτικού ιστότοπου");
         g("**People on your network** may be able to **change your settings** and **see your viewing history** while it's on unless you require a code. Keeping it off is **strongly recommended** on **shared or public Wi-Fi**.", "**Άτομα στο δίκτυό σου** μπορεί να **αλλάξουν τις ρυθμίσεις σου** και να **δουν το ιστορικό προβολής σου** όσο είναι ενεργός εκτός αν απαιτείς κωδικό. **Συνιστάται ανεπιφύλακτα** να μένει ανενεργός σε **κοινόχρηστο ή δημόσιο Wi-Fi**.");
-        g("Adds a little extra security because **anyone on your network** can open the website and **change your settings**", "Προσθέτει λίγη επιπλέον ασφάλεια επειδή **οποιοσδήποτε στο δίκτυό σου** μπορεί να ανοίξει τον ιστότοπο και να **αλλάξει τις ρυθμίσεις σου**");
         g("Turned off in Settings", "Ανενεργός στις Ρυθμίσεις");
-        g("Request a code to access the website", "Να ζητείται κωδικός για πρόσβαση στον ιστότοπο");
+        g("Require a code to access the website", "Να απαιτείται κωδικός για πρόσβαση στον ιστότοπο");
         g("Adds a little extra security by asking new browsers for the code shown on this TV. The website **isn't encrypted** and someone on your network **could still get the code**.", "Προσθέτει λίγη επιπλέον ασφάλεια ζητώντας από νέα προγράμματα περιήγησης τον κωδικό που εμφανίζεται σε αυτή την τηλεόραση. Ο ιστότοπος **δεν είναι κρυπτογραφημένος** και κάποιος στο δίκτυό σου **μπορεί και πάλι να βρει τον κωδικό**.");
         g("The code changes every time WorldTV starts", "Ο κωδικός αλλάζει κάθε φορά που ξεκινά το WorldTV");
         g("Open on a phone or computer", "Άνοιγμα σε κινητό ή υπολογιστή");

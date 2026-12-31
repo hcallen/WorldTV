@@ -191,6 +191,18 @@ public class Channel {
         return key;
     }
 
+    /** The channels a group has several streams of, by their key, each with the addresses of those streams. */
+    static java.util.Map<String, java.util.Set<String>> severalStreams(List<Channel> group) {
+        java.util.Map<String, java.util.Set<String>> all = new java.util.HashMap<>(), several = new java.util.HashMap<>();
+        for (Channel c : group) {
+            java.util.Set<String> streams = all.get(c.key());
+            if (streams == null) all.put(c.key(), streams = new java.util.HashSet<>());
+            else several.put(c.key(), streams);
+            streams.add(c.groupStream);
+        }
+        return several;
+    }
+
     public boolean allGeoBlocked() {
         if (sources.isEmpty()) return false;
         for (Source s : sources) if (!s.geoBlocked) return false;
@@ -278,6 +290,13 @@ public class Channel {
             int[] out = new int[left];
             int i = 0;
             for (int of : tells) if ((of & but) == 0) out[i++] = of;
+            return out;
+        }
+
+        /** The same and this one after them. */
+        static int[] with(int[] tells, int of) {
+            int[] out = java.util.Arrays.copyOf(tells, tells.length + 1);
+            out[tells.length] = of;
             return out;
         }
 
@@ -424,8 +443,10 @@ public class Channel {
      * listed, in the channel's order, so no two rows share a number (the list can have streams that are hidden
      * otherwise: the one playing, or the only ones left when the others play in other panes).
      */
-    static int streamNumberAmong(java.util.SortedSet<Integer> numbered, int stream) {
-        return numbered.headSet(stream).size() + 1;
+    static int streamNumberAmong(java.util.Collection<Integer> numbered, int stream) {
+        int before = 0;
+        for (int i : numbered) if (i < stream) before++;
+        return before + 1;
     }
 
     /** The streams a list of some of them numbers ({@link #streamNumberAmong}): worked out once for the whole list. */
@@ -437,14 +458,20 @@ public class Channel {
 
     /** "Stream 2 of 5", among the ones to choose from. */
     String streamNumber(int stream) {
-        List<Integer> streams = streams(stream);
-        return I18n.f("Stream %d of %d", streams.indexOf(stream) + 1, streams.size());
+        return streamNumber(streams(stream), stream);
+    }
+
+    private static String streamNumber(java.util.Collection<Integer> among, int stream) {
+        return I18n.f("Stream %d of %d", streamNumberAmong(among, stream), among.size());
     }
 
     /** The same in a badge: "2 / 5", or nothing for a channel's only stream. */
     String streamPlace(int stream) {
-        List<Integer> streams = streams(stream);
-        return streams.size() < 2 || !streams.contains(stream) ? "" : streams.indexOf(stream) + 1 + " / " + streams.size();
+        return streamPlace(streams(stream), stream);
+    }
+
+    private static String streamPlace(java.util.Collection<Integer> among, int stream) {
+        return among.size() < 2 || !among.contains(stream) ? "" : streamNumberAmong(among, stream) + " / " + among.size();
     }
 
     /** Bitmask of hidden streams for channels with up to 64 streams; 0 when no streams can be hidden. */
@@ -467,6 +494,30 @@ public class Channel {
         return told().row;
     }
 
+    /**
+     * The same for a row of a group that has other streams of this channel too: with Hide streams that failed on, two that failed
+     * had the same number, each being counted without the other (found by the review of 2026-12-30).
+     *
+     * @param urls the addresses of the streams the group has ({@link #severalStreams})
+     */
+    Row rowBeside(java.util.Set<String> urls) {
+        int at = groupStream();
+        if (at < 0 || hidden == NONE) return row();
+        List<Integer> listed = new ArrayList<>();
+        for (int i = 0; i < sources.size(); i++) if (urls.contains(sources.get(i).url)) listed.add(i);
+        java.util.Set<Integer> numbered = streamsNumbered(listed);
+        return numbered.size() == streams(at).size() ? row() : rowOfStream(at, numbered); // the same ones: the row is kept already
+    }
+
+    /** The row of one of its streams, numbered among these. */
+    private Row rowOfStream(int stream, java.util.Collection<Integer> among) {
+        Source s = sources.get(stream);
+        StringBuilder line = new StringBuilder();
+        if (sources.size() > 1) sep(line).append(streamNumber(among, stream));
+        if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(line).append(s.label);
+        return new Row(place().toString(), line.toString(), streamPlace(among, stream), languages, kind(), s.geoBlocked, 1, s.quality == null ? "" : s.quality);
+    }
+
     private MetaCache told() {
         int n = sources.size();
         Hidden h = hidden;
@@ -487,11 +538,7 @@ public class Channel {
         int gs = groupStream();
         if (gs >= 0 && gs < n) {
             value = meta(gs);
-            Source s = sources.get(gs);
-            StringBuilder line = new StringBuilder();
-            if (n > 1) sep(line).append(streamNumber(gs));
-            if (s.label != null && !s.label.isEmpty() && !s.label.equals(name)) sep(line).append(s.label);
-            row = new Row(place().toString(), line.toString(), streamPlace(gs), languages, kind(), s.geoBlocked, 1, s.quality == null ? "" : s.quality);
+            row = rowOfStream(gs, streams(gs));
         } else {
             StringBuilder sb = about();
             List<Integer> streams = streams(-1);

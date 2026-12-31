@@ -1123,11 +1123,18 @@ public class MainActivity extends Activity {
     /**
      * What a row tells besides its name (Channel.Row): under it, and in the badge at the end of its line, whose room
      * the name leaves. Without the country there (Settings), a row with nothing to say under its name is a line lower.
+     * In a group with several streams of one channel those rows always say which stream they are, or they would look
+     * the same (owner, 2026-12-30: "show the stream number on just those rows").
      */
     private void showRowDetails(ChannelHolder h, Channel c, boolean pop) {
-        Channel.Row row = c.row();
+        java.util.Set<String> streams = groupListed(pop) ? rowsOf(pop).severalStreams().get(c.key()) : null;
+        Channel.Row row = streams == null ? c.row() : c.rowBeside(streams);
         Details under = c.radio ? stationDetails : rowDetails, inBadge = c.radio ? stationBadge : badgeDetails;
-        String line = row.line(trueOf(c, under.tells, groupListed(pop)));
+        int[] tells = under.tells;
+        if (streams != null && !under.tell(Channel.Row.STREAMS) && !inBadge.tell(Channel.Row.STREAMS)) {
+            tells = Channel.Row.with(tells, Channel.Row.STREAMS);
+        }
+        String line = row.line(trueOf(c, tells, groupListed(pop)));
         UiWrites.setIfChanged(h.meta, line);
         show(h.meta, under.tell(Channel.Row.FLAG | Channel.Row.PLACE) || !line.isEmpty());
         String told = fitBadge(h, row, trueOf(c, inBadge.tells, groupListed(pop)), pop ? splitPickerList : channelList);
@@ -18840,8 +18847,20 @@ public class MainActivity extends Activity {
 
         @Override
         public void notifyDataSetChanged() {
+            several = null;
             super.notifyDataSetChanged();
             if (pop) updatePickerCount();
+        }
+
+        /**
+         * The channels the open group has several streams of, looked for once for each list; null until a row asks. Of the group,
+         * not of the rows: Add stream leaves out one that plays already (found by the review of 2026-12-30).
+         */
+        private java.util.Map<String, java.util.Set<String>> several;
+
+        java.util.Map<String, java.util.Set<String>> severalStreams() {
+            if (several == null) several = Channel.severalStreams(channelGroups.list(openGroupName(pop), isRadioList(pop)));
+            return several;
         }
 
         private List<Group> countries() { return pop ? splitPickerCountries : shownCountries; }

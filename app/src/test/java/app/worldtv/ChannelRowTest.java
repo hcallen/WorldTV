@@ -52,6 +52,41 @@ public class ChannelRowTest {
         assertEquals("720p  │  📁", row.badge("", "", "", IN_BADGE));
     }
 
+    /**
+     * Two streams of one channel in a group are told apart by the number that is added to the usual line (owner, 2026-12-30: "show
+     * the stream number on just those rows"), and only a channel that is in the list more than once is found for it.
+     */
+    @Test
+    public void twoStreamsOfOneChannelAreToldApart() {
+        Channel lake = channel(stream(1, "720p", null, false), stream(2, "1080p", "Lake East", false), stream(3, "720p", null, false));
+        Channel first = lake.withStream("https://tv.example/1.m3u8"), second = lake.withStream("https://tv.example/2.m3u8");
+        Channel other = new Channel(false, "river.ca", "River");
+        java.util.Set<String> both = new java.util.HashSet<>(java.util.Arrays.asList("https://tv.example/1.m3u8", "https://tv.example/2.m3u8"));
+        assertEquals(java.util.Collections.singletonMap(lake.key(), both), Channel.severalStreams(java.util.Arrays.asList(first, other, second)));
+        assertTrue(Channel.severalStreams(java.util.Arrays.asList(first, other)).isEmpty());
+
+        int[] usual = Channel.Row.usual(FROM), more = Channel.Row.with(usual, Channel.Row.STREAMS);
+        assertEquals("alike until then", first.row().line(usual), second.row().line(usual));
+        assertEquals(ABOUT + "  ·  Stream 1 of 3", first.row().line(more));
+        assertEquals(ABOUT + "  ·  Stream 2 of 3  ·  Lake East", second.row().line(more));
+        assertEquals("what is chosen stays as it was", 2, usual.length);
+    }
+
+    /** Found by the review of 2026-12-30: with Hide streams that failed on, two that failed were both "Stream 2 of 3", in the badge too. */
+    @Test
+    public void twoStreamsThatFailedHaveNumbersOfTheirOwn() {
+        Channel lake = channel(stream(1, "720p", null, false), stream(2, "720p", null, false), stream(3, "720p", null, false), stream(4, "720p", null, false));
+        Channel second = lake.withStream("https://tv.example/2.m3u8"), third = lake.withStream("https://tv.example/3.m3u8");
+        java.util.Set<String> streams = Channel.severalStreams(java.util.Arrays.asList(second, third)).get(lake.key());
+        Channel.hidden = (c, stream) -> stream == 1 || stream == 2;
+        assertEquals("Stream 2 of 4", second.rowBeside(streams).line(Channel.Row.STREAMS));
+        assertEquals("Stream 3 of 4", third.rowBeside(streams).line(Channel.Row.STREAMS));
+        assertEquals("📡 2 / 4", second.rowBeside(streams).badge("", "", "", Channel.Row.STREAMS));
+        assertEquals("📡 3 / 4", third.rowBeside(streams).badge("", "", "", Channel.Row.STREAMS));
+        Channel.hidden = Channel.NONE;
+        assertEquals("Stream 3 of 4", third.rowBeside(streams).line(Channel.Row.STREAMS));
+    }
+
     /** Found 2026-12-30 in Chinese: a kind cut right after its first value kept the line between the two. */
     @Test
     public void aKindCutBetweenTwoValuesEndsWithTheFirst() {

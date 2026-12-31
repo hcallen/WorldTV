@@ -423,6 +423,89 @@ public class ChannelDetailsDeviceTest {
         return row == null ? "" : ((TextView) row.getChildAt(1)).getText().toString();
     }
 
+    /**
+     * Owner (2026-12-30): "show the stream number on just those rows": two streams of one channel in a group looked the same with
+     * the usual details. Not the rows beside them, not a channel's only stream in a group, and never in both places.
+     */
+    @Test
+    public void twoStreamsOfAChannelInAGroupAreToldApart() {
+        String both = "Stream number test", one = "Stream number test, one";
+        Runnable groups = Reach.keep(Reach.prefs("worldtv"), "groups"), open = Reach.keep(Reach.prefs("worldtv_state"), "group");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Channel ch = Reach.read(scenario, a -> Reach.channels(a, c -> c.streams(-1).size() >= 3 && !c.row().place.isEmpty(), 1).get(0));
+            Channel other = Reach.read(scenario, a -> Reach.channels(a, c -> c.streams(-1).size() >= 3 && !c.row().place.isEmpty() && !c.key().equals(ch.key()), 1).get(0));
+            int first = ch.streams(-1).get(0), third = ch.streams(-1).get(2);
+            scenario.onActivity(a -> {
+                ChannelGroups all = (ChannelGroups) Reach.field(a, "channelGroups");
+                all.add(both, false);
+                all.add(one, false);
+                all.toggle(both, ch, third);
+                all.toggle(both, other, other.streams(-1).get(0));
+                all.toggle(both, ch, first);
+                all.toggle(one, ch, third);
+                for (Object g : (List<?>) Reach.field(a, "groups")) if (((Group) g).type == Group.GROUPS) Reach.call(a, "openGroup", g);
+                Reach.call(a, "chooseGroup", both, false);
+            });
+            String place = ch.row().place, alone = other.row().place;
+            linesAre(scenario, starts(place, ch, third), alone, starts(place, ch, first));
+            // Chosen for the badge, the number is there on every row that is one of several streams, and not under the name as well.
+            scenario.onActivity(a -> assertTrue(website(a).set("rowBadge.streams", "on")));
+            linesAre(scenario, place, alone, place);
+            scenario.onActivity(a -> {
+                View row = ((ListView) Reach.field(a, "channelList")).getChildAt(0);
+                assertTrue("not in the badge", part(row, "badge").getText().toString().contains(ch.streamPlace(third)));
+                assertTrue(website(a).set("rowBadge.streams", "off"));
+            });
+            linesAre(scenario, starts(place, ch, third), alone, starts(place, ch, first));
+            scenario.onActivity(a -> Reach.call(a, "chooseGroup", one, false));
+            linesAre(scenario, place);
+            // Add stream leaves out the one that plays: the other still says which it is (found by the review of 2026-12-30).
+            Reach.playFullScreen(scenario, java.util.Collections.singletonList(ch.withStream(ch.sources.get(third).url)));
+            scenario.onActivity(a -> {
+                Object pane = Reach.call(a, "active");
+                Reach.set(pane, "sourceIndex", ((Channel) Reach.field(pane, "channel")).sources.indexOf(ch.sources.get(third)));
+                Reach.call(a, "showSplitPicker", true);
+                Reach.call(a, "selectSplitPickerTab", 1); // Groups
+                Reach.call(a, "chooseGroup", both, true);
+            });
+            linesIn(scenario, "splitPickerList", alone, starts(place, ch, first));
+            scenario.onActivity(a -> Reach.call(a, "hideSplitPicker"));
+            Reach.exitFullScreen(scenario);
+        } finally {
+            groups.run();
+            open.run();
+        }
+    }
+
+    /** What a row says that tells which stream it is; what the stream is called may come after it ("…"). */
+    private static String starts(String place, Channel ch, int stream) {
+        return place + "  ·  " + ch.streamNumber(stream) + "…";
+    }
+
+    /** What is under the names in the list, row by row; one that ends in "…" may go on. */
+    private static void linesAre(ActivityScenario<MainActivity> scenario, String... want) {
+        linesIn(scenario, "channelList", want);
+    }
+
+    private static void linesIn(ActivityScenario<MainActivity> scenario, String of, String... want) {
+        String[] had = {""};
+        boolean ok = Reach.waitFor(scenario, a -> {
+            ListView list = (ListView) Reach.field(a, of);
+            StringBuilder now = new StringBuilder();
+            boolean same = list.getChildCount() == want.length && !list.isLayoutRequested();
+            for (int i = 0; i < list.getChildCount(); i++) {
+                if (list.getChildAt(i).getTag() == null || !list.getChildAt(i).getTag().getClass().getSimpleName().equals("ChannelHolder")) return false;
+                String line = part(list.getChildAt(i), "meta").getText().toString();
+                now.append(line).append(" | ");
+                if (i < want.length) same &= want[i].endsWith("…") ? line.startsWith(want[i].substring(0, want[i].length() - 1)) : line.equals(want[i]);
+            }
+            had[0] = now.toString();
+            return same;
+        }, 10_000);
+        assertTrue(java.util.Arrays.toString(want) + ", not " + had[0], ok);
+    }
+
     /** A channel put in a group changes its Guide row's line alone, with no other row or program drawn anew (review of 2026-12-30). */
     @Test
     public void aGroupChangesOneLineOfTheGuide() {

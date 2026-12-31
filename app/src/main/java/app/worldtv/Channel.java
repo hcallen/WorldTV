@@ -697,8 +697,28 @@ public class Channel {
         return String.join(BETWEEN, all);
     }
 
+    /** The choices of the Quality filter (owner, 2026-12-31), best first: 4K, 1080p or better, 720p or better, below 720p. */
+    static final String[] QUALITIES = {"2160", "1080", "720", "below"};
+
+    /** Whether a picture of this many lines is one of {@link #QUALITIES}; one whose quality the lists don't tell (0) is none. */
+    static boolean inQuality(int lines, String choice) {
+        return choice.equals("below") ? lines > 0 && lines < 720 : lines >= Integer.parseInt(choice);
+    }
+
+    /** Whether one of its streams is in that quality; one tied to a stream (in the Guide, whose row plays that one) goes by it. */
+    boolean inQuality(String choice) {
+        int stream = groupStream();
+        if (stream >= 0) return inQuality(sources.get(stream), choice);
+        for (Source s : sources) if (inQuality(s, choice)) return true;
+        return false;
+    }
+
+    private static boolean inQuality(Source s, String choice) {
+        return s.quality != null && inQuality(lines(s.quality), choice);
+    }
+
     /** "1080i" → 1080. */
-    private static int lines(String quality) {
+    static int lines(String quality) {
         int n = 0;
         for (int i = 0; i < quality.length() && Character.isDigit(quality.charAt(i)); i++) n = n * 10 + quality.charAt(i) - '0';
         return n;

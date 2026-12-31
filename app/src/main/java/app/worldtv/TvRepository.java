@@ -92,6 +92,15 @@ final class TvRepository {
             this.addedStreams = addedStreams;
         }
 
+        /** When a channel that is new was added: its newest stream among those marked new; 0 for one that isn't. */
+        long addedAt(Channel c) {
+            long newest = 0;
+            if (marks != null) for (Channel.Source s : c.sources) {
+                if (addedStreams.contains(s.url)) newest = Math.max(newest, marks.at(markKey(c, s)));
+            }
+            return newest;
+        }
+
         // Intersect from the smaller index. Callers check both filters in catalog order.
         List<Channel> pickerSource(String country, String category) {
             if (category != null) {

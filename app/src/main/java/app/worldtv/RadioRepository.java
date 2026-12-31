@@ -1338,6 +1338,12 @@ final class RadioRepository {
         return marks != null && NewMarks.shows(marks.at(id), clock.getAsLong(), newForMs);
     }
 
+    /** When this station was added, by what is kept; 0 for one that isn't among those. */
+    long addedAt(String id) {
+        NewMarks marks = addedMarks;
+        return marks == null ? 0 : marks.at(id);
+    }
+
     /** How long a new station is marked new (Settings, Mark as new for). */
     void setNewFor(long ms) {
         newForMs = ms;

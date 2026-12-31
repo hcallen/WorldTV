@@ -111,7 +111,9 @@ public class AllStationsDeviceTest {
 
     /** How many there are, without which of them has the highlight. */
     static String total(MainActivity a, boolean pop) {
-        return count(a, pop).replaceAll("^\\d+ of ", "");
+        String all = count(a, pop).replaceAll("^\\d+ of ", "");
+        assertTrue("it doesn't say of what: " + all, all.matches("\\d+ stations?( .*)?"));
+        return all.substring(0, all.indexOf(' '));
     }
 
     static void loaded(ActivityScenario<MainActivity> scenario, boolean pop) {
@@ -163,7 +165,7 @@ public class AllStationsDeviceTest {
         return ((Object[]) Reach.field(a, "allLists"))[pop ? 1 : 0];
     }
 
-    /** The highlighted row's number, as the count after the title tells it: "3 of 877". */
+    /** The highlighted row's number, as the count after the title tells it: "3 of 877 stations". */
     private static int numberOf(MainActivity a, boolean pop) {
         String said = count(a, pop);
         assertTrue("no number of the highlighted row: " + said, said.contains(" of "));
@@ -215,7 +217,7 @@ public class AllStationsDeviceTest {
             assertTrue("no station of the letter before above it", row > 0 && LetterJump.before(letterAt(a, pop, row - 1), letter));
             assertTrue("all the stations before it were loaded: " + list(a, pop).size(), list(a, pop).size() < 3 * RadioRepository.PAGE);
             assertTrue("the list doesn't know of the stations before these", (boolean) Reach.call(all(a, pop), "before"));
-            assertEquals("the number is still all of them", String.valueOf((int) Reach.call(a, "listTotal", pop)), total(a, pop).replaceAll("\\D.*", ""));
+            assertEquals("the number is still all of them", String.valueOf((int) Reach.call(a, "listTotal", pop)), total(a, pop));
             assertTrue((int) Reach.call(a, "listTotal", pop) > 50_000);
             aToZ(list(a, pop));
             first[0] = (Channel) rows.getAdapter().getItem(row);

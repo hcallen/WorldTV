@@ -49,6 +49,8 @@ public class LowMemoryDeviceTest {
             Reach.opened(scenario);
             scenario.onActivity(a -> {
                 SettingsModel settings = (SettingsModel) Reach.field(a, "settingsModel");
+                // Android can have said meanwhile that this TV runs low, and then it is on by itself, as it should (the TiVo, 2026-12-31).
+                Reach.setStatic(MainActivity.class, "ranLow", false);
                 assertEquals("off by default on any TV", "off", shown(settings));
                 Object pane = ((Object[]) Reach.field(a, "panes"))[0];
                 Reach.call(pane, "ensurePlayer");

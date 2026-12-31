@@ -93,6 +93,47 @@ final class NewMarks {
         return at > now ? at : shows(at, now, forMs) ? at + forMs : Long.MAX_VALUE;
     }
 
+    /** The day a moment is on, by the TV's clock. */
+    static long day(long time) {
+        return day(time, java.util.TimeZone.getDefault());
+    }
+
+    private static long day(long time, java.util.TimeZone zone) {
+        return Math.floorDiv(time + zone.getOffset(time), Util.DAY_MS);
+    }
+
+    /** When something was added, as a row tells it: today, yesterday, or the date as {@code dates} writes it; "" for never (0). */
+    static String dayName(long at, long now, java.text.DateFormat dates) {
+        if (at == 0) return "";
+        long ago = day(now) - day(at);
+        if (ago == 0 || ago == 1) return I18n.t(ago == 0 ? "Today" : "Yesterday");
+        dates.setTimeZone(java.util.TimeZone.getDefault()); // the TV's may have been changed since
+        return dates.format(new java.util.Date(at));
+    }
+
+    /**
+     * Puts what Recently added lists in its order (owner, 2026-12-31: "most recent additions at top"): the day it was
+     * added, the newest first, and within a day A to Z. There can be many: on 2026-12-30 someone added 11,000 stations to the
+     * radio directory in one day. So they are only dealt out to their days, not sorted a second time.
+     *
+     * @param addedAt when a channel or station was added, asked once for each
+     * @return those times, which its rows tell for as long as the list is there
+     */
+    static Map<Channel, Long> newestFirst(java.util.List<Channel> list, java.util.function.ToLongFunction<Channel> addedAt) {
+        I18n.sortByName(list);
+        Map<Channel, Long> times = new java.util.IdentityHashMap<>(list.size());
+        Map<Long, java.util.List<Channel>> days = new java.util.TreeMap<>(java.util.Collections.reverseOrder());
+        java.util.TimeZone zone = java.util.TimeZone.getDefault(); // makes a copy each time it is asked
+        for (Channel c : list) {
+            long at = addedAt.applyAsLong(c);
+            times.put(c, at);
+            days.computeIfAbsent(day(at, zone), d -> new java.util.ArrayList<>()).add(c); // a day's stay A to Z
+        }
+        int i = 0;
+        for (java.util.List<Channel> day : days.values()) for (Channel c : day) list.set(i++, c);
+        return times;
+    }
+
     void write(DataOutputStream out) throws IOException {
         Map<String, Long> each = new java.util.HashMap<>(at); // as it is now, whatever comes in meanwhile
         out.writeInt(each.size());

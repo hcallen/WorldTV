@@ -132,7 +132,8 @@ public class RefreshTimeDeviceTest {
                 TextView name = Reach.menuLabel(row), note = Reach.menuNote(row);
                 assertEquals("Refresh's note", View.VISIBLE, note.getVisibility());
                 String text = note.getText().toString();
-                assertTrue("Refresh's note: " + text, text.startsWith("Last updated: ") && text.contains("9:05"));
+                // Before 10 it is yesterday's, with its date: that has a line of its own where the menu is too narrow (owner, 2026-12-30).
+                assertTrue("Refresh's note: " + text, text.matches("Last updated:[ \n](.*, )?9:05.*"));
                 // Not an entry of its own: smaller, not bold, no background, under the name past its icon.
                 assertTrue("smaller than the entries: " + note.getTextSize() + " " + name.getTextSize(), note.getTextSize() < name.getTextSize() * 0.8f);
                 assertFalse("bold like an entry", note.getTypeface() != null && note.getTypeface().isBold());

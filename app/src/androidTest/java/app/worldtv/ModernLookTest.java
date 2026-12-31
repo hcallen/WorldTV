@@ -242,7 +242,7 @@ public class ModernLookTest {
             assertTrue("no channels", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 100));
             Reach.focusTopChannel(scenario);
             int all = Reach.read(scenario, a -> Reach.channelList(a).getCount());
-            assertTrue("the first: " + said(scenario, "middleCount"), Reach.waitFor(scenario, a -> ("1 of " + all).equals(((TextView) Reach.field(a, "middleCount")).getText().toString())));
+            assertTrue("the first: " + said(scenario, "middleCount"), Reach.waitFor(scenario, a -> ("1 of " + all + " channels").equals(((TextView) Reach.field(a, "middleCount")).getText().toString())));
             int[] laidOut = {0};
             scenario.onActivity(a -> {
                 View first = Reach.channelList(a).getChildAt(0);
@@ -251,11 +251,11 @@ public class ModernLookTest {
             });
             Reach.press(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
             Reach.press(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
-            assertTrue("the third: " + said(scenario, "middleCount"), Reach.waitFor(scenario, a -> ("3 of " + all).equals(((TextView) Reach.field(a, "middleCount")).getText().toString())));
+            assertTrue("the third: " + said(scenario, "middleCount"), Reach.waitFor(scenario, a -> ("3 of " + all + " channels").equals(((TextView) Reach.field(a, "middleCount")).getText().toString())));
             assertEquals("laid out again for a number as wide", 0, laidOut[0]);
             Reach.press(android.view.KeyEvent.KEYCODE_BACK); // to the menu: no row has the highlight
-            assertTrue("away from the list: " + said(scenario, "middleCount"), Reach.waitFor(scenario, a -> String.valueOf(all).equals(((TextView) Reach.field(a, "middleCount")).getText().toString())));
-            // Countries over the channels are numbered with them, a category among them isn't (found 2026-12-30: it shifted the countries' numbers).
+            assertTrue("away from the list: " + said(scenario, "middleCount"), Reach.waitFor(scenario, a -> (all + " channels").equals(((TextView) Reach.field(a, "middleCount")).getText().toString())));
+            // Countries over the channels are numbered by themselves (owner, 2026-12-31: each number says of what), a category among them isn't (found 2026-12-30: it shifted the countries' numbers).
             scenario.onActivity(a -> {
                 List<Group> rows = new ArrayList<>();
                 rows.add(new Group(Group.COUNTRY, "CA", "Canada", 3));
@@ -271,12 +271,12 @@ public class ModernLookTest {
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                 told.append(said(scenario, "middleCount")).append("; ");
             }
-            assertEquals("1 of 6; 2 of 6; 2 countries·4; 3 of 6; 4 of 6; ", told.toString().replace(" ·", "·").replace("· ", "·"));
+            assertEquals("1 of 2 countries; 2 of 2 countries; 2 countries·4 channels; 1 of 4 channels; 2 of 4 channels; ", told.toString().replace(" ·", "·").replace("· ", "·"));
             Reach.openGuide(scenario);
             assertTrue("the Guide's list never had the highlight", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "guideList")).hasFocus()));
             int guide = Reach.read(scenario, a -> ((android.widget.ListView) Reach.field(a, "guideList")).getCount());
             int at = Reach.read(scenario, a -> ((android.widget.ListView) Reach.field(a, "guideList")).getSelectedItemPosition());
-            assertEquals("the Guide's", (at + 1) + " of " + guide, said(scenario, "guideCount"));
+            assertEquals("the Guide's", (at + 1) + " of " + guide + " channels", said(scenario, "guideCount"));
         }
     }
 
@@ -543,13 +543,13 @@ public class ModernLookTest {
     }
 
     /**
-     * Owner (2026-12-30): a channel's kind is in the badge, not under its name, and "have a cut off if the tags are [super]
-     * long and the title of the show is long too": beside a short title it is told whole, and its quality always is.
+     * Owner (2026-12-30): a channel's kind is in the badge, not under its name, and since 2026-12-31 "have the badges
+     * take precedence so they show over the channel name and aren't truncated": told whole beside a long title too, which has the rest.
      */
     @Test
-    public void aLongKindIsCutOnlyBesideALongTitle() {
+    public void aLongNameLeavesTheBadgeWhole() {
         String kind = "Documentary / Entertainment", title = "The Great Outdoors and Wildlife Channel of the North";
-        Runnable details = Reach.badge("category,flag,streams,quality,group,-new,lock");
+        Runnable details = Reach.badge("category,streams,quality,group,-new,lock");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> {
@@ -576,12 +576,53 @@ public class ModernLookTest {
                     assertTrue("row " + i + " is " + name.getText(), name.getText().toString().contains(i == 0 ? "Lake" : i == 3 ? "Zoo" : title));
                     assertTrue("its kind is under the name: " + meta.getText(), meta.getText().toString().endsWith("Canada"));
                     assertEquals("the badge itself is cut: " + told[i], 0, badge.getLayout().getEllipsisCount(0));
-                    assertTrue("too little room for the name: " + name.getWidth() / dp, name.getWidth() >= 150 * dp || name.getWidth() >= name.getLayout().getLineWidth(0));
+                    assertTrue("too little room for the name: " + name.getWidth() / dp, name.getWidth() >= 99 * dp || name.getWidth() >= name.getLayout().getLineWidth(0));
                 }
-                assertEquals("beside a short title", kind + "  │  🇨🇦  │  1080p", told[0]);
-                assertTrue("beside a long one: " + told[1], told[1].startsWith("Docu") && told[1].endsWith("…  │  🇨🇦  │  1080p"));
-                assertEquals("a short kind stays whole", "News  │  🇨🇦  │  1080p", told[2]);
-                assertEquals("without a kind", "🇨🇦  │  1080p", told[3]);
+                assertEquals("beside a short title", kind + "  │  1080p", told[0]);
+                // The badge goes before a long name (owner, 2026-12-31: "have the badges take precedence").
+                assertEquals("beside a long one", kind + "  │  1080p", told[1]);
+                assertEquals("a short kind stays whole", "News  │  1080p", told[2]);
+                assertEquals("without a kind", "1080p", told[3]);
+            });
+        } finally {
+            details.run();
+        }
+    }
+
+    /** A badge is only cut where told whole it would leave the name less than its 100 dp: it was, for the width of a "…", a little before (review of 2026-12-31). */
+    @Test
+    public void aBadgeIsNotCutWhileTheNameHasItsRoom() {
+        Runnable details = Reach.badge("category,quality");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                List<Channel> made = new ArrayList<>();
+                for (String more : new String[]{"", "ii", "iiii", "iiiiii", "iiiiiiii", "iiiiiiiiii", "iiiiiiiiiiii"}) { // each a few dp wider
+                    Channel c = new Channel(false, "made" + made.size(), "The Great Outdoors and Wildlife Channel of the North " + made.size());
+                    c.tags = "Documentary / Entertainment" + more;
+                    c.sources.add(new Channel.Source("https://tv.example/" + made.size() + ".m3u8", null, null, "1080p", null, false));
+                    made.add(c);
+                }
+                Reach.call(a, "setResults", new ArrayList<Group>(), made, "");
+            });
+            assertTrue("the rows never came", Reach.waitFor(scenario, a -> Reach.channelList(a).getChildCount() >= 6 && Reach.channelList(a).getChildAt(5).getWidth() > 0
+                    && !Reach.channelList(a).isLayoutRequested()));
+            scenario.onActivity(a -> {
+                float least = 100 * a.getResources().getDisplayMetrics().density;
+                int whole = 0, cut = 0;
+                for (int i = 0; i < 6; i++) {
+                    Object row = Reach.channelList(a).getChildAt(i).getTag();
+                    TextView name = (TextView) Reach.field(row, "name"), badge = (TextView) Reach.field(row, "badge");
+                    String kind = Reach.shown(a).get(i).tags, told = badge.getText().toString().split("  │")[0];
+                    if (told.equals(kind)) {
+                        whole++;
+                        continue;
+                    }
+                    cut++;
+                    float left = name.getWidth() - (badge.getPaint().measureText(kind) - badge.getPaint().measureText(told));
+                    assertTrue(told + " though whole it leaves the name " + left + " px of " + least, left < least + 2);
+                }
+                assertTrue("whole: " + whole + ", cut: " + cut, whole > 0 && cut > 0);
             });
         } finally {
             details.run();
@@ -612,7 +653,7 @@ public class ModernLookTest {
                 Object many = Reach.channelList(a).getChildAt(0).getTag(), few = Reach.channelList(a).getChildAt(1).getTag();
                 assertEquals("Business  │  🇺🇸  📡 5  │  2160p +4", ((TextView) Reach.field(many, "badge")).getText().toString());
                 float dp = a.getResources().getDisplayMetrics().density;
-                assertTrue("room for the name: " + ((TextView) Reach.field(many, "name")).getWidth() / dp, ((TextView) Reach.field(many, "name")).getWidth() >= 139 * dp);
+                assertTrue("room for the name: " + ((TextView) Reach.field(many, "name")).getWidth() / dp, ((TextView) Reach.field(many, "name")).getWidth() >= 99 * dp);
                 assertEquals("where there is room all are told", "Business  │  🇺🇸  📡 2  │  1080p / 720p", ((TextView) Reach.field(few, "badge")).getText().toString());
             });
         } finally {
@@ -622,9 +663,9 @@ public class ModernLookTest {
 
     /**
      * Owner (2026-12-30): "are these small tags going to work with translations". In every menu language, with the kinds
-     * that are widest there: beside a short name the first at least is told whole, beside a long one it is cut with "…" but can
-     * still be recognized, never at the line between two, and with all else a badge can hold the name has about the room it
-     * has in English; no letters are cut at the top or bottom.
+     * that are widest there: one kind is told whole beside a long name (owner, 2026-12-31: "have the badges take precedence"),
+     * two are whole or cut with "…" where one can still recognize them, never at the line between two, and with all else a
+     * badge can hold the name has its room; no letters are cut at the top or bottom.
      */
     @Test
     public void theBadgeHasRoomForItsKindInEveryMenuLanguage() {
@@ -633,8 +674,7 @@ public class ModernLookTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             StringBuilder wrong = new StringBuilder();
-            float[] english = new float[4];
-            for (String lang : I18n.CODES) { // English is the first of them
+            for (String lang : I18n.CODES) {
                 if (lang.equals("auto")) continue;
                 assertTrue("no channels to look at", Reach.waitFor(scenario, a -> !Reach.channelHolders(a).isEmpty())); // the list may still load
                 scenario.onActivity(a -> {
@@ -671,8 +711,8 @@ public class ModernLookTest {
                         if (i == 0 && (!told.startsWith(kind.split(" / ")[0]) || name.getLayout().getLineWidth(0) > name.getWidth())) wrong.append(what).append("not whole beside a short name");
                         if (told.endsWith("/…") || told.endsWith(" …")) wrong.append(what).append("cut between two kinds");
                         if (i > 0 && !told.equals(kind) && (!told.endsWith("…") || told.length() < 4)) wrong.append(what).append("not to be recognized");
-                        if (lang.equals("en")) english[i] = name.getWidth();
-                        if (i > 0 && name.getWidth() < Math.max(80 * dp, english[i] - 10 * dp)) wrong.append(what).append("too little room for the name");
+                        if (i == 1 && !told.equals(kind)) wrong.append(what).append("one kind cut short");
+                        if (i > 0 && name.getWidth() < 99 * dp) wrong.append(what).append("too little room for the name");
                     }
                 });
             }
@@ -916,6 +956,27 @@ public class ModernLookTest {
         return -1;
     }
 
+    /** Found 2026-12-31: with "stations" in the count, "loading more…" after it cut the title short in Greek, Portuguese and others. */
+    @Test
+    public void loadingMoreIsSaidOnlyWhereTheTitleKeepsItsRoom() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Keys.open(scenario, Group.SEARCH);
+            assertTrue("no channels", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 100));
+            scenario.onActivity(a -> {
+                TextView title = (TextView) Reach.field(a, "middleTitle"), count = (TextView) Reach.field(a, "middleCount");
+                Reach.call(a, "showCountBeside", title, count, "300 stations", true);
+                assertEquals("300 stations  ·  loading more…", count.getText().toString().replace('\u00A0', ' '));
+                Reach.call(a, "showCountBeside", title, count, "300 stations", false);
+                assertEquals("300 stations", count.getText().toString());
+                String most = "69999 of 69999 stations in a language with long words";
+                Reach.call(a, "showCountBeside", title, count, most, true);
+                assertEquals(most, count.getText().toString());
+                Reach.call(a, "updateCount");
+            });
+        }
+    }
+
     /** In every menu language a page's title is whole beside the longest place in a list there is (owner, 2026-12-30). */
     @Test
     public void everyTitleIsWholeBesideItsCount() {
@@ -932,7 +993,8 @@ public class ModernLookTest {
                             TextView title = (TextView) Reach.field(a, page[0]), count = (TextView) Reach.field(a, page[1]);
                             int room = ((View) title.getParent()).getWidth();
                             assertTrue(page[0] + " isn't laid out", room > 200 * dp);
-                            float badge = count.getPaint().measureText(I18n.f("%1$d of %2$d", 69999, 69999)) + count.getPaddingLeft() + count.getPaddingRight();
+                            float badge = Math.max(count.getPaint().measureText(I18n.f("%1$d of %2$d channels", 14999, 14999)),
+                                    count.getPaint().measureText(I18n.f("%1$d of %2$d stations", 89999, 89999))) + count.getPaddingLeft() + count.getPaddingRight();
                             for (int i = 2; i < page.length; i++) {
                                 float words = title.getPaint().measureText("    " + I18n.t(page[i])) + 26 * dp; // its icon
                                 looked++;
@@ -955,13 +1017,13 @@ public class ModernLookTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             scenario.onActivity(a -> {
-                for (String field : new String[]{"middleCount", "guideCount", "splitPickerCount", "globeCount"}) {
+                for (String field : new String[]{"middleCount", "guideCount", "splitPickerCount"}) {
                     TextView count = (TextView) Reach.field(a, field);
                     ViewGroup row = (ViewGroup) count.getParent();
                     TextView title = (TextView) row.getChildAt(0);
                     CharSequence said = count.getText(), named = title.getText();
                     int seen = count.getVisibility();
-                    count.setText("3 of 877");
+                    count.setText("3 of 877 channels");
                     count.setVisibility(View.VISIBLE);
                     if (named.length() == 0) title.setText("🇫🇷  France");
                     row.measure(View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));

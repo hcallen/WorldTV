@@ -49,6 +49,15 @@ public class CompanionLanguageTest {
         assertTrue(CompanionPage.html().contains("Consulta <b>" + where.replace("&", "&amp;") + "</b> en el televisor</li>"));
     }
 
+    /** What a button is about to do is asked with each language's own question marks (found 2026-12-31: always an English "?"). */
+    @Test
+    public void whatAButtonDoesIsAskedAsEachLanguageDoes() {
+        for (String[] want : new String[][]{{"en", "%s?"}, {"es", "¿%s?"}, {"fr", "%s ?"}, {"de", "%s?"}, {"el", "%s;"}, {"zh", "%s？"}, {"ja", "%s？"}}) {
+            I18n.set(want[0]);
+            assertTrue(want[0], CompanionPage.html().contains("confirm(f('" + want[1] + "',r.title))"));
+        }
+    }
+
     /** Nothing is left that would stay English: on the page only the app's name, and in the script no sentence. */
     @Test
     public void everyTextOfThePageIsMarkedForTranslation() {

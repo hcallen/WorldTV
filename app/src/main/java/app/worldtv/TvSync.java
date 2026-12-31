@@ -36,6 +36,8 @@ final class TvSync {
     static final String HEADER = "X-WorldTV-Sync";
     /** How long the question stays on the other TV's screen. */
     static final int ANSWER_SECONDS = 45;
+    /** How long a TV that was declined twice in a row isn't asked about again. */
+    static final int QUIET_SECONDS = 60;
     /**
      * How long the TV that asks waits for the other one: the question's time, the turn the other one may have to wait
      * for behind a large upload, and the time it takes to put a setup in place (15 s in all was the turn alone: an

@@ -348,7 +348,7 @@ public class UiWritesTest {
             scenario.onActivity(a -> {
                 logos.putAll(logos(a));
                 for (Object h : Reach.channelHolders(a).values()) {
-                    for (String f : new String[]{"name", "meta", "badge"}) {
+                    for (String f : new String[]{"name", "meta", "badge", "added"}) {
                         AtomicInteger n = countWrites((TextView) Reach.field(h, f), undo);
                         undo.add(() -> writes.addAndGet(n.get()));
                     }

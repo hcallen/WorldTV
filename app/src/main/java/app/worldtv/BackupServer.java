@@ -95,6 +95,12 @@ final class BackupServer {
     private final BackupRestore restore;
     private final SyncHost host;
     private final AtomicBoolean asking = new AtomicBoolean();
+    /** How long a TV declined twice in a row isn't asked about; a test makes it short. */
+    long quietMs = TvSync.QUIET_SECONDS * 1000L;
+    /** Which TV was declined last, how many times in a row, and when. Only used while {@link #asking}. */
+    private java.net.InetAddress declined;
+    private int declines;
+    private long declinedAt;
     private final AtomicBoolean finding = new AtomicBoolean();
     private final Semaphore largeBody = new Semaphore(1);
     private final AtomicReference<TvSync.Call> copying = new AtomicReference<>();
@@ -964,8 +970,24 @@ final class BackupServer {
         }
     }
 
+    /**
+     * Whether a TV declined twice in a row is asking again within a minute: then nobody is asked, or it could keep the
+     * question on screen for good (review of 2026-12-31). Once isn't enough: Decline has the highlight, and is easily pressed.
+     */
+    private boolean declinedAgain(java.net.InetAddress from) {
+        if (declined != null && System.nanoTime() - declinedAt > quietMs * 1_000_000L) declined = null;
+        return declines >= 2 && from.equals(declined);
+    }
+
+    private void noteAnswer(java.net.InetAddress from, boolean allowed) {
+        declines = allowed ? 0 : from.equals(declined) ? declines + 1 : 1;
+        declined = allowed ? null : from;
+        declinedAt = System.nanoTime();
+    }
+
     /** Asks on screen and acts on the answer; null when the other TV hung up meanwhile. */
     private SyncReply askOnScreen(Socket s, Input in, Asked asked) throws IOException {
+        if (declinedAgain(s.getInetAddress())) return SyncReply.ok(result("declined"));
         boolean offer = asked.question.offer;
         TvSync.Question q = asked.question;
         host.ask(q);
@@ -986,6 +1008,7 @@ final class BackupServer {
             host.dismiss(q);
             return gone ? null : SyncReply.ok(result("timeout"));
         }
+        noteAnswer(s.getInetAddress(), answer);
         if (!answer) return SyncReply.ok(result("declined"));
         if (!offer) return SyncReply.ok("{\"result\":\"done\",\"backup\":" + exportSetup(stores) + "}");
         // Taking the setup means taking it apart once more: one large piece of work at a time, as when it arrived.

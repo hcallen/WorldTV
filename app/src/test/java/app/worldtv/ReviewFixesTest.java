@@ -52,6 +52,23 @@ public class ReviewFixesTest {
         assertArrayEquals("nothing to download for it", new int[]{MainActivity.UPDATE_CHECK_FAILED, 0}, MainActivity.updateFound(null, "2026.12.13", false, "2026.12.12"));
     }
 
+    /** Android can refuse an update before the download is seen to: Settings then says "Try again", not "Install now". */
+    @Test
+    public void anUpdateRefusedAtOnceStaysRefused() {
+        assertEquals(MainActivity.UPDATE_INSTALL_FAILED, MainActivity.afterDownload(true, MainActivity.UPDATE_INSTALL_FAILED));
+        assertEquals("on offer, if it is cancelled", MainActivity.UPDATE_AVAILABLE, MainActivity.afterDownload(true, MainActivity.UPDATE_DOWNLOADING));
+        assertEquals("never downloaded", MainActivity.UPDATE_INSTALL_FAILED, MainActivity.afterDownload(false, MainActivity.UPDATE_DOWNLOADING));
+    }
+
+    /** Random over the other mode's page said "No stations found." of channels. */
+    @Test
+    public void nothingLeftToPlayIsSaidOfWhatWasPickedFrom() {
+        List<Channel> channels = java.util.Collections.singletonList(new Channel(false, "a", "A")), stations = java.util.Collections.singletonList(new Channel(true, "b", "B"));
+        assertEquals("No channels here.", MainActivity.nothingToPlay(channels, true));
+        assertEquals("No stations found.", MainActivity.nothingToPlay(stations, false));
+        assertEquals("No stations found.", MainActivity.nothingToPlay(java.util.Collections.emptyList(), true));
+    }
+
     /** Cancel in Android's own question is no failure: the update stays on offer, with nothing said. */
     @Test
     public void anInstallThatWasCancelledIsNoFailure() {

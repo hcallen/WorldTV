@@ -272,4 +272,72 @@ public class TvNewMarksTest {
         update(dir, Fakes.channel("a", "A", "http://s/a"), Fakes.channel("x", "X", "http://s/x"));
         assertEquals(1000_000, out.lastModified());
     }
+
+    /**
+     * Recently added lists the newest first (owner, 2026-12-31): by the day, whatever the hour, and A to Z within one; a channel
+     * goes by its newest stream that is still new.
+     */
+    @Test
+    public void theNewestComeFirstAndThoseOfOneDayFromAToZ() throws Exception {
+        java.util.TimeZone zone = java.util.TimeZone.getDefault();
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Chicago"));
+        try {
+            now[0] = java.time.ZonedDateTime.of(2026, 12, 20, 12, 0, 0, 0, java.time.ZoneId.of("America/Chicago")).toInstant().toEpochMilli();
+            File dir = Fakes.tempDir();
+            Channel old = Fakes.channel("old", "Old", "http://s/old"), oldLater = Fakes.channel("old", "Old", "http://s/old", "http://s/old2"),
+                    zebra = Fakes.channel("zebra", "Zebra", "http://s/zebra"), apple = Fakes.channel("apple", "Apple", "http://s/apple"),
+                    mango = Fakes.channel("mango", "Mango", "http://s/mango"), cherry = Fakes.channel("cherry", "Cherry", "http://s/cherry");
+            update(dir, old);
+            now[0] += 5 * DAY; // Christmas, noon
+            update(dir, old, cherry);
+            now[0] += 2 * DAY; // two days on: 00:30 and 23:30 there, which are two different days in Greenwich
+            now[0] -= 11 * 3_600_000L + 1_800_000L;
+            update(dir, old, cherry, apple);
+            now[0] += 23 * 3_600_000L;
+            update(dir, old, cherry, apple, zebra); // later that day, but after Apple in the list
+            now[0] += 3_600_000L; // an hour later, past midnight
+            update(dir, oldLater, cherry, zebra, apple, mango);
+            TvRepository tv = new TvRepository();
+            tv.load(dir, "http://127.0.0.1:9/", false, m -> { }); // as kept: nothing is downloaded
+            TvRepository.Data d = tv.data();
+            assertEquals("all but its first stream", 5, d.addedStreams.size());
+            List<Channel> listed = new ArrayList<>(Arrays.asList(zebra, cherry, oldLater, apple, mango));
+            NewMarks.newestFirst(listed, d::addedAt);
+            assertEquals(Arrays.asList("Mango", "Old", "Apple", "Zebra", "Cherry"), Fakes.names(listed));
+            assertEquals("the stream it had from the start has no date", 0, d.addedAt(old));
+
+            // What each row tells beside that, an hour after the last came (01:30 there).
+            java.text.SimpleDateFormat dates = new java.text.SimpleDateFormat("MMM d", java.util.Locale.US);
+            dates.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Tokyo")); // as made before the TV's time zone was set
+            long at = now[0] + 3_600_000L;
+            List<String> told = new ArrayList<>();
+            for (Channel c : listed) told.add(NewMarks.dayName(d.addedAt(c), at, dates));
+            assertEquals(Arrays.asList("Today", "Today", "Yesterday", "Yesterday", "Dec 25"), told);
+            assertEquals("", NewMarks.dayName(d.addedAt(old), at, dates));
+        } finally {
+            java.util.TimeZone.setDefault(zone);
+        }
+    }
+
+    /** A channel's date is that of its newest stream, and only of one that is still new. */
+    @Test
+    public void aChannelGoesByItsNewestStreamThatIsStillNew() throws Exception {
+        File dir = Fakes.tempDir();
+        update(dir, Fakes.channel("a", "A", "http://s/a1"), Fakes.channel("b", "B", "http://s/b1"));
+        now[0] = T + DAY;
+        update(dir, Fakes.channel("a", "A", "http://s/a1", "http://s/a2"), Fakes.channel("b", "B", "http://s/b1", "http://s/b2"));
+        now[0] = T + 4 * DAY;
+        update(dir, Fakes.channel("a", "A", "http://s/a1", "http://s/a2", "http://s/a3"), Fakes.channel("b", "B", "http://s/b1", "http://s/b2"));
+        TvRepository tv = new TvRepository();
+        tv.load(dir, "http://127.0.0.1:9/", false, m -> { });
+        TvRepository.Data d = tv.data();
+        assertEquals(Arrays.asList("A", "B"), Fakes.names(d.all));
+        assertEquals("the last of its two new streams", T + 4 * DAY, d.addedAt(d.all.get(0)));
+        assertEquals(T + DAY, d.addedAt(d.all.get(1)));
+
+        now[0] = T + 9 * DAY; // 8 days after the first update, 5 after the second
+        assertTrue(tv.markAgain());
+        assertEquals(T + 4 * DAY, tv.data().addedAt(tv.data().all.get(0)));
+        assertEquals("no longer new", 0, tv.data().addedAt(tv.data().all.get(1)));
+    }
 }

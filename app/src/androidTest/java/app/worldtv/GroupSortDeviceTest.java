@@ -114,7 +114,7 @@ public class GroupSortDeviceTest {
                 assertFalse("lit, with nothing chosen", sort.isSelected());
                 // The page's title has how many right after it; its row says the group (owner, 2026-12-29).
                 assertTrue(chip(a, false, "group").getText().toString(), chip(a, false, "group").getText().toString().contains(ONE));
-                assertEquals("3", ((TextView) Reach.field(a, "middleCount")).getText().toString().replaceAll("^\\d+ of ", ""));
+                assertEquals("3 channels", ((TextView) Reach.field(a, "middleCount")).getText().toString().replaceAll("^\\d+ of ", ""));
                 assertFalse("a group in its own order jumps by letter", (boolean) Reach.call(a, "jumpsByLetter", Reach.channelList(a)));
                 sort.performClick();
                 assertEquals(GroupSort.ALL, choices(a));

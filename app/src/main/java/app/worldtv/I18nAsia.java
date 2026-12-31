@@ -47,6 +47,10 @@ final class I18nAsia {
         a("How many crash reports to keep before older ones are deleted", "保留多少份崩溃报告后删除较早的", "古いクラッシュレポートを削除するまでに残す数", "오래된 비정상 종료 보고서를 삭제하기 전에 보관할 개수", "पुरानी हटाने से पहले कितनी क्रैश रिपोर्ट रखें", "Số báo cáo sự cố được giữ trước khi xóa bản cũ hơn", "จำนวนรายงานข้อขัดข้องที่เก็บไว้ก่อนลบรายการที่เก่ากว่า", "Berapa banyak laporan kerusakan yang disimpan sebelum yang lama dihapus");
         a("Change station", "切换电台", "局を変更", "방송국 변경", "स्टेशन बदलें", "Đổi đài", "เปลี่ยนสถานี", "Ganti stasiun");
         a("All languages", "所有语言", "すべての言語", "모든 언어", "सभी भाषाएँ", "Tất cả ngôn ngữ", "ทุกภาษา", "Semua bahasa");
+        a("All qualities", "所有画质", "すべての画質", "모든 화질", "सभी गुणवत्ताएँ", "Tất cả chất lượng", "ทุกคุณภาพ", "Semua kualitas");
+        a("1080p or better", "1080p 及以上", "1080p 以上", "1080p 이상", "1080p या बेहतर", "1080p trở lên", "1080p ขึ้นไป", "1080p atau lebih baik");
+        a("720p or better", "720p 及以上", "720p 以上", "720p 이상", "720p या बेहतर", "720p trở lên", "720p ขึ้นไป", "720p atau lebih baik");
+        a("Below 720p", "低于 720p", "720p 未満", "720p 미만", "720p से कम", "Dưới 720p", "ต่ำกว่า 720p", "Di bawah 720p");
         a("Same as the menus", "与菜单相同", "メニューと同じ", "메뉴와 같음", "मेन्यू जैसी", "Giống menu", "เหมือนเมนู", "Sama dengan menu");
         a("Remove", "移除", "削除", "삭제", "हटाएँ", "Xóa", "ลบ", "Hapus");
         a("Remove “%s” from recent searches?", "从最近搜索中移除“%s”？", "「%s」を最近の検索から削除しますか？", "최근 검색에서 “%s”을(를) 삭제할까요?", "हाल की खोजों से “%s” हटाएँ?", "Xóa “%s” khỏi tìm kiếm gần đây?", "ลบ “%s” ออกจากการค้นหาล่าสุดหรือไม่", "Hapus “%s” dari pencarian terbaru?");
@@ -83,6 +87,7 @@ final class I18nAsia {
         a("Busiest day", "最活跃的一天", "最もよく視聴した日", "가장 활발한 날", "सबसे व्यस्त दिन", "Ngày sôi nổi nhất", "วันที่ดูและฟังมากที่สุด", "Hari tersibuk");
         a("Data used", "流量使用", "データ使用量", "데이터 사용량", "डेटा उपयोग", "Dữ liệu đã dùng", "ข้อมูลที่ใช้", "Data digunakan");
         a("Today", "今天", "今日", "오늘", "आज", "Hôm nay", "วันนี้", "Hari ini");
+        a("Yesterday", "昨天", "昨日", "어제", "बीता कल", "Hôm qua", "เมื่อวาน", "Kemarin");
         a("This month", "本月", "今月", "이번 달", "इस महीने", "Tháng này", "เดือนนี้", "Bulan ini");
         a("Total", "总计", "合計", "전체", "कुल", "Tổng cộng", "ทั้งหมด", "Total");
         a("Countries you've tuned in to", "你收看收听过的国家/地区", "視聴した国", "시청·청취한 국가", "जिन देशों के चैनल और स्टेशन आपने देखे-सुने", "Các quốc gia bạn đã xem hoặc nghe", "ประเทศที่คุณเคยดูหรือฟัง", "Negara yang pernah Anda tonton atau dengar");
@@ -160,6 +165,7 @@ final class I18nAsia {
         a("Track %d", "音轨 %d", "トラック %d", "트랙 %d", "ट्रैक %d", "Rãnh %d", "แทร็ก %d", "Trek %d");
         a("Watch up to 4 channels at once", "最多同时观看 4 个频道", "最大 4 つのチャンネルを同時に視聴", "최대 4개 채널을 동시에 시청", "एक साथ अधिकतम 4 चैनल देखें", "Xem tối đa 4 kênh cùng lúc", "รับชมพร้อมกันได้สูงสุด 4 ช่อง", "Tonton hingga 4 saluran sekaligus");
         a("◀ ▲ ▼ ▶  select stream", "◀ ▲ ▼ ▶  选择画面", "◀ ▲ ▼ ▶  画面を選択", "◀ ▲ ▼ ▶  화면 선택", "◀ ▲ ▼ ▶  स्ट्रीम चुनें", "◀ ▲ ▼ ▶  chọn khung", "◀ ▲ ▼ ▶  เลือกหน้าจอ", "◀ ▲ ▼ ▶  pilih layar");
+        a("◀ ▲ ▼ ▶  change country", "◀ ▲ ▼ ▶  切换国家/地区", "◀ ▲ ▼ ▶  国を変更", "◀ ▲ ▼ ▶  국가 변경", "◀ ▲ ▼ ▶  देश बदलें", "◀ ▲ ▼ ▶  đổi quốc gia", "◀ ▲ ▼ ▶  เปลี่ยนประเทศ", "◀ ▲ ▼ ▶  ganti negara");
         a("Layout", "布局", "レイアウト", "레이아웃", "लेआउट", "Bố cục", "เค้าโครง", "Tata letak");
         a("Grid", "网格", "グリッド", "격자", "ग्रिड", "Lưới", "ตาราง", "Kisi");
         a("Focus", "聚焦", "フォーカス", "포커스", "फ़ोकस", "Tiêu điểm", "โฟกัส", "Fokus");
@@ -182,7 +188,7 @@ final class I18nAsia {
         a("Enable the companion website", "启用配套网页", "連携ウェブページを有効にする", "연동 웹페이지 사용 설정", "साथी वेबसाइट चालू करें", "Bật trang web đi kèm", "เปิดใช้เว็บไซต์คู่หู", "Aktifkan situs pendamping");
         a("**People on your network** may be able to **change your settings** and **see your viewing history** while it's on unless you require a code. Keeping it off is **strongly recommended** on **shared or public Wi-Fi**.", "开启后且未要求输入验证码时**你网络中的其他人**可能会**更改你的设置**并**查看你的观看记录**。在**共享或公共 Wi-Fi** 上**强烈建议**保持关闭。", "オンの間にコードを要求しないと**同じネットワークの人**が**設定を変更**したり**視聴履歴を見**たりできる可能性があります。**共有または公共の Wi-Fi** ではオフのままにすることを**強くおすすめします**。", "켜져 있는 동안 코드를 요구하지 않으면 **네트워크의 다른 사람**이 **설정을 바꾸고** **시청 기록을 볼** 수 있습니다. **공유 또는 공용 Wi-Fi**에서는 꺼 두는 것을 **강력히 권장합니다**.", "चालू रहने पर और कोड ज़रूरी न होने पर **आपके नेटवर्क के लोग** **आपकी सेटिंग बदल** सकते हैं और **आपका देखने का इतिहास देख** सकते हैं। **साझा या सार्वजनिक वाई-फ़ाई** पर इसे बंद रखने की **पुरज़ोर सलाह दी जाती है**।", "Khi bật mà không yêu cầu mã thì **người khác trong mạng của bạn** có thể **thay đổi cài đặt** và **xem lịch sử xem của bạn**. **Đặc biệt khuyến nghị** để tắt khi dùng **Wi-Fi chung hoặc công cộng**.", "ขณะเปิดอยู่ **คนในเครือข่ายของคุณ**อาจ**เปลี่ยนการตั้งค่า**และ**ดูประวัติการรับชมของคุณ**ได้ เว้นแต่คุณกำหนดให้ใช้รหัส **ขอแนะนำอย่างยิ่ง**ให้ปิดไว้เมื่อใช้ **Wi-Fi ที่ใช้ร่วมกันหรือสาธารณะ**", "**Orang di jaringan Anda** mungkin dapat **mengubah setelan** dan **melihat riwayat tontonan Anda** saat aktif kecuali Anda mewajibkan kode. **Sangat disarankan** untuk membiarkannya nonaktif di **Wi-Fi bersama atau publik**.");
         a("Turned off in Settings", "已在设置中关闭", "設定でオフになっています", "설정에서 꺼져 있음", "सेटिंग में बंद है", "Đã tắt trong Cài đặt", "ปิดอยู่ในการตั้งค่า", "Dinonaktifkan di Setelan");
-        a("Require a code to access the website", "访问网站时要求输入验证码", "ウェブページへのアクセス時にコードを要求", "웹페이지 접속 시 코드 요구", "वेबसाइट खोलने के लिए कोड ज़रूरी करें", "Yêu cầu mã để truy cập trang web", "กำหนดให้ใช้รหัสเพื่อเข้าถึงเว็บไซต์", "Wajibkan kode untuk mengakses situs web");
+        a("Require a code to access the website", "访问网站时要求输入验证码", "ウェブページへのアクセス時にコードを要求", "웹페이지 접속 시 코드 요구", "वेबसाइट खोलने के लिए कोड अनिवार्य करें", "Yêu cầu mã để truy cập trang web", "กำหนดให้ใช้รหัสเพื่อเข้าถึงเว็บไซต์", "Wajibkan kode untuk mengakses situs web");
         a("Adds a little extra security by asking new browsers for the code shown on this TV. The website **isn't encrypted** and someone on your network **could still get the code**.", "要求新的浏览器输入这台电视上显示的验证码可略微提高安全性。网页**未加密**，你网络中的其他人**仍可能获取验证码**。", "新しいブラウザにこのテレビのコードの入力を求めることで安全性が少し高まります。ウェブページは**暗号化されていない**ため同じネットワークの人に**コードを知られる可能性があります**。", "새 브라우저에 이 TV에 표시된 코드를 요청하여 보안을 조금 더 높입니다. 웹페이지는 **암호화되지 않으며** 네트워크의 다른 사람이 **코드를 알아낼 수도 있습니다**.", "नए ब्राउज़र से इस टीवी पर दिखाया गया कोड माँगकर थोड़ी अतिरिक्त सुरक्षा देता है। वेबसाइट **एन्क्रिप्टेड नहीं है** और आपके नेटवर्क का कोई व्यक्ति **फिर भी कोड पा सकता है**।", "Tăng thêm một chút bảo mật bằng cách yêu cầu trình duyệt mới nhập mã hiển thị trên TV này. Trang web **không được mã hóa** và người khác trong mạng của bạn **vẫn có thể lấy được mã**.", "เพิ่มความปลอดภัยอีกเล็กน้อยโดยขอให้เบราว์เซอร์ใหม่ป้อนรหัสที่แสดงบนทีวีเครื่องนี้ เว็บไซต์**ไม่ได้เข้ารหัสข้อมูล**และคนในเครือข่ายของคุณ**ยังอาจได้รหัสไป**", "Menambah sedikit keamanan dengan meminta browser baru memasukkan kode yang ditampilkan di TV ini. Situs web **tidak dienkripsi** dan seseorang di jaringan Anda **masih bisa mendapatkan kodenya**.");
         a("The code changes every time WorldTV starts", "每次启动 WorldTV 时验证码都会更改", "コードは WorldTV を起動するたびに変わります", "코드는 WorldTV를 시작할 때마다 바뀝니다", "हर बार WorldTV शुरू होने पर कोड बदल जाता है", "Mã thay đổi mỗi lần WorldTV khởi động", "รหัสจะเปลี่ยนทุกครั้งที่ WorldTV เริ่มทำงาน", "Kode berubah setiap kali WorldTV dimulai");
         a("Open on a phone or computer", "在手机或电脑上打开", "スマホやパソコンで開く", "휴대폰이나 컴퓨터에서 열기", "फ़ोन या कंप्यूटर पर खोलें", "Mở trên điện thoại hoặc máy tính", "เปิดบนโทรศัพท์หรือคอมพิวเตอร์", "Buka di ponsel atau komputer");
@@ -249,6 +255,11 @@ final class I18nAsia {
         a("%d channels", "%d 个频道", "%d チャンネル", "채널 %d개", "%d चैनल", "%d kênh", "%d ช่อง", "%d saluran");
         a("1 station", "1 个电台", "1 局", "방송국 1개", "1 स्टेशन", "1 đài", "1 สถานี", "1 stasiun");
         a("%d stations", "%d 个电台", "%d 局", "방송국 %d개", "%d स्टेशन", "%d đài", "%d สถานี", "%d stasiun");
+        a("1 new channel", "1 个新频道", "新しいチャンネル 1 件", "새 채널 1개", "1 नया चैनल", "1 kênh mới", "ช่องใหม่ 1 ช่อง", "1 saluran baru");
+        a("%d new channels", "%d 个新频道", "新しいチャンネル %d 件", "새 채널 %d개", "%d नए चैनल", "%d kênh mới", "ช่องใหม่ %d ช่อง", "%d saluran baru");
+        a("1 new station", "1 个新电台", "新しい局 1 件", "새 방송국 1개", "1 नया स्टेशन", "1 đài mới", "สถานีใหม่ 1 สถานี", "1 stasiun baru");
+        a("%d new stations", "%d 个新电台", "新しい局 %d 件", "새 방송국 %d개", "%d नए स्टेशन", "%d đài mới", "สถานีใหม่ %d สถานี", "%d stasiun baru");
+        a("%s in all countries", "所有国家/地区共 %s", "すべての国で %s", "모든 국가에 %s", "सभी देशों में %s", "%s ở tất cả các quốc gia", "%s ในทุกประเทศ", "%s di semua negara");
         a("1 country", "1 个国家/地区", "1 か国", "1개 국가", "1 देश", "1 quốc gia", "1 ประเทศ", "1 negara");
         a("%d countries", "%d 个国家/地区", "%d か国", "%d개 국가", "%d देश", "%d quốc gia", "%d ประเทศ", "%d negara");
         a("loading more…", "正在加载更多…", "さらに読み込み中…", "더 불러오는 중…", "और लोड हो रहे हैं…", "đang tải thêm…", "กำลังโหลดเพิ่ม…", "memuat lagi…");
@@ -336,7 +347,9 @@ final class I18nAsia {
         a("Using %s", "已用 %s", "使用中 %s", "%s 사용 중", "%s उपयोग में", "Đang dùng %s", "ใช้อยู่ %s", "Terpakai %s");
         a("%1$s free of %2$s", "共 %2$s，可用 %1$s", "%2$s 中 %1$s 空き", "%2$s 중 %1$s 여유", "%2$s में से %1$s खाली", "Còn trống %1$s trên %2$s", "ว่าง %1$s จาก %2$s", "%1$s kosong dari %2$s");
         a("%1$s of %2$s", "%1$s，共 %2$s", "%2$s 中 %1$s", "%2$s 중 %1$s", "%2$s में से %1$s", "%1$s trên %2$s", "%1$s จาก %2$s", "%1$s dari %2$s");
-        a("%1$d of %2$d", "%1$d / %2$d", "%1$d / %2$d", "%1$d / %2$d", "%2$d में से %1$d", "%1$d trên %2$d", "%1$d จาก %2$d", "%1$d dari %2$d");
+        a("%1$d of %2$d channels", "%1$d / %2$d 个频道", "%1$d / %2$d チャンネル", "%1$d / %2$d개 채널", "%2$d चैनलों में से %1$d", "%1$d trên %2$d kênh", "%1$d จาก %2$d ช่อง", "%1$d dari %2$d saluran");
+        a("%1$d of %2$d stations", "%1$d / %2$d 个电台", "%1$d / %2$d 局", "%1$d / %2$d개 방송국", "%2$d स्टेशनों में से %1$d", "%1$d trên %2$d đài", "%1$d จาก %2$d สถานี", "%1$d dari %2$d stasiun");
+        a("%1$d of %2$d countries", "%1$d / %2$d 个国家/地区", "%1$d / %2$d か国", "%1$d / %2$d개 국가", "%2$d देशों में से %1$d", "%1$d trên %2$d quốc gia", "%1$d จาก %2$d ประเทศ", "%1$d dari %2$d negara");
         a("%s free", "可用 %s", "空き %s", "%s 여유", "%s खाली", "Còn trống %s", "ว่าง %s", "%s kosong");
         a("%s down", "下行 %s", "下り %s", "다운로드 %s", "%s डाउनलोड", "Tải xuống %s", "ดาวน์โหลด %s", "Unduh %s");
         a("Load %s", "负载 %s", "負荷 %s", "부하 %s", "लोड %s", "Tải %s", "โหลด %s", "Beban %s");
@@ -379,6 +392,7 @@ final class I18nAsia {
         a("Menu language", "菜单语言", "メニューの言語", "메뉴 언어", "मेन्यू की भाषा", "Ngôn ngữ menu", "ภาษาของเมนู", "Bahasa menu");
         a("Language for menus and messages", "菜单和提示使用的语言", "メニューとメッセージの言語", "메뉴와 메시지에 사용할 언어", "मेन्यू और संदेशों की भाषा", "Ngôn ngữ cho menu và thông báo", "ภาษาสำหรับเมนูและข้อความ", "Bahasa untuk menu dan pesan");
         a("Device language", "跟随设备", "デバイスの言語", "기기 언어", "डिवाइस की भाषा", "Ngôn ngữ thiết bị", "ภาษาของอุปกรณ์", "Bahasa perangkat");
+        a("Device country", "设备所在国家/地区", "デバイスの国", "기기 국가", "डिवाइस का देश", "Quốc gia của thiết bị", "ประเทศของอุปกรณ์", "Negara perangkat");
         a("Start-up", "启动", "起動時", "시작", "शुरुआत", "Khởi động", "เมื่อเปิดแอป", "Saat dibuka");
         a("Opens everything as you left it", "打开时一切与离开时相同", "すべて終了時と同じ状態で開きます", "모든 것을 나갈 때와 같은 상태로 엽니다", "सब कुछ वैसा ही खोलता है जैसा आपने छोड़ा था", "Mở lại mọi thứ như khi bạn thoát", "เปิดทุกอย่างเหมือนตอนที่ออก", "Membuka semuanya seperti saat Anda keluar");
         a("TV - Search & browse", "电视 - 搜索和浏览", "テレビ - 検索と閲覧", "TV - 검색 및 둘러보기", "टीवी - खोजें और ब्राउज़ करें", "TV - Tìm kiếm & duyệt", "ทีวี - ค้นหาและเลือกดู", "TV - Cari & jelajahi");

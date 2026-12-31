@@ -209,6 +209,10 @@ public class StageArtTest {
             assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "radioStage")).isShown()
                     && ((ImageView) Reach.field(a, "radioStageLogo")).getDrawable() instanceof GlyphDrawable));
             assertEquals("without a picture", 0xFF1C4F80, glow(scenario));
+            // Starting shows the page again, and with it the station's own picture, here none: on the slowest TV that came after
+            // the square and took its place (found 2026-12-31).
+            assertTrue("the station never played", Reach.waitFor(scenario, PanePlayers::playing));
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             picture(scenario, 0xFF339900);
             assertTrue("the glow never became the picture's green: " + Integer.toHexString(glow(scenario)),
                     Reach.waitFor(scenario, a -> ((StageGlow) Reach.field(a, "radioStageGlow")).color() == 0xFF339900, 5_000));

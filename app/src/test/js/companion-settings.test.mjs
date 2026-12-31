@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {fakePage, script, settled, page} from './fake-page.mjs';
 
 /**
@@ -754,4 +755,41 @@ test('the line that folds a setting of many switches keeps the focus when the pa
     await settled();
     assert.match(line().textContent, /2 \/ 2$/, 'the page was never drawn again');
     assert.ok(document.activeElement === line(), 'the line lost the focus');
+});
+
+// Found in the translation review of 2026-12-31: an English "?" was put after the translated name of what is about to be done.
+test('a setting\'s button asks first, with the question mark of the page\'s language', async () => {
+    assert.doesNotMatch(script, /\+\s*'\?'/);
+    const source = readFileSync(new URL('../../main/java/app/worldtv/CompanionPage.java', import.meta.url), 'utf8');
+    assert.match(source, /confirm\(f\('\{\{%s\?\}\}',r\.title\)\)/);
+    const good = tv(), sent = [], asked = [];
+    const {globals: browser, $} = fakePage({hash: '#settings-0', fetch: async (path, options) => {
+        if (path === '/worldtv/settings/run') sent.push(JSON.parse(options.body).id);
+        if (path !== '/worldtv/settings.json') return good(path, options);
+        return {ok: true, status: 200, json: async () => ({rev: 1, lang: 'en', tv: {name: 'Living room', model: 'TV', ip: '192.0.2.7'}, sections: [{icon: '',
+            title: 'History', rows: [{type: 'action', id: 'clearStats', title: 'Clear stats', desc: '', available: true, confirm: true}]}]})};
+    }});
+    await settled();
+    const clear = $('setRows').querySelectorAll('[data-id]')[0];
+    browser.confirm = question => { asked.push(question); return false; };
+    clear.onclick();
+    await settled();
+    assert.deepEqual([asked, sent], [['Clear stats?'], []]);
+    browser.confirm = () => true;
+    clear.onclick();
+    await settled();
+    assert.deepEqual(sent, ['clearStats']);
+});
+
+// Owner (2026-12-31): "include "channels" after the number so it's clear what the count is of", as on the TV.
+test('the lists of your own channels and stations say what their number is', async () => {
+    const good = tv(), own = n => Array.from({length: n}, (_, i) => ({key: 'k' + i, name: 'N' + i, about: ''}));
+    const headings = async lists => {
+        const {$} = fakePage({fetch: (path, options) => path === '/worldtv/channels.json'
+            ? Promise.resolve({ok: true, status: 200, json: async () => ({rev: 1, ...lists})}) : good(path, options)});
+        await settled();
+        return $('mine').children.filter(c => c.className === 'grp').map(c => c.textContent);
+    };
+    assert.deepEqual(await headings({tv: own(5), radio: own(1)}), ['My channels · 5 channels', 'My stations · 1 station']);
+    assert.deepEqual(await headings({tv: own(1), radio: own(12)}), ['My channels · 1 channel', 'My stations · 12 stations']);
 });

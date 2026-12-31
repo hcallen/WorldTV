@@ -108,9 +108,9 @@ public class LetterJumpTest {
             });
             View[] first = new View[1];
             scenario.onActivity(a -> first[0] = (View) Reach.call(a, "browseFilterTarget"));
-            assertEquals("which one has the highlight", (from + 1 - start) + " of " + (names.size() - start), count(scenario));
+            assertEquals("which one has the highlight", (from + 1 - start) + " of " + (names.size() - start) + " channels", count(scenario));
             Reach.hold(KeyEvent.KEYCODE_DPAD_LEFT, 12);
-            assertEquals("only how many there are, not which (owner, 2026-12-30)", String.valueOf(names.size() - start), count(scenario));
+            assertEquals("only how many there are, not which (owner, 2026-12-30)", (names.size() - start) + " channels", count(scenario));
             scenario.onActivity(a -> {
                 assertSame("the hold should stop where ▲ from the first row goes", first[0], a.getCurrentFocus());
                 assertEquals("the list moved", from, Reach.channelList(a).getSelectedItemPosition());
@@ -278,7 +278,9 @@ public class LetterJumpTest {
             Reach.tv(scenario);
             View none = null;
             scenario.onActivity(a -> Reach.call(a, "showBrowseCountries", none, false));
-            assertEquals("TV's countries", "A–Z, letters", picker(scenario, 1));
+            int first = Reach.read(scenario, a -> MainActivity.countriesFrom(Reach.choices(a))); // under the TV's own country
+            assertEquals("the letters start there", first, (int) Reach.read(scenario, a -> (int) Reach.field(a, "listPickerFixed")));
+            assertEquals("TV's countries", "A–Z, letters", picker(scenario, first));
             scenario.onActivity(a -> Reach.call(a, "showBrowseCategories", none,
                     Reach.call(a, "browseResult", ((TvRepository) Reach.field(a, "tv")).data(), "", false), false));
             assertEquals("TV's categories", "A–Z, letters", picker(scenario, 1));

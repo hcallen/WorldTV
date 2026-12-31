@@ -796,7 +796,7 @@ public class OnScreenKeysTest {
             assertFalse("▼ ▼ stayed on the first row", on.equals(Reach.read(scenario, a -> Reach.guideChannels(a).get(0).key())));
             Reach.hold(KeyEvent.KEYCODE_DPAD_LEFT, 12);
             assertTrue("Hold ◀ should go to the filters", Reach.read(scenario, a -> (boolean) Reach.call(a, "isInside", a.getCurrentFocus(), Reach.field(Reach.field(a, "guidePill"), "row"))));
-            assertEquals("only how many there are, not which", Reach.read(scenario, a -> String.valueOf(Reach.guideChannels(a).size())), keys(scenario, "guideCount"));
+            assertEquals("only how many there are, not which", Reach.read(scenario, a -> Reach.guideChannels(a).size() + " channels"), keys(scenario, "guideCount"));
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK on the filters should open the menu", on(scenario, "leftList"));
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
@@ -831,7 +831,7 @@ public class OnScreenKeysTest {
             assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
             assertEquals("the menu's icons beside it", "", Reach.read(scenario, a -> besideTheMenu(a, "globeOverlay")));
             assertEquals("the icon lit", Group.GLOBE, lit(scenario));
-            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").equals("Hold ◀ Jump to filters OK View channels Hold OK Zoom in"));
+            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").equals("◀ ▲ ▼ ▶ Change country Hold ◀ Jump to filters OK View channels Hold OK Zoom in"));
             // In a pane of their own in the corner under the card (owner, 2026-12-30: "so the other pane is smaller").
             android.graphics.Rect keysAt = place(scenario, "globeKeys"), cardAt = place(scenario, "globeCard"), page = place(scenario, "globeOverlay");
             assertEquals("not lined up with the card", cardAt.left, keysAt.left);
@@ -867,7 +867,7 @@ public class OnScreenKeysTest {
             assertTrue("OK should close the menu", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 5_000));
             assertEquals("the keys are back in their place", keysAt, place(scenario, "globeKeys"));
             assertEquals("the card is back in its place", 0f, Reach.read(scenario, a -> ((View) Reach.field(a, "globeCard")).getTranslationX()), 0f);
-            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").equals("Hold ◀ Jump to filters OK View channels Hold OK Zoom in"));
+            assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").equals("◀ ▲ ▼ ▶ Change country Hold ◀ Jump to filters OK View channels Hold OK Zoom in"));
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertTrue("BACK should open the menu", on(scenario, "leftList"));
             backTwiceLeaves(scenario);
@@ -913,7 +913,7 @@ public class OnScreenKeysTest {
                 assertNull("nothing left to clear", row.findViewWithTag("clear"));
                 assertTrue("the highlight goes to the first filter", row.getChildAt(0).hasFocus());
             });
-            assertTrue("the card: " + keys(scenario, "globeName"), keys(scenario, "globeName").contains("All countries"));
+            assertTrue("the card: " + keys(scenario, "globeName"), keys(scenario, "globeName").contains("Select a country"));
         } finally {
             state.run();
             lang.run();
@@ -978,15 +978,14 @@ public class OnScreenKeysTest {
     }
 
     private void arrowsStayOnTheFilters(boolean radio) {
+        // Every country: the one chosen the round before can have a single channel, too few to open the menu over (found 2026-12-31).
+        Reach.prefs("worldtv_state").edit().remove("browseCountry").remove("browseCategory").remove("radioCountry").commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            scenario.onActivity(a -> {
-                Reach.call(a, "switchMode", radio);
-                Reach.call(a, "openBrowse", false); // Search & browse under the globe: it is searched again
-            });
-            openMenu(scenario);
+            openMenu(scenario, radio); // over Search & browse: it is searched again under the globe
             choose(scenario, Group.GLOBE);
             assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
+            assertEquals("the globe's mode", radio, Reach.read(scenario, a -> Reach.field(a, "radioMode")));
             // Hold ◀, as in the lists (owner, 2026-12-30): the filters, no further along them, and no country on the way.
             assertTrue("the keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").contains("Hold ◀ Jump to filters")); // as in the lists; "◀ ▲" there read as two keys to hold at once (owner, 2026-12-30)
             String before = Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code);
@@ -1238,7 +1237,7 @@ public class OnScreenKeysTest {
                 Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
                 assertTrue("no country should be picked", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "listPickerShowing")
                         && ((GlobeView) Reach.field(a, "globe")).selected() == null, 3_000));
-                assertTrue("the card: " + keys(scenario, "globeName"), keys(scenario, "globeName").contains("All countries"));
+                assertTrue("the card: " + keys(scenario, "globeName"), keys(scenario, "globeName").contains("Select a country"));
                 assertTrue("the country chip: " + Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "globeFilterRow"))),
                         Reach.read(scenario, a -> texts((ViewGroup) Reach.field(a, "globeFilterRow"))).contains("All countries"));
                 assertNull("Search & browse's country", Reach.read(scenario, a -> Reach.field(a, "browseCountry")));
@@ -1255,22 +1254,16 @@ public class OnScreenKeysTest {
             assertTrue("back on the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
             // With none chosen it says how to choose one (owner, 2026-12-30: "it's confusing what to do when you start on all countries").
             assertEquals("◀ ▲ ▼ ▶ Select a country Hold ◀ Jump to filters OK View channels", keys(scenario, "globeKeys"));
-            // A number in a box right after the name, as after every page's title (owner, 2026-12-29).
-            String total = keys(scenario, "globeCount");
-            assertTrue("the card's count: " + total, total.matches("[0-9]+"));
-            assertEquals("the count's place", "", Reach.read(scenario, a -> {
-                View count = (View) Reach.field(a, "globeCount"), meta = (View) Reach.field(a, "globeMeta");
-                android.graphics.Rect name = Reach.place((View) Reach.field(a, "globeName")), box = Reach.place(count);
-                return (count.isShown() && count.getBackground() != null ? "" : "no box; ") + (meta.isShown() ? "a line of its own too; " : "")
-                        + (box.left >= name.right && box.left - name.right < 40 ? "" : "not right after the name: " + name + " " + box + "; ")
-                        + (Math.abs(box.centerY() - name.centerY()) <= 6 ? "" : "not level with it: " + name + " " + box);
-            }));
+            // What the number is, in words, under the name (owner, 2026-12-31: "it's not clear what the number is", mock-up 2).
+            String says = keys(scenario, "globeMeta");
+            assertTrue("the card's count: " + says, says.matches("[0-9]+ channels in all countries"));
+            String total = says.substring(0, says.indexOf(' '));
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK should open Search & browse with every country", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "globeShowing")
                     && ((View) Reach.field(a, "browse")).isShown() && Reach.field(a, "browseCountry") == null, 5_000));
             // The list has the highlight there, on its first row: "1 of 12469".
             assertTrue("All countries' count should be Search & browse's: " + total + " vs " + keys(scenario, "middleCount"),
-                    Reach.waitFor(scenario, a -> ("1 of " + total).equals(((TextView) Reach.field(a, "middleCount")).getText().toString()), 5_000));
+                    Reach.waitFor(scenario, a -> ("1 of " + total + " channels").equals(((TextView) Reach.field(a, "middleCount")).getText().toString()), 5_000));
             // Search & browse shows every country: the globe opens on the country the TV is in (owner, 2026-12-30: "automatically just
             // select the country you are in"), and that chooses nothing in Search & browse.
             openMenu(scenario);
@@ -1279,6 +1272,19 @@ public class OnScreenKeysTest {
             java.util.Locale home = InstrumentationRegistry.getInstrumentation().getTargetContext().getResources().getConfiguration().getLocales().get(0);
             assertTrue("the test needs a TV in a country with channels: " + home, Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selectable(home.getCountry())));
             assertEquals(home.getCountry(), Reach.read(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected().code));
+            // With one chosen the card is about it, and as high without a number.
+            scenario.onActivity(a -> {
+                View card = (View) Reach.field(a, "globeCard");
+                TextView name = (TextView) Reach.field(a, "globeName"), meta = (TextView) Reach.field(a, "globeMeta");
+                Group here = (Group) Reach.call(a, "globeCountry");
+                assertEquals("the name", here.label, name.getText().toString());
+                assertTrue("its number: " + meta.getText(), meta.getText().toString().matches("[0-9,]+ channels?"));
+                assertTrue("the line is under the name", Reach.place(meta).top >= Reach.place(name).bottom);
+                int high = card.getHeight();
+                meta.setText(""); // a number the radio directory can't tell
+                card.measure(View.MeasureSpec.makeMeasureSpec(card.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                assertEquals("the card's height without a number", high, card.getMeasuredHeight());
+            });
             assertNull("Search & browse's country", Reach.read(scenario, a -> Reach.field(a, "browseCountry")));
             // With nothing there for the filters: All countries, not another country (owner, the same day).
             scenario.onActivity(a -> {
@@ -1439,7 +1445,7 @@ public class OnScreenKeysTest {
             assertEquals("after ◀, on the country", "▼ Go to globe", keys(scenario, "globeKeys"));
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
             assertTrue("▼ should go back to the globe", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 3_000));
-            assertTrue("the globe's keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").startsWith("Hold ◀ Jump to filters"));
+            assertTrue("the globe's keys: " + keys(scenario, "globeKeys"), keys(scenario, "globeKeys").startsWith("◀ ▲ ▼ ▶ Change country Hold ◀ Jump to filters"));
         } finally {
             putBack.run();
         }
@@ -2203,9 +2209,18 @@ public class OnScreenKeysTest {
 
     /** The menu open over the search page's list of TV channels. */
     private static void openMenu(ActivityScenario<MainActivity> scenario) {
+        openMenu(scenario, false);
+    }
+
+    /** The same, or over the list of radio stations. */
+    private static void openMenu(ActivityScenario<MainActivity> scenario, boolean radio) {
         Reach.tv(scenario);
+        if (radio) scenario.onActivity(a -> Reach.call(a, "switchMode", true));
         scenario.onActivity(a -> Reach.call(a, "openBrowse", false));
-        assertTrue("the list never filled", Reach.waitFor(scenario, a -> Reach.channelList(a).getChildCount() > 2));
+        boolean filled = Reach.waitFor(scenario, a -> Reach.channelList(a).getChildCount() > 2);
+        assertTrue("the list never filled: " + Reach.read(scenario, a -> "Radio " + Reach.field(a, "radioMode") + ", "
+                + Reach.shown(a).size() + " to list, " + Reach.channelList(a).getChildCount() + " rows, title \"" + ((TextView) Reach.field(a, "middleTitle")).getText()
+                + "\", kept " + Reach.prefs("worldtv_state").getAll().keySet()), filled);
         scenario.onActivity(a -> {
             Reach.channelList(a).setSelection(0);
             Reach.call(a, "focusLeft");

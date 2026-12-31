@@ -319,7 +319,7 @@ function rowNode(r,i){
   if(r.type==='page'){c=el('button','{{Diagnostics}}','plain');c.setAttribute('aria-describedby',id);c.onclick=()=>{location.hash=r.page};row.append(c)}
   if(r.type==='action'&&r.available){
    c=el('button',r.value||(r.onTv?'{{Open on the TV}}':r.title),'plain');c.setAttribute('aria-describedby',id);
-   c.onclick=()=>{if(r.confirm&&!confirm(r.title+'?'))return;change('/settings/run',{id:r.id},r.onTv?'{{Carry on on the TV.}}':'')};
+   c.onclick=()=>{if(r.confirm&&!confirm(f('{{%s?}}',r.title)))return;change('/settings/run',{id:r.id},r.onTv?'{{Carry on on the TV.}}':'')};
    row.append(c)}}
  if(c)c.dataset.id=r.id;return {node:row,sync}}
 // The section on screen: the kinds of its rows, and what each row was made from. A setting that changes has
@@ -403,8 +403,8 @@ $('cancelSync').onclick=async()=>{
 async function loadMine(signal){
  const d=await ask('/channels.json','addMsg',null,signal);if(!d)return;revision.channels=String(d.rev);
  if(!differs('channels',[d.tv,d.radio]))return;const box=$('mine');box.textContent='';
- for(const [list,title] of [[d.tv,'{{My channels}}'],[d.radio,'{{My stations}}']]){if(!list.length)continue;
-  box.appendChild(el('div',title+' · '+list.length,'grp'));
+ for(const [list,title,one,many] of [[d.tv,'{{My channels}}','{{1 channel}}','{{%d channels}}'],[d.radio,'{{My stations}}','{{1 station}}','{{%d stations}}']]){if(!list.length)continue;
+  box.appendChild(el('div',title+' · '+(list.length===1?one:f(many,list.length)),'grp'));
   const all=box.appendChild(el('div',undefined,'card'));
   for(const c of list){const row=el('div',undefined,'hrow'),text=el('div'),b=el('button','{{Remove}}','plain');text.append(own(el('b',c.name)),el('p',c.about));b.setAttribute('aria-label','{{Remove}}: '+c.name);
    b.onclick=async()=>{if(!confirm(f('{{Remove %s from the TV?}}',c.name)))return;const r=await ask('/channels/remove','addMsg',{key:c.key});if(r){$('addMsg').textContent=r.ok?f('{{Removed %s}}',c.name):FAILED;loadMine()}};

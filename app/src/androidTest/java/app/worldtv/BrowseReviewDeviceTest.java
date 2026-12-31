@@ -403,10 +403,19 @@ public class BrowseReviewDeviceTest {
     public void aFiltersCountsAreBadgesAtTheRightEnd() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             browse(scenario);
-            for (String tag : new String[]{"country", "category", "lang"}) {
+            for (String tag : new String[]{"country", "category", "lang", "quality"}) {
                 scenario.onActivity(a -> Reach.chip(a, "browseCountryRow", tag).performClick());
-                int[] counted = countsAtTheEnd(scenario, tag);
+                int[] counted = countsAtTheEnd(scenario, tag, "channel");
                 assertTrue(tag + ": rows with a count: " + counted[0], counted[0] >= 3);
+            }
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            try {
+                assertTrue("no radio countries", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(a, "radioCountries")).isEmpty()
+                        && Reach.chip(a, "browseCountryRow", "country") != null, 60_000));
+                scenario.onActivity(a -> Reach.chip(a, "browseCountryRow", "country").performClick());
+                assertTrue("Radio's countries", countsAtTheEnd(scenario, "Radio's countries", "station")[0] >= 3);
+            } finally {
+                scenario.onActivity(a -> Reach.call(a, "switchMode", false));
             }
             Runnable groups = Reach.keep(Reach.prefs("worldtv"), "groups");
             try {
@@ -415,18 +424,53 @@ public class BrowseReviewDeviceTest {
                     Reach.call(a, "addToGroup", "Counted", Reach.singleStreamChannels(a, 1).get(0), -1);
                     Reach.call(a, "showGroups", Reach.field(a, "middleTitle"), null, false);
                 });
-                assertTrue("no group has its count", countsAtTheEnd(scenario, "groups")[0] >= 1);
+                assertTrue("no group has its count", countsAtTheEnd(scenario, "groups", "channel")[0] >= 1);
             } finally {
                 groups.run();
             }
             scenario.onActivity(a -> Reach.call(a, "showListPicker", "Uncounted", new ArrayList<>(java.util.Arrays.asList(new String[]{"a", "A", ""}, new String[]{"b", "B", ""})), 0, "a",
                     (java.util.function.Consumer<String>) v -> { }, Reach.field(a, "middleTitle")));
-            assertEquals("a count in a list without any", 0, countsAtTheEnd(scenario, "uncounted")[0]);
+            assertEquals("a count in a list without any", 0, countsAtTheEnd(scenario, "uncounted", "channel")[0]);
         }
     }
 
-    /** Looks at the rows of the open list of choices, then closes it; returns how many have a count. */
-    private static int[] countsAtTheEnd(ActivityScenario<MainActivity> scenario, String what) {
+    /** Change channel and Change station go by what plays, not by the page under them, and the Guide is always TV's (found in review, 2026-12-31). */
+    @Test
+    public void aPopUpsCountsAreOfWhatItLists() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            browse(scenario);
+            Channel channel = Reach.read(scenario, a -> Reach.shown(a).get(0));
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("no stations", Reach.waitFor(scenario, a -> !((List<?>) Reach.field(a, "radioCountries")).isEmpty()
+                    && !Reach.shown(a).isEmpty() && Reach.shown(a).get(0).radio, 60_000));
+            Channel station = Reach.read(scenario, a -> Reach.shown(a).get(0));
+            for (boolean radio : new boolean[]{false, true}) { // a channel over Radio's page, then a station over TV's
+                scenario.onActivity(a -> {
+                    Reach.call(a, "switchMode", !radio);
+                    Reach.call(a, "play", new ArrayList<>(Collections.singletonList(radio ? station : channel)), 0, true);
+                    Reach.call(a, "showSplitPicker", false);
+                    assertEquals("the page is in the mode that plays", !radio, Reach.field(a, "radioMode"));
+                });
+                assertTrue("no country filter", Reach.waitFor(scenario, a -> Reach.chip(a, "splitPickerFilterRow", "country") != null, 30_000));
+                scenario.onActivity(a -> Reach.chip(a, "splitPickerFilterRow", "country").performClick());
+                assertTrue(countsAtTheEnd(scenario, radio ? "Change station" : "Change channel", radio ? "station" : "channel")[0] >= 3);
+                scenario.onActivity(a -> {
+                    Reach.call(a, "hideSplitPicker");
+                    Reach.call(a, "exitFullscreen");
+                });
+            }
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true)); // the page under it says stations
+            Reach.openGuide(scenario);
+            assertTrue("the Guide is over Radio's page", Reach.read(scenario, a -> (boolean) Reach.field(a, "radioMode")));
+            assertTrue("the Guide has no country filter", Reach.waitFor(scenario, a -> Reach.chip(a, "guideFilters", "country") != null, 30_000));
+            scenario.onActivity(a -> Reach.chip(a, "guideFilters", "country").performClick());
+            assertTrue(countsAtTheEnd(scenario, "the Guide", "channel")[0] >= 1);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        }
+    }
+
+    /** Looks at the rows of the open list of choices, then closes it; returns how many have a count, which says of what: "19 channels" (owner, 2026-12-31). */
+    private static int[] countsAtTheEnd(ActivityScenario<MainActivity> scenario, String what, String of) {
         assertTrue(what + ": no list", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "listPickerShowing")
                 && !((View) Reach.field(a, "listPickerList")).isLayoutRequested() && ((ListView) Reach.field(a, "listPickerList")).getChildCount() > 1));
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
@@ -443,7 +487,7 @@ public class BrowseReviewDeviceTest {
                 if (said.isEmpty()) continue;
                 counted[0]++;
                 assertTrue(what + ": not a number: " + said, said.matches("\\d+"));
-                assertEquals(said, count.getText().toString());
+                assertEquals(said + " " + of + (said.equals("1") ? "" : "s"), count.getText().toString());
                 assertEquals(what + ": not at the right end: " + item[1], row.getWidth() - row.getPaddingRight(), count.getRight());
                 assertTrue("over the name", name.getRight() <= count.getLeft());
                 TextView title = (TextView) Reach.field(a, "middleCount");

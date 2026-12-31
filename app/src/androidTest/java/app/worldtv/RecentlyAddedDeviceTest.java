@@ -240,7 +240,7 @@ public class RecentlyAddedDeviceTest {
         int added = noteSome();
         try (ActivityScenario<MainActivity> scenario = launch()) {
             scenario.onActivity(a -> {
-                assertEquals(Arrays.asList("country", "category", "lang", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "browseCountryRow")).subList(0, 5));
+                assertEquals(Arrays.asList("country", "category", "lang", "quality", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "browseCountryRow")).subList(0, 6));
                 assertFalse(Reach.chip(a, "browseCountryRow", "added").isSelected());
                 press(a, "browseCountryRow", "added");
             });
@@ -261,7 +261,7 @@ public class RecentlyAddedDeviceTest {
                 @SuppressWarnings("unchecked")
                 List<Channel> picks = (List<Channel>) Reach.field(a, "splitPickerChannels");
                 assertTrue(allAdded(picks));
-                assertEquals(Arrays.asList("country", "category", "lang", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "splitPickerFilterRow")).subList(0, 5));
+                assertEquals(Arrays.asList("country", "category", "lang", "quality", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "splitPickerFilterRow")).subList(0, 6));
                 Reach.chip(a, "splitPickerFilterRow", "added").requestFocus();
                 assertFalse("no note in the pop-up (owner, 2026-12-29): " + text(a, "splitPickerKeys"), text(a, "splitPickerKeys").contains(NOTE));
                 press(a, "splitPickerFilterRow", "added");
@@ -281,6 +281,240 @@ public class RecentlyAddedDeviceTest {
         }
     }
 
+    /** Whether a list is from A to Z. */
+    private static boolean fromAToZ(List<Channel> list) {
+        for (int i = 1; i < list.size(); i++) if (I18n.compareNames(list.get(i - 1), list.get(i)) > 0) return false;
+        return true;
+    }
+
+    /** Whether each day's channels are together, the newest day first, and A to Z within it; there has to be more than one day. */
+    private static boolean newestFirst(MainActivity a, List<Channel> list) {
+        TvRepository.Data d = ((TvRepository) Reach.field(a, "tv")).data();
+        RadioRepository radio = (RadioRepository) Reach.field(a, "radio");
+        Set<Long> days = new HashSet<>();
+        long before = Long.MAX_VALUE;
+        for (int i = 0; i < list.size(); i++) {
+            Channel c = list.get(i);
+            long day = NewMarks.day(c.radio ? radio.addedAt(c.id) : d.addedAt(c));
+            if (day > before || day == before && I18n.compareNames(list.get(i - 1), c) > 0) return false;
+            days.add(before = day);
+        }
+        return days.size() > 1;
+    }
+
+    /**
+     * With Recently added on, Search & browse and the pop-up list the newest first (owner, 2026-12-31), and a held key goes
+     * row by row; with it off again both are A to Z and jump by letter. The Guide keeps its order.
+     */
+    @Test
+    public void theNewestAreListedFirstInBothLists() throws IOException {
+        noteSome(1);
+        Reach.prefs("worldtv").edit().putString("set_newDays", "30").commit(); // those of 20 days ago too
+        try (ActivityScenario<MainActivity> scenario = launch()) {
+            scenario.onActivity(a -> {
+                assertTrue(fromAToZ(Reach.shown(a)));
+                assertTrue((boolean) Reach.call(a, "jumpsByLetter", Reach.field(a, "channelList")));
+                press(a, "browseCountryRow", "added");
+                assertTrue("the list", newestFirst(a, Reach.shown(a)));
+                assertFalse("no jump by letter", (boolean) Reach.call(a, "jumpsByLetter", Reach.field(a, "channelList")));
+                Reach.call(a, "play", Reach.shown(a), 0, true);
+                Reach.call(a, "showSplitPicker", false);
+                assertTrue("the pop-up", newestFirst(a, picks(a)));
+                assertFalse("nor there", (boolean) Reach.call(a, "jumpsByLetter", Reach.field(a, "splitPickerList")));
+                press(a, "splitPickerFilterRow", "added");
+                assertTrue("the pop-up without it", fromAToZ(picks(a)));
+                assertTrue((boolean) Reach.call(a, "jumpsByLetter", Reach.field(a, "splitPickerList")));
+                Reach.call(a, "hideSplitPicker");
+                Reach.call(a, "exitFullscreen");
+            });
+            assertTrue("the list without it", Reach.waitFor(scenario, a -> !allAdded(Reach.shown(a)) && fromAToZ(Reach.shown(a))));
+            scenario.onActivity(a -> assertTrue((boolean) Reach.call(a, "jumpsByLetter", Reach.field(a, "channelList"))));
+            scenario.onActivity(a -> Reach.call(a, "setAddedOnly", true));
+            Reach.openGuide(scenario);
+            assertTrue("the Guide stays A to Z", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() > 5 && allAdded(Reach.guideChannels(a))
+                    && fromAToZ(Reach.guideChannels(a)), 60_000));
+            scenario.onActivity(a -> Reach.call(a, "closePage"));
+        }
+    }
+
+    /** The dates the rows in sight tell, in a list; "" for one that has none. */
+    private static List<String> dates(MainActivity a, String list) {
+        android.widget.ListView rows = (android.widget.ListView) Reach.field(a, list);
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < rows.getChildCount(); i++) {
+            Object holder = rows.getChildAt(i).getTag();
+            if (holder instanceof TextView[]) continue; // a country found
+            TextView added = (TextView) Reach.field(holder, "added");
+            out.add(added.getVisibility() == View.VISIBLE ? added.getText().toString() : "");
+        }
+        return out;
+    }
+
+    /**
+     * Each row tells when it was added, under its badge and ending where the badge's words do (owner, 2026-12-31, mock-up 1), only while
+     * the newest come first; the row is as high as without. Past midnight it goes on to the next day by itself.
+     */
+    @Test
+    public void rowsTellWhenTheyWereAddedUnderTheirBadge() throws IOException {
+        noteSome(1);
+        try (ActivityScenario<MainActivity> scenario = launch()) {
+            int[] high = {0};
+            scenario.onActivity(a -> {
+                for (String date : dates(a, "channelList")) assertEquals("without the filter", "", date);
+                high[0] = ((android.widget.ListView) Reach.field(a, "channelList")).getChildAt(1).getHeight();
+                press(a, "browseCountryRow", "added");
+            });
+            assertTrue("not on every row", Reach.waitFor(scenario, a -> dates(a, "channelList").size() > 3
+                    && new HashSet<>(dates(a, "channelList")).equals(java.util.Collections.singleton("Yesterday"))));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                View row = ((android.widget.ListView) Reach.field(a, "channelList")).getChildAt(1);
+                TextView badge = (TextView) Reach.field(row.getTag(), "badge"), added = (TextView) Reach.field(row.getTag(), "added");
+                assertEquals("the row's height", high[0], row.getHeight());
+                int[] b = new int[2], d = new int[2];
+                badge.getLocationInWindow(b);
+                added.getLocationInWindow(d);
+                assertTrue("not under the badge", d[1] >= b[1] + badge.getHeight() - badge.getPaddingBottom());
+                assertEquals("not where the badge's words end", b[0] + badge.getWidth() - badge.getPaddingRight(), d[0] + added.getWidth() - added.getPaddingRight());
+                // As high in every language: some letters are another font's, with taller lines (review of 2026-12-31).
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    StringBuilder higher = new StringBuilder();
+                    int english = 0;
+                    for (String lang : I18n.CODES) {
+                        I18n.set(lang);
+                        for (String day : new String[]{I18n.t("Today"), I18n.t("Yesterday")}) {
+                            added.setText(day);
+                            added.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+                            if (english == 0) english = added.getMeasuredHeight();
+                            if (added.getMeasuredHeight() != english) higher.append(lang).append(' ').append(day).append(' ').append(added.getMeasuredHeight()).append("; ");
+                        }
+                    }
+                    I18n.set("en");
+                    assertEquals("other than English's " + english, "", higher.toString());
+                }
+                // As if these rows had been drawn before midnight.
+                added.setText("Today");
+                ((long[]) Reach.field(a, "addedDay"))[0]--;
+                ((Runnable) Reach.field(a, "primeTick")).run(); // as every 15 minutes, midnight among them
+                assertEquals("Yesterday", added.getText().toString());
+                Reach.call(a, "play", Reach.shown(a), 0, true);
+                Reach.call(a, "showSplitPicker", false);
+            });
+            assertTrue("the pop-up's", Reach.waitFor(scenario, a -> dates(a, "splitPickerList").size() > 3
+                    && new HashSet<>(dates(a, "splitPickerList")).equals(java.util.Collections.singleton("Yesterday"))));
+            scenario.onActivity(a -> {
+                Reach.call(a, "hideSplitPicker");
+                Reach.call(a, "exitFullscreen");
+                press(a, "browseCountryRow", "added");
+            });
+            assertTrue("the closed pop-up keeps the channels it listed", Reach.waitFor(scenario, a -> ((Object[]) Reach.field(a, "addedIn"))[1] == null));
+            assertTrue("still there without the filter", Reach.waitFor(scenario, a -> dates(a, "channelList").size() > 3
+                    && new HashSet<>(dates(a, "channelList")).equals(java.util.Collections.singleton(""))));
+        }
+    }
+
+    /**
+     * Channels that stop being new while the highlight is among them stay as they are listed, dates and all, and there is no jump by
+     * letter through them; once it has left the list, that is A to Z again, without dates (review of 2026-12-31).
+     */
+    @Test
+    public void thoseThatStopBeingNewUnderTheHighlightKeepTheirDates() throws IOException {
+        noteSome(1);
+        try (ActivityScenario<MainActivity> scenario = launch()) {
+            scenario.onActivity(a -> {
+                press(a, "browseCountryRow", "added");
+                Reach.channelList(a).requestFocus();
+            });
+            assertTrue("the highlight never came", Reach.waitFor(scenario, a -> Reach.channelList(a).hasFocus() && dates(a, "channelList").contains("Yesterday")));
+            java.util.function.LongSupplier was = TvRepository.clock;
+            long later = System.currentTimeMillis() + 60 * Util.DAY_MS;
+            TvRepository tv = Reach.read(scenario, a -> (TvRepository) Reach.field(a, "tv"));
+            TvRepository.clock = () -> later;
+            try {
+                assertTrue("nothing ran out", tv.markAgain());
+                scenario.onActivity(a -> {
+                    Reach.call(a, "newMarksMoved", true, false);
+                    ((android.widget.BaseAdapter) Reach.field(a, "channelAdapter")).notifyDataSetChanged(); // every row bound again
+                });
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                scenario.onActivity(a -> {
+                    assertEquals(java.util.Collections.singleton("Yesterday"), new HashSet<>(dates(a, "channelList")));
+                    assertFalse((boolean) Reach.call(a, "jumpsByLetter", Reach.field(a, "channelList")));
+                    Reach.chip(a, "browseCountryRow", "country").requestFocus();
+                });
+                assertTrue("not listed again", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 100 && fromAToZ(Reach.shown(a))
+                        && new HashSet<>(dates(a, "channelList")).equals(java.util.Collections.singleton(""))));
+            } finally {
+                TvRepository.clock = was;
+                tv.markAgain();
+            }
+        }
+    }
+
+    /**
+     * In another time zone the days are others, and so is the order (review of 2026-12-31): channels added at 10:00 and at 20:00
+     * in Greenwich came on one day there, on two in Tokyo.
+     */
+    @Test
+    public void anotherTimeZoneListsTheDaysAnew() throws IOException {
+        java.util.TimeZone zone = java.util.TimeZone.getDefault();
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            long yesterday = (System.currentTimeMillis() / Util.DAY_MS - 1) * Util.DAY_MS;
+            NewMarks marks = new NewMarks();
+            try (ActivityScenario<MainActivity> scenario = launch()) {
+                List<Channel> all = Reach.read(scenario, a -> ((TvRepository) Reach.field(a, "tv")).data().all);
+                for (int i = 0; i < 400; i += 10) {
+                    Channel c = all.get(i);
+                    marks.add(TvRepository.markKey(c, c.sources.get(0)), yesterday + (i % 20 == 0 ? 10 : 20) * Util.HOUR_MS);
+                }
+            }
+            DataFile.write(noted, TvRepository.ADDED_FORMAT, "", marks::write);
+            try (ActivityScenario<MainActivity> scenario = launch()) {
+                scenario.onActivity(a -> press(a, "browseCountryRow", "added"));
+                assertTrue("one day in Greenwich", Reach.waitFor(scenario, a -> allAdded(Reach.shown(a)) && fromAToZ(Reach.shown(a))
+                        && new HashSet<>(dates(a, "channelList")).equals(java.util.Collections.singleton("Yesterday"))));
+                scenario.onActivity(a -> {
+                    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Tokyo"));
+                    // A row that comes into sight before anything notices doesn't hide it.
+                    ((android.widget.BaseAdapter) Reach.field(a, "channelAdapter")).notifyDataSetChanged();
+                });
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                scenario.onActivity(a -> ((Runnable) Reach.field(a, "primeTick")).run());
+                assertTrue("two days in Tokyo", Reach.waitFor(scenario, a -> newestFirst(a, Reach.shown(a)) && !fromAToZ(Reach.shown(a))));
+            }
+        } finally {
+            java.util.TimeZone.setDefault(zone);
+        }
+    }
+
+    /** Radio's the same, by the days the directory tells; once its stations have come. */
+    @Test
+    public void radiosNewestAreListedFirstInBothLists() {
+        try (ActivityScenario<MainActivity> scenario = launch()) {
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("no stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && Reach.chip(a, "recentSearchRow", "added") != null, 60_000));
+            scenario.onActivity(a -> press(a, "recentSearchRow", "added"));
+            assertTrue("the list", Reach.waitFor(scenario, a -> allAdded(Reach.shown(a)) && newestFirst(a, Reach.shown(a)), 90_000));
+            scenario.onActivity(a -> {
+                Reach.call(a, "play", Reach.shown(a), 0, true);
+                Reach.call(a, "showSplitPicker", false);
+            });
+            assertTrue("the pop-up", Reach.waitFor(scenario, a -> allAdded(picks(a)) && newestFirst(a, picks(a)), 60_000));
+            scenario.onActivity(a -> {
+                assertFalse((boolean) Reach.call(a, "jumpsByLetter", Reach.field(a, "splitPickerList")));
+                Reach.call(a, "hideSplitPicker");
+                Reach.call(a, "exitFullscreen");
+            });
+            // Popular worldwide has its own order, and no dates, with the filter still on.
+            scenario.onActivity(a -> {
+                for (Object g : (List<?>) Reach.field(a, "groups")) if (((Group) g).type == Group.POPULAR) Reach.call(a, "openGroup", g);
+            });
+            assertTrue("dates in Popular worldwide", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 100 && dates(a, "channelList").size() > 3
+                    && new HashSet<>(dates(a, "channelList")).equals(java.util.Collections.singleton("")), 60_000));
+        }
+    }
+
     @Test
     public void theGuideAndTheGlobeHaveItToo() throws IOException {
         noteSome();
@@ -288,7 +522,7 @@ public class RecentlyAddedDeviceTest {
             Reach.openGuide(scenario);
             assertTrue("no guide with enough channels", Reach.waitFor(scenario, a -> Reach.guideChannels(a).size() > 60, 60_000));
             scenario.onActivity(a -> {
-                assertEquals(Arrays.asList("country", "category", "lang", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "guideFilters")).subList(0, 5));
+                assertEquals(Arrays.asList("country", "category", "lang", "quality", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "guideFilters")).subList(0, 6));
                 press(a, "guideFilters", "added");
                 assertTrue(allAdded(Reach.guideChannels(a)));
                 assertFalse(text(a, "guideKeys"), text(a, "guideKeys").contains(NOTE));
@@ -298,6 +532,7 @@ public class RecentlyAddedDeviceTest {
             assertTrue("the globe never came", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 60_000));
             scenario.onActivity(a -> {
                 assertTrue("the same filter everywhere", Reach.chip(a, "globeFilterRow", "added").isSelected());
+                assertTrue("its number is of new ones: " + text(a, "globeMeta"), text(a, "globeMeta").matches("[0-9]+ new channels?"));
                 Map<String, Integer> expected = new java.util.HashMap<>();
                 for (Channel c : ((TvRepository) Reach.field(a, "tv")).data().all) if (c.added) expected.merge(c.country, 1, Integer::sum);
                 assertEquals(expected, Reach.field(a, "globeCounts"));
@@ -648,14 +883,14 @@ public class RecentlyAddedDeviceTest {
                 }
                 scenario.onActivity(a -> Reach.call(a, "showGlobe", "SE"));
                 assertTrue("the globe never opened, radio " + radio, Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing")
-                        && ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildCount() >= 7
+                        && ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildCount() >= (radio ? 7 : 8)
                         && ((ViewGroup) Reach.field(a, "globeFilterRow")).getChildAt(0).getWidth() > 0, 60_000)
                         || fail(Reach.read(scenario, a -> "radio " + radio + " fullscreen " + Reach.field(a, "fullscreen") + " over " + Reach.call(a, "overlayOverPage")
                         + " page " + Reach.call(a, "pageShowing") + " " + Reach.call(a, "globeShowing") + " "
                         + Reach.chipTags((ViewGroup) Reach.field(a, "globeFilterRow")))));
                 scenario.onActivity(a -> {
                     ViewGroup row = (ViewGroup) Reach.field(a, "globeFilterRow");
-                    assertEquals("country, category, language, Recently added, Prime time, ✕, Time zones", 7, row.getChildCount());
+                    assertEquals("country, category, language, quality (TV only), Recently added, Prime time, ✕, Time zones", radio ? 7 : 8, row.getChildCount());
                     for (int i = 0; i < row.getChildCount(); i++) {
                         TextView chip = (TextView) row.getChildAt(i);
                         int whole = (int) Math.ceil(chip.getPaint().measureText(chip.getText().toString())) + chip.getPaddingLeft() + chip.getPaddingRight();

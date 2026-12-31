@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -45,6 +46,23 @@ public class LineScrollTest {
     }
 
     /** Nothing is drawn while it waits: the next look is when the wait ends; moving, one pixel later. */
+    /**
+     * Whenever the next move is the start over, its last line shows whole: with most heights it could stand a pixel short
+     * through the whole wait at the end (found 2026-12-31, when a run counted two times by instead of three).
+     */
+    @Test
+    public void itNeverWaitsAtTheEndShortOfItsLastLine() {
+        for (int line = 20; line < 60; line++) {
+            for (int over = 1; over <= 2 * line; over++) {
+                for (int ms = 3000; ms < 8001; ms++) {
+                    int at = LineScroll.offset(ms, over, line);
+                    assertTrue(over + " px over, lines of " + line + ", after " + ms + " ms: " + at, at >= 0 && at <= over);
+                    if (LineScroll.untilNextMs(ms, over, line) > 1000 && ms > 3000) assertEquals(over + " px over, lines of " + line + ", after " + ms + " ms", over, at);
+                }
+            }
+        }
+    }
+
     @Test
     public void itSleepsUntilThereIsSomethingToMove() {
         assertEquals(3000, LineScroll.untilNextMs(0, OVER, LINE));

@@ -188,13 +188,13 @@ public class PrimeTimeDeviceTest {
         });
     }
 
-    /** After language, and after Recently added when that is there (owner, 2026-12-20): see RecentlyAddedDeviceTest. */
+    /** After language and quality, and after Recently added when that is there (owner, 2026-12-20): see RecentlyAddedDeviceTest. */
     @Test
     public void thePillAfterLanguageLeavesOnlyCountriesInPrimeTime() {
         try (ActivityScenario<MainActivity> scenario = launch()) {
             int all = Reach.read(scenario, a -> shown(a).size());
-            assertEquals(Arrays.asList("country", "category", "lang", "prime"),
-                    Reach.read(scenario, a -> withoutAdded(Reach.chipTags((ViewGroup) Reach.field(a, "browseCountryRow"))).subList(0, 4)));
+            assertEquals(Arrays.asList("country", "category", "lang", "quality", "prime"),
+                    Reach.read(scenario, a -> withoutAdded(Reach.chipTags((ViewGroup) Reach.field(a, "browseCountryRow"))).subList(0, 5)));
             scenario.onActivity(a -> {
                 Reach.chip(a, "browseCountryRow", "prime").requestFocus();
                 Reach.chip(a, "browseCountryRow", "prime").performClick();
@@ -311,7 +311,7 @@ public class PrimeTimeDeviceTest {
             Reach.openGuide(scenario);
             int rows = Reach.read(scenario, a -> Reach.guideChannels(a).size());
             scenario.onActivity(a -> {
-                assertEquals("prime", withoutAdded(Reach.chipTags((ViewGroup) Reach.field(a, "guideFilters"))).get(3));
+                assertEquals("prime", withoutAdded(Reach.chipTags((ViewGroup) Reach.field(a, "guideFilters"))).get(4));
                 Reach.chip(a, "guideFilters", "prime").performClick();
             });
             assertTrue("the Guide lists other countries", Reach.waitFor(scenario, a -> {

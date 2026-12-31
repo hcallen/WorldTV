@@ -11,15 +11,15 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 >
 > TV channels are sourced from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), and radio stations are sourced from [radio-browser.info](https://www.radio-browser.info).
 
-![Search & browse showing Outdoor channels in the United States, with country, category and language filters, a live preview and the on-screen key hints](docs/screenshots/guide.jpg)
+![Search & browse showing Outdoor channels in the United States, with its row of filters, a live preview and the on-screen key hints](docs/screenshots/guide.jpg)
 
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/tv-guide.jpg" alt="The Guide: Channels down the side and their programs along a timeline, with a line at the time it is now" width="100%"><br><b>Guide:</b> What's on now, how long it still lasts, and what's next</td>
-<td width="50%" valign="top"><img src="docs/screenshots/filters.jpg" alt="Search &amp; browse with the country and category filters in use, and the matching channels below" width="100%"><br><b>Filters:</b> Narrow the list by country, category, language or prime time, and see how many channels match</td>
+<td width="50%" valign="top"><img src="docs/screenshots/filters.jpg" alt="Search &amp; browse with the country and category filters in use, and the matching channels below" width="100%"><br><b>Filters:</b> Narrow the list by country, category, language, picture quality or prime time, and see how many channels match</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe with time zones: Each country in its time zone's color with its local time, and the United States selected" width="100%"><br><b>Globe:</b> Hop from country to country to see its channels, with the local time in each</td>
+<td width="50%" valign="top"><img src="docs/screenshots/globe.jpg" alt="The 3D globe with time zones: Each country in its time zone's color with its local time, and the United States selected" width="100%"><br><b>Globe:</b> Hop from country to country to see its channels, and turn on time zones for the local time in each</td>
 <td width="50%" valign="top"><img src="docs/screenshots/multiview.jpg" alt="Multi-view playing four live TV streams in a 2x2 grid" width="100%"><br><b>Multi-view:</b> Watch up to 4 channels at once</td>
 </tr>
 <tr>
@@ -27,7 +27,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 <td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing page with the song, its artist and the station" width="100%"><br><b>Radio Now Playing:</b> The song and its artist beside the artwork, in a glow of its color</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of nature channels, with a wildlife channel playing in the preview" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
+<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of nature channels, with ocean waves playing in the preview" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
 <td width="50%" valign="top"><img src="docs/screenshots/rows.jpg" alt="The Channel badge pop-up, with a switch for each detail and an example of the badge" width="100%"><br><b>Rows your way:</b> Choose what each channel's row shows, and in which order</td>
 </tr>
 <tr>
@@ -40,47 +40,32 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 
 ### Watching and listening
 - **Live TV:** Thousands of public channels from [iptv-org](https://github.com/iptv-org/iptv), [Free-TV](https://github.com/Free-TV/IPTV) and [Famelack](https://github.com/famelack/famelack-data), from news and sports to movies, music and local stations.
-- **Radio:** Tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info). A Now Playing page shows the song with its album art, the station's logo and a clock.
-- **Live preview:** Watch or listen beside the list while you look for something else. It shows what's on now and, if you like, how many times and for how long you've watched it; the Guide does too.
-- **Channel surfing:** Go up and down the list in full screen. Broken channels are skipped.
-- **Multi-view:** Watch up to 4 channels, or different streams of one channel, at once in the layout you like, or open a whole group with one press. They keep playing in the preview when you go back to the list.
-- **Several streams per channel:** Choose by name and quality, and switch anytime.
-- **Automatic recovery:** A stuck stream reloads, or WorldTV moves on to the channel's next one. Streams that fail can be hidden from the lists.
+- **Radio:** Tens of thousands of stations from [radio-browser.info](https://www.radio-browser.info), with a list of the most popular worldwide. A Now Playing page shows the song with its album art.
+- **Multi-view:** Watch up to 4 channels at once in the layout you like, or open a small group with one press.
+- **Live preview:** Keep watching or listening beside the list while you look for something else.
+- **Backup streams:** Many channels come in several streams to choose from. When one fails, WorldTV moves on to the next by itself.
 - **Captions, quality and audio track:** Change them while watching, and set how captions look.
 - **Even volume:** Balances loud and quiet channels and stations.
-- **Sound on every TV:** Plays broadcast MP2 sound even on TVs that can't decode it themselves.
 - **Sleep timer:** Stops playback after the time you set.
-- **Stream health:** Resolution, bitrate and buffer, in the corner you choose.
-- **Device status:** The TV's CPU, memory, network, storage and heat, in a corner of its own.
-- **Opens where you left off,** or always in TV, Radio, the Guide or your groups, with or without the preview playing.
+- **Stream health and device status:** See the stream's resolution, bitrate and buffer, and the TV's CPU, memory, network and heat, while you watch.
 
 ### Finding things
-- **Search & browse** by name, country, category and language, with the number of channels for each choice. Your filters are remembered.
-- **Guide:** What's on now, how long it still lasts and what's next, up to three days ahead, with descriptions. Search it by program or channel.
-- **Rows your way:** Choose what the lists and the Guide show with each channel, such as its flag, language, category or quality, and in which order.
-- **Globe:** Spin a 3D globe and explore channels and stations country by country, with the same filters.
-- **Time zones:** Turn the globe into a time zone map, with the local time in each country and the real zones inside the big ones.
-- **Popular worldwide:** The most listened-to radio stations.
-- **Groups:** Your own TV and radio lists, such as news, kids or jazz, down to the exact stream you want. Sort each one your way: Custom, A–Z, or by what you watch most often or longest.
-- **Recent:** The channels and stations you played last.
-- **Prime time:** See where it's prime time right now on the globe, and browse only those places, in the lists and the Guide too. You choose the hours.
-- **Recently added:** Browse only the channels and stations with newly added streams. You choose how long they count as new.
+- **Search & browse** by name, country, category, language and picture quality, with the number of channels for each choice.
+- **Guide:** What's on now and what's next, up to three days ahead, with descriptions. Search it by program or channel.
+- **Globe:** Spin a 3D globe to explore channels and stations country by country, or turn it into a time zone map with the local time in each.
+- **Prime time:** Browse only the places where it's prime time right now. You choose the hours.
+- **Recently added:** See the newest channels and stations first, each with the date it was added.
 - **Random:** A surprise pick that matches the filters you've chosen.
-- **My channels / My stations:** Add stream links, or whole `.m3u` and `.pls` playlists.
-
-### Made for a remote
-- **Key hints** on screen for what isn't obvious, with a switch to hide them.
-- **Jump by letter** through long lists, which are sorted A–Z.
-- **More room for the list:** The menu folds to a slim row of icons while you browse.
-- **Easy on the eyes:** Clear line icons, and each logo on a tile that suits it. Channels without a logo show their initials.
-- **Light and fast:** An app of about 2 MB that runs well on small streaming sticks.
-- **Low memory mode:** Loads less of a stream ahead on TVs with little memory.
+- **Groups:** Your own TV and radio lists, such as news, kids or jazz, sorted your way.
+- **My channels / My stations:** Add your own stream links, or whole `.m3u` and `.pls` playlists.
+- **Rows your way:** Choose what the lists and the Guide show with each channel, such as its flag, language, category or quality.
 
 ### Stats, languages and more
-- **Stats:** Time watched and listened, data used, a 14-day chart, streaks, top channels, a globe of the countries you've explored and a yearly recap, all kept on the TV.
-- **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
+- **Stats:** Time watched and listened, top channels, streaks, a globe of the countries you've explored and a yearly recap, all kept on the TV.
 - **Companion website:** Change settings, add channels, see stats, and save or restore backups from a phone or computer on your home network. Enable it in **Settings → Companion website**, scan the QR code to open it, and enter the code shown on the TV.
 - **Sync with another TV:** Copy your settings, groups and channels between TVs on your home network.
+- **14 languages:** English, Español, Français, Deutsch, Português, Italiano, Ελληνικά, 中文（简体）, 日本語, 한국어, हिन्दी, Tiếng Việt, ไทย and Bahasa Indonesia.
+- **Light and fast:** An app of about 2 MB that runs well on small streaming sticks, with a mode for TVs with little memory.
 - **Updates** from inside the app, keeping your settings and lists.
 - **Private:** No accounts, ads or tracking.
 

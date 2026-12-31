@@ -81,7 +81,7 @@ final class Reach {
      */
     static Runnable keepPlays() {
         Runnable played = keep(prefs("worldtv"), "recents"), stats = keep(statsPrefs(), Stores.STATS);
-        Runnable state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff", "browseCountry", "browseCategory");
+        Runnable state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff", "browseCountry", "browseCategory", "quality");
         Runnable filter = keep(prefs("worldtv"), "set_broadcastLang");
         return () -> {
             played.run();
@@ -864,11 +864,11 @@ final class Reach {
         return row.getWidth() > 0 && !row.isLayoutRequested() && (glide == null || !glide.isStarted());
     }
 
-    /** A channel row's name, after "playing " when its logo has the mark of the one that plays; the name itself never has one (owner, 2026-12-30). */
+    /** A channel row's name, after "playing " when the mark of the one that plays is at the end of its line; its words never have one (owner, 2026-12-30). */
     static String playingName(Object holder) {
         String name = ((android.widget.TextView) field(holder, "name")).getText().toString();
         assertTrue("the mark is in the name: " + name, !name.contains("▶"));
-        return (PlayingMark.on((android.widget.ImageView) field(holder, "logo")) ? "playing " : "") + name;
+        return (PlayingMark.on((android.widget.TextView) field(holder, "name")) ? "playing " : "") + name;
     }
 
     /** The filters of a row have the same room around each, 🔍 before them too, and end where their row does. */

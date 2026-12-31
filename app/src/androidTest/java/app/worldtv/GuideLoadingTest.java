@@ -666,9 +666,11 @@ public class GuideLoadingTest {
         }
     }
 
-    /** How many the Guide lists, without which of them has the highlight ("3 of 877"). */
+    /** How many the Guide lists, without which of them has the highlight ("3 of 877 channels"). */
     private static String total(TextView count) {
-        return count.getText().toString().replaceAll("^\\d+ of ", "");
+        String all = count.getText().toString().replaceAll("^\\d+ of ", "");
+        assertTrue("it doesn't say of what: " + all, all.matches("\\d+ channels?"));
+        return all.substring(0, all.indexOf(' '));
     }
 
     /** The Guide's count stays at the right edge of its title row and follows its filters. */

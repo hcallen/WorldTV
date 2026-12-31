@@ -695,18 +695,29 @@ public class MenuTextsTest {
         }
     }
 
-    /** "3 of 30002" beside a title: both numbers in every language, and as Chinese, Japanese and Korean write a place in a list (owner, 2026-12-30: "going to translate well?"). */
+    /** A filter's counts say of what (owner, 2026-12-31); "In this group" stays as it is, and nothing stays nothing. */
+    @Test
+    public void aChoicesCountSaysOfWhat() {
+        assertEquals("19 channels", MainActivity.countInWords("19", false));
+        assertEquals("1 station", MainActivity.countInWords("1", true));
+        assertEquals("In this group", MainActivity.countInWords("In this group", false));
+        assertEquals("", MainActivity.countInWords("", true));
+    }
+
+    /** "3 of 30002 channels" beside a title: both numbers in every language, and as Chinese, Japanese and Korean write a place in a list (owner, 2026-12-30: "going to translate well?"). */
     @Test
     public void thePlaceInAListIsToldAsEachLanguageDoes() {
         try {
             for (String lang : I18n.CODES) {
                 I18n.set(lang);
-                String told = I18n.f("%1$d of %2$d", 3, 30002);
-                assertTrue(lang + ": " + told, told.matches(".*\\b3\\b.*") && told.contains("30002"));
-                if (Arrays.asList("zh", "ja", "ko").contains(lang)) assertEquals(lang, "3 / 30002", told);
+                for (String of : new String[]{"channels", "stations", "countries"}) {
+                    String told = I18n.f("%1$d of %2$d " + of, 3, 30002);
+                    assertTrue(lang + ": " + told, told.matches(".*\\b3\\b.*") && told.contains("30002"));
+                    if (Arrays.asList("zh", "ja", "ko").contains(lang)) assertTrue(lang + ": " + told, told.matches("3 / 30002.+"));
+                }
             }
             I18n.set("de");
-            assertEquals("3 von 30002", I18n.f("%1$d of %2$d", 3, 30002));
+            assertEquals("3 von 30002 Sendern", I18n.f("%1$d of %2$d channels", 3, 30002));
         } finally {
             I18n.set("en");
         }

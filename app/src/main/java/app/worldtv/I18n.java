@@ -139,6 +139,12 @@ final class I18n {
         return f(radio ? "%d stations" : "%d channels", n);
     }
 
+    /** The same of new ones: "1 new channel" / "12 new channels". */
+    static String countNew(int n, boolean radio) {
+        if (n == 1) return t(radio ? "1 new station" : "1 new channel");
+        return f(radio ? "%d new stations" : "%d new channels", n);
+    }
+
     // Android looks these up slowly; lists and searches ask for them again and again.
     private static final Map<String, String> COUNTRY_NAMES = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<String, String> ENGLISH_NAMES = new java.util.concurrent.ConcurrentHashMap<>();
@@ -454,6 +460,10 @@ final class I18n {
         m("How many crash reports to keep before older ones are deleted", "Cuántos informes de fallos conservar antes de eliminar los más antiguos", "Combien de rapports de plantage conserver avant de supprimer les plus anciens", "Wie viele Absturzberichte bis zum Löschen der ältesten bleiben", "Quantos relatórios de falhas manter antes de excluir os mais antigos", "Quanti rapporti sugli arresti anomali conservare prima di eliminare i più vecchi");
         m("Change station", "Cambiar emisora", "Changer de station", "Sender wechseln", "Mudar de estação", "Cambia stazione");
         m("All languages", "Todos los idiomas", "Toutes les langues", "Alle Sprachen", "Todos os idiomas", "Tutte le lingue");
+        m("All qualities", "Todas las calidades", "Toutes les qualités", "Alle Qualitäten", "Todas as qualidades", "Tutte le qualità");
+        m("1080p or better", "1080p o superior", "1080p ou mieux", "1080p oder besser", "1080p ou superior", "1080p o superiore");
+        m("720p or better", "720p o superior", "720p ou mieux", "720p oder besser", "720p ou superior", "720p o superiore");
+        m("Below 720p", "Menos de 720p", "Moins de 720p", "Unter 720p", "Abaixo de 720p", "Meno di 720p");
         m("Same as the menus", "Igual que los menús", "Comme les menus", "Wie die Menüs", "Igual aos menus", "Come i menu");
         m("Remove", "Quitar", "Retirer", "Entfernen", "Remover", "Rimuovi");
         m("Remove “%s” from recent searches?", "¿Quitar «%s» de las búsquedas recientes?", "Retirer « %s » des recherches récentes ?", "„%s“ aus den letzten Suchen entfernen?", "Remover “%s” das pesquisas recentes?", "Rimuovere “%s” dalle ricerche recenti?");
@@ -490,6 +500,7 @@ final class I18n {
         m("Busiest day", "Día más activo", "Jour le plus actif", "Aktivster Tag", "Dia mais ativo", "Giorno più attivo");
         m("Data used", "Datos usados", "Données utilisées", "Datenverbrauch", "Dados usados", "Dati usati");
         m("Today", "Hoy", "Aujourd'hui", "Heute", "Hoje", "Oggi");
+        m("Yesterday", "Ayer", "Hier", "Gestern", "Ontem", "Ieri");
         m("This month", "Este mes", "Ce mois-ci", "Diesen Monat", "Este mês", "Questo mese");
         m("Total", "Total", "Total", "Gesamt", "Total", "Totale");
         m("Countries you've tuned in to", "Países que has sintonizado", "Pays que vous avez explorés", "Länder, die du entdeckt hast", "Países que você sintonizou", "Paesi che hai esplorato");
@@ -568,6 +579,7 @@ final class I18n {
         m("Track %d", "Pista %d", "Piste %d", "Spur %d", "Faixa %d", "Traccia %d");
         m("Watch up to 4 channels at once", "Ver hasta 4 canales a la vez", "Regarder jusqu'à 4 chaînes à la fois", "Bis zu 4 Sender gleichzeitig ansehen", "Assistir a até 4 canais ao mesmo tempo", "Guarda fino a 4 canali contemporaneamente");
         m("◀ ▲ ▼ ▶  select stream", "◀ ▲ ▼ ▶  seleccionar pantalla", "◀ ▲ ▼ ▶  sélectionner un flux", "◀ ▲ ▼ ▶  Stream auswählen", "◀ ▲ ▼ ▶  selecionar tela", "◀ ▲ ▼ ▶  seleziona schermo");
+        m("◀ ▲ ▼ ▶  change country", "◀ ▲ ▼ ▶  cambiar de país", "◀ ▲ ▼ ▶  changer de pays", "◀ ▲ ▼ ▶  Land wechseln", "◀ ▲ ▼ ▶  mudar de país", "◀ ▲ ▼ ▶  cambia paese");
         m("Layout", "Diseño", "Disposition", "Layout", "Layout", "Disposizione");
         m("Grid", "Cuadrícula", "Grille", "Raster", "Grade", "Griglia");
         m("Focus", "Enfoque", "Focus", "Fokus", "Foco", "Primo piano");
@@ -657,6 +669,11 @@ final class I18n {
         m("%d channels", "%d canales", "%d chaînes", "%d Sender", "%d canais", "%d canali");
         m("1 station", "1 emisora", "1 station", "1 Sender", "1 estação", "1 stazione");
         m("%d stations", "%d emisoras", "%d stations", "%d Sender", "%d estações", "%d stazioni");
+        m("1 new channel", "1 canal nuevo", "1 nouvelle chaîne", "1 neuer Sender", "1 canal novo", "1 nuovo canale");
+        m("%d new channels", "%d canales nuevos", "%d nouvelles chaînes", "%d neue Sender", "%d canais novos", "%d nuovi canali");
+        m("1 new station", "1 emisora nueva", "1 nouvelle station", "1 neuer Sender", "1 estação nova", "1 nuova stazione");
+        m("%d new stations", "%d emisoras nuevas", "%d nouvelles stations", "%d neue Sender", "%d estações novas", "%d nuove stazioni");
+        m("%s in all countries", "%s en todos los países", "%s dans tous les pays", "%s in allen Ländern", "%s em todos os países", "%s in tutti i paesi");
         m("1 country", "1 país", "1 pays", "1 Land", "1 país", "1 paese");
         m("%d countries", "%d países", "%d pays", "%d Länder", "%d países", "%d paesi");
         m("loading more…", "cargando más…", "chargement…", "lädt weitere…", "carregando mais…", "caricamento…");
@@ -744,7 +761,9 @@ final class I18n {
         m("Using %s", "En uso: %s", "Utilisé : %s", "Belegt: %s", "Em uso: %s", "In uso: %s");
         m("%1$s free of %2$s", "%1$s libres de %2$s", "%1$s libres sur %2$s", "%1$s von %2$s frei", "%1$s livres de %2$s", "%1$s liberi su %2$s");
         m("%1$s of %2$s", "%1$s de %2$s", "%1$s sur %2$s", "%1$s von %2$s", "%1$s de %2$s", "%1$s su %2$s");
-        m("%1$d of %2$d", "%1$d de %2$d", "%1$d sur %2$d", "%1$d von %2$d", "%1$d de %2$d", "%1$d su %2$d"); // a place in a list: "3 of 30002"
+        m("%1$d of %2$d channels", "%1$d de %2$d canales", "%1$d sur %2$d chaînes", "%1$d von %2$d Sendern", "%1$d de %2$d canais", "%1$d su %2$d canali"); // a place in a list: "3 of 30002 channels"
+        m("%1$d of %2$d stations", "%1$d de %2$d emisoras", "%1$d sur %2$d stations", "%1$d von %2$d Sendern", "%1$d de %2$d estações", "%1$d su %2$d stazioni");
+        m("%1$d of %2$d countries", "%1$d de %2$d países", "%1$d sur %2$d pays", "%1$d von %2$d Ländern", "%1$d de %2$d países", "%1$d su %2$d paesi");
         m("%s free", "%s libres", "%s libres", "%s frei", "%s livres", "%s liberi");
         m("%s down", "%s de bajada", "%s en réception", "%s Download", "%s de download", "%s in download");
         m("Load %s", "Carga %s", "Charge %s", "Last %s", "Carga %s", "Carico %s");
@@ -787,6 +806,7 @@ final class I18n {
         m("Menu language", "Idioma de los menús", "Langue des menus", "Menüsprache", "Idioma dos menus", "Lingua dei menu");
         m("Language for menus and messages", "Idioma de los menús y mensajes", "Langue des menus et des messages", "Sprache für Menüs und Meldungen", "Idioma dos menus e mensagens", "Lingua di menu e messaggi");
         m("Device language", "Idioma del dispositivo", "Langue de l'appareil", "Gerätesprache", "Idioma do dispositivo", "Lingua del dispositivo");
+        m("Device country", "País del dispositivo", "Pays de l'appareil", "Land des Geräts", "País do dispositivo", "Paese del dispositivo");
         m("Start-up", "Al iniciar", "Démarrage", "Start", "Ao abrir", "Avvio");
         m("Opens everything as you left it", "Abre todo tal como lo dejaste", "Rouvre tout comme vous l'avez laissé", "Öffnet alles so wie beim Verlassen", "Abre tudo como você deixou", "Apre tutto come l'hai lasciato");
         m("TV - Search & browse", "TV - Buscar y explorar", "TV - Rechercher et parcourir", "TV - Suchen & entdecken", "TV - Pesquisar e explorar", "TV - Cerca ed esplora");

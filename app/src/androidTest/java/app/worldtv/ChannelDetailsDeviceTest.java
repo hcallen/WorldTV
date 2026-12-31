@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -542,5 +543,38 @@ public class ChannelDetailsDeviceTest {
     /** What the second row of the Guide in sight tells of its channel. */
     private static String secondLine(MainActivity a) {
         return part(((ListView) Reach.field(a, "guideList")).getChildAt(1), "meta").getText().toString();
+    }
+
+    /** A row that takes its stream when it is played counts at once among the group's others of that channel ("Stream 2 of 5"). */
+    @Test
+    public void aRowThatTakesItsStreamCountsWithTheOthersOfItsChannel() {
+        String name = "Two of one channel";
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            try {
+                scenario.onActivity(a -> {
+                    ChannelGroups groups = (ChannelGroups) Reach.field(a, "channelGroups");
+                    Channel c = Reach.channels(a, one -> one.sources.size() > 2, 1).get(0);
+                    groups.add(name, false);
+                    groups.toggle(name, c, 2);
+                    groups.toggle(name, c, -1); // as one added while the channel had one stream only
+                    for (Object g : (List<?>) Reach.field(a, "groups")) if (((Group) g).type == Group.GROUPS) Reach.call(a, "openGroup", g);
+                    Reach.call(a, "chooseGroup", name, false);
+                });
+                assertTrue("the group's two rows never came", Reach.waitFor(scenario, a -> Reach.shown(a).size() == 2));
+                scenario.onActivity(a -> {
+                    Object rows = Reach.call(a, "rowsOf", false);
+                    Object before = Reach.call(rows, "severalStreams");
+                    int without = Reach.shown(a).get(0).groupStream() < 0 ? 0 : 1;
+                    assertTrue("both have a stream", Reach.shown(a).get(without).groupStream() < 0);
+                    Reach.call(a, "tieToGroup", Reach.shown(a), without, false);
+                    Object now = Channel.severalStreams(((ChannelGroups) Reach.field(a, "channelGroups")).list(name, false));
+                    assertNotEquals("nothing changed", before, now);
+                    assertEquals(now, Reach.call(rows, "severalStreams"));
+                });
+            } finally {
+                scenario.onActivity(a -> ((ChannelGroups) Reach.field(a, "channelGroups")).delete(name, false));
+            }
+        }
     }
 }

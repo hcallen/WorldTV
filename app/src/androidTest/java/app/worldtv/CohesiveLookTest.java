@@ -342,7 +342,7 @@ public class CohesiveLookTest {
         return android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, size, a.getResources().getDisplayMetrics()) + " px " + weight;
     }
 
-    /** The small capitals over rows are one size and spacing in Settings, Stats and on the globe. */
+    /** The small capitals over rows are one size and spacing in Settings, Stats and beside Stats' globe. */
     @Test
     public void smallHeadingsOverRowsLookTheSame() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -364,7 +364,7 @@ public class CohesiveLookTest {
                     if (v instanceof TextView && I18n.upper("Habits").contentEquals(((TextView) v).getText())) stats = overline((TextView) v);
                 }
                 Reach.call(a, "hideStats");
-                String globe = overline((TextView) ((ViewGroup) Reach.field(a, "globeCard")).getChildAt(1));
+                String globe = overline((TextView) Reach.field(a, "exploredTitle"));
                 seen.set("settings " + settings + "; stats " + stats + "; globe " + globe);
             });
             String one = seen.get().split("; ")[0].substring("settings ".length());
@@ -404,6 +404,21 @@ public class CohesiveLookTest {
                 for (String keys : new String[]{"hintsView", "guideKeys", "settingsKeys", "statsKeys", "globeKeys", "splitPickerKeys", "listPickerHint"}) {
                     assertTrue(keys + " has no outline", ((View) Reach.field(a, keys)).getBackground() != null);
                 }
+            });
+        }
+    }
+
+    /** They lie on the pages' black, as every other page's do (owner, 2026-12-31): the globe is under them, so the box has it itself. */
+    @Test
+    public void theGlobesKeysLieOnBlackAsTheOtherPages() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> {
+                Bitmap box = Reach.drawn(((View) Reach.field(a, "globeKeys")).getBackground());
+                assertEquals("#ff0a0c0f", "#" + Integer.toHexString(box.getPixel(box.getWidth() / 2, box.getHeight() / 2)));
+                Bitmap other = Reach.drawn(((View) Reach.field(a, "hintsView")).getBackground());
+                assertEquals("the lists' keys are on the page itself", 0, other.getPixel(other.getWidth() / 2, other.getHeight() / 2));
+                assertEquals("the outline", other.getPixel(other.getWidth() / 2, 0), box.getPixel(box.getWidth() / 2, 0));
             });
         }
     }

@@ -33,7 +33,9 @@ final class LineScroll {
         long pass = passMs(overPx, linePx);
         if (elapsedMs >= PASSES * pass) return -1;
         long moving = elapsedMs % pass - START_MS;
-        return moving <= 0 ? 0 : (int) Math.min(overPx, moving * Math.max(1, linePx) / LINE_MS);
+        // At the end by the same clock as untilNextMs: rounded, it could stand a pixel short there through the whole wait.
+        if (moving >= travelMs(overPx, linePx)) return overPx;
+        return moving <= 0 ? 0 : (int) (moving * Math.max(1, linePx) / LINE_MS);
     }
 
     /** How long from elapsedMs until the offset next changes: nothing needs drawing before then. */

@@ -2506,6 +2506,32 @@ public class WorldTVAuditTest {
         }
     }
 
+    /** A TV that keeps asking is asked about twice, not for good; one Decline may have been a slip, and an Allow starts afresh. */
+    @Test
+    public void aTvDeclinedTwiceIsntAskedAboutAgainAtOnce() throws Exception {
+        MemoryPrefs prefs = new MemoryPrefs();
+        java.util.concurrent.atomic.AtomicInteger questions = new java.util.concurrent.atomic.AtomicInteger();
+        AtomicBoolean allow = new AtomicBoolean();
+        BackupServer srv = new BackupServer(prefs, new BackupRestore(prefs, new Stats(prefs)), tv("Den", null, null, Collections.emptyList(), (TvSync.Question q) -> {
+            questions.incrementAndGet();
+            q.settle(allow.get());
+        }), null);
+        TvSync.Peer p = peer(srv.start(0));
+        try {
+            assertEquals(TvSync.Result.DECLINED, new TvSync.Call().send(p, "Me", null));
+            allow.set(true);
+            assertEquals("asked again after one", TvSync.Result.DONE, new TvSync.Call().send(p, "Me", null));
+            allow.set(false);
+            for (int i = 0; i < 5; i++) assertEquals(TvSync.Result.DECLINED, new TvSync.Call().send(p, "Me", null));
+            assertEquals("questions on screen", 4, questions.get());
+            srv.quietMs = 0; // a minute later
+            allow.set(true);
+            assertEquals("never asked about again", TvSync.Result.DONE, new TvSync.Call().send(p, "Me", null));
+        } finally {
+            srv.stop();
+        }
+    }
+
     @Test
     public void aSlowOfferDoesntKeepOtherTvsWaiting() throws Exception {
         // The setup another TV offers is read before it takes the turn to ask: while it arrives, another TV can ask.
@@ -3765,6 +3791,64 @@ public class WorldTVAuditTest {
         assertEquals("DE", items.get(2)[0]);
         assertEquals("Germany", items.get(2)[1]);
         assertEquals("0", items.get(2)[3]);
+    }
+
+    /** Owner (2026-12-31): the TV's own country has a row of its own on top, as Device language has among the languages. */
+    @Test
+    public void theTvsOwnCountryComesRightAfterAllCountries() {
+        List<String[]> items = new ArrayList<>();
+        items.add(new String[]{"*", "🌍  All countries", "", "9"});
+        items.add(new String[]{"FR", "🇫🇷  France", "France", "2"});
+        items.add(new String[]{"UK", "🇬🇧  United Kingdom", "United Kingdom", "7"});
+        assertEquals("without one it is A to Z from the first country", 1, MainActivity.countriesFrom(items));
+
+        assertNull("nor does any row stand for it", MainActivity.ofDeviceCountry(items));
+
+        MainActivity.withDeviceCountry(items, "GB");
+        assertEquals(4, items.size());
+        assertArrayEquals(new String[]{"device", "🇬🇧  Device country  ·  United Kingdom", "", "7", "UK"}, items.get(1));
+        assertEquals("the TV lists' own name for it", "UK", MainActivity.ofDeviceCountry(items));
+        assertEquals("its own row stays among the others", "UK", items.get(3)[0]);
+        assertEquals(2, MainActivity.countriesFrom(items));
+
+        // One the filters leave nothing of has no row, as any other country; nor has a TV that tells none.
+        for (String none : new String[]{"US", ""}) {
+            List<String[]> others = new ArrayList<>(items);
+            others.remove(1);
+            others.add(new String[]{"", "🌐  Somewhere", "Somewhere", "1"}); // stations that name no country
+            MainActivity.withDeviceCountry(others, none);
+            assertEquals(none, 4, others.size());
+            assertEquals(none, 1, MainActivity.countriesFrom(others));
+        }
+    }
+
+    /** The chosen country's own row stays with 0 where the other filters leave nothing of it; Device country is there only while they leave it something. */
+    @Test
+    public void theTvsOwnCountryHasNoRowOnTopWhenTheFiltersLeaveNothingOfIt() {
+        for (String count : new String[]{"0", "", "7"}) {
+            List<String[]> items = new ArrayList<>();
+            items.add(new String[]{"*", "🌍  All countries", "", ""});
+            items.add(new String[]{"FR", "🇫🇷  France", "France", "2"});
+            items.add(new String[]{"UK", "🇬🇧  United Kingdom", "United Kingdom", count});
+            MainActivity.withDeviceCountry(items, "GB");
+            boolean offered = !count.equals("0"); // without a number radio's directory can't tell: it may have some
+            assertEquals("with '" + count + "'", offered ? "UK" : null, MainActivity.ofDeviceCountry(items));
+            assertEquals("its own row stays, with '" + count + "'", "UK", items.get(items.size() - 1)[0]);
+            assertEquals(offered ? 4 : 3, items.size());
+        }
+    }
+
+    /** Owner (2026-12-31): "make sure to account for issues when the devices country can't be determined". */
+    @Test
+    public void aTvWhoseLanguageNamesNoCountryGoesByItsTimeZone() {
+        assertEquals("its own first, wherever its clock is", "CA", MainActivity.deviceCountry("CA", "US"));
+        assertEquals("ca is Canada too", "CA", MainActivity.deviceCountry("ca", "US"));
+        assertEquals("Latin America is no country", "MX", MainActivity.deviceCountry("419", "MX"));
+        assertEquals("nor is nothing", "MX", MainActivity.deviceCountry("", "MX"));
+        assertEquals("nor null", "MX", MainActivity.deviceCountry(null, "MX"));
+        assertEquals("nor the sign for unknown", "MX", MainActivity.deviceCountry("ZZ", "MX"));
+        assertEquals("a clock on UTC is anywhere", "", MainActivity.deviceCountry("419", "001"));
+        assertEquals("", MainActivity.deviceCountry("", ""));
     }
 
     @Test
@@ -5324,8 +5408,8 @@ public class WorldTVAuditTest {
     @Test
     public void filterChipsShowEverythingThatChangesTheirLook() {
         // Each of filterChipsShow's arguments as the chips start, and changed: one changed at a time below.
-        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false, false, false, false, false};
-        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true, true, true, true, true};
+        Object[] start = {"🌍  All countries  ▾", false, "🏷  All categories  ▾", false, "🗣  All languages  ▾", false, false, false, false, false, false, false, "📶  All qualities  ▾", false};
+        Object[] other = {"France  ▾", true, "🏷  News  ▾", true, "🗣  French  ▾", true, true, true, true, true, true, true, "📶  4K  ▾", true};
         String base = chipsShow(start);
         assertEquals(base, chipsShow(start.clone()));
         String[] changed = new String[start.length];
@@ -5338,13 +5422,13 @@ public class WorldTVAuditTest {
         all.add(base);
         assertEquals("each change makes a different signature", changed.length + 1, all.size());
         // A label can't pass for the one beside it.
-        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false, false, false, false, false),
-                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false, false, false, false, false));
+        assertNotEquals(MainActivity.filterChipsShow("a", false, "b\nfalse", false, "c", false, false, false, false, false, false, false, "d", false),
+                MainActivity.filterChipsShow("a", false, "b", false, "false\nc", false, false, false, false, false, false, false, "d", false));
     }
 
-    /** filterChipsShow with its twelve arguments in an array. */
+    /** filterChipsShow with its fourteen arguments in an array. */
     private static String chipsShow(Object[] a) {
         return MainActivity.filterChipsShow((String) a[0], (boolean) a[1], (String) a[2], (boolean) a[3], (String) a[4],
-                (boolean) a[5], (boolean) a[6], (boolean) a[7], (boolean) a[8], (boolean) a[9], (boolean) a[10], (boolean) a[11]);
+                (boolean) a[5], (boolean) a[6], (boolean) a[7], (boolean) a[8], (boolean) a[9], (boolean) a[10], (boolean) a[11], (String) a[12], (boolean) a[13]);
     }
 }

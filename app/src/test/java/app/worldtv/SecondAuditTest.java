@@ -86,7 +86,7 @@ public class SecondAuditTest {
     /**
      * A row of filters keeps its chips when the same ones stay: turning Prime time on or off, or choosing a
      * category, only lights a chip or changes what it says. All of them were made again each time. They are made
-     * again when one comes or goes: Recently added, Clear, Recent searches, Random.
+     * again when one comes or goes: Quality, Recently added, Clear, Recent searches, Random.
      */
     @Test
     public void aRowOfFiltersKeepsItsChipsWhileTheSameOnesStay() {
@@ -95,16 +95,23 @@ public class SecondAuditTest {
         assertTrue(MainActivity.sameChips(before, chips("🇩🇪 Germany", true, "All categories", false, "All languages", false, true, true, false, true, true, true)));
         assertTrue(MainActivity.sameChips(before, chips("🇫🇷 France", true, "News", true, "French", true, false, true, true, true, true, true)));
         assertTrue(MainActivity.sameChips(before, before));
+        assertTrue("another quality", MainActivity.sameChips(before, chips("🇩🇪 Germany", true, "All categories", false, "All languages", false, false, true, false, true, true, true, "4K", true)));
         // One comes or goes: not the same.
         assertFalse("Recently added went", MainActivity.sameChips(before, chips("🇩🇪 Germany", true, "All categories", false, "All languages", false, false, false, false, true, true, true)));
         assertFalse("Clear went", MainActivity.sameChips(before, chips("All countries", false, "All categories", false, "All languages", false, false, true, false, false, true, true)));
         assertFalse("Recent searches went", MainActivity.sameChips(before, chips("🇩🇪 Germany", true, "All categories", false, "All languages", false, false, true, false, true, false, true)));
+        assertFalse("Quality went, in Radio", MainActivity.sameChips(before, chips("🇩🇪 Germany", true, "All categories", false, "All languages", false, false, true, false, true, true, true, "", false)));
         assertFalse("Random went", MainActivity.sameChips(before, chips("🇩🇪 Germany", true, "All categories", false, "All languages", false, false, true, false, true, true, false)));
     }
 
     private static String chips(String country, boolean countrySet, String category, boolean categorySet, String lang, boolean langSet,
                                 boolean prime, boolean added, boolean addedSet, boolean clear, boolean recent, boolean random) {
-        return MainActivity.filterChipsShow(country, countrySet, category, categorySet, lang, langSet, prime, added, addedSet, clear, recent, random);
+        return chips(country, countrySet, category, categorySet, lang, langSet, prime, added, addedSet, clear, recent, random, "All qualities", false);
+    }
+
+    private static String chips(String country, boolean countrySet, String category, boolean categorySet, String lang, boolean langSet,
+                                boolean prime, boolean added, boolean addedSet, boolean clear, boolean recent, boolean random, String quality, boolean qualitySet) {
+        return MainActivity.filterChipsShow(country, countrySet, category, categorySet, lang, langSet, prime, added, addedSet, clear, recent, random, quality, qualitySet);
     }
 
     /**

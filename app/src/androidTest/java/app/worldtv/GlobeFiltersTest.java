@@ -24,6 +24,159 @@ public class GlobeFiltersTest {
         Reach.startOnTheMenu();
     }
 
+    /** With no filter and no country chosen Radio's globe says how many stations there are, as TV's its channels (review of 2026-12-31: an empty line). */
+    @Test
+    public void radiosGlobeSaysHowManyStationsThereAre() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("the radio countries never loaded", Reach.waitFor(scenario, a -> !((java.util.List<?>) Reach.field(a, "radioCountries")).isEmpty(), 60_000));
+            RadioBrowse radio = Reach.read(scenario, a -> (RadioBrowse) Reach.field(a, "radioBrowse"));
+            String country = radio.country(), genre = radio.genre();
+            try {
+                scenario.onActivity(a -> {
+                    radio.clear();
+                    Reach.call(a, "showGlobe", "US");
+                });
+                assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected() != null
+                        && (boolean) Reach.call(a, "globeShowing"), 30_000));
+                scenario.onActivity(a -> {
+                    Reach.call(a, "chooseGlobeCountry", "*");
+                    String says = ((android.widget.TextView) Reach.field(a, "globeMeta")).getText().toString();
+                    assertTrue("no country: " + says, says.matches("[0-9]{5} stations in all countries")); // some 69,000 of them
+                    Reach.call(a, "hideGlobe");
+                    Reach.call(a, "showRadioCountries", null, false);
+                    assertEquals("Search & browse's All countries", says.substring(0, 5), Reach.choices(a).get(0)[3]);
+                    Reach.call(a, "hideListPicker");
+                });
+            } finally {
+                scenario.onActivity(a -> {
+                    radio.genre(genre);
+                    radio.country(country);
+                    Reach.call(a, "switchMode", false);
+                });
+            }
+        }
+    }
+
+    /**
+     * With Hide streams that failed on and one that did, the directory's number isn't what All countries shows: none is said, on
+     * the card or in the country filter, as for a single country (review of 2026-12-31). TV counts its channels itself.
+     */
+    @Test
+    public void radiosGlobeSaysNoNumberWhileFailedStationsAreHidden() {
+        Runnable set = Reach.keep(Reach.prefs("worldtv"), "set_hideFailed", "set_broadcastLang");
+        Reach.prefs("worldtv").edit().putString("set_hideFailed", "off").putString("set_broadcastLang", "any").commit();
+        Runnable state = Reach.keep(Reach.prefs("worldtv_state"), "radioCountry", "genre.*", "primeOnly");
+        Reach.prefs("worldtv_state").edit().remove("primeOnly").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("the radio countries never loaded", Reach.waitFor(scenario, a -> !((java.util.List<?>) Reach.field(a, "radioCountries")).isEmpty(), 60_000));
+            scenario.onActivity(a -> {
+                android.content.SharedPreferences own = Reach.prefs("worldtv-test-stats");
+                own.edit().clear().commit();
+                Reach.set(a, "stats", new Stats(own));
+                ((RadioBrowse) Reach.field(a, "radioBrowse")).clear();
+                Reach.call(a, "showGlobe", "US");
+            });
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected() != null
+                    && (boolean) Reach.call(a, "globeShowing"), 30_000));
+            scenario.onActivity(a -> {
+                saysHowMany(a, "nothing is hidden", true);
+                Reach.prefs("worldtv").edit().putString("set_hideFailed", "on").commit();
+                saysHowMany(a, "none has failed", true);
+                Channel station = new Channel(true, "failed-station", "A station");
+                station.country = "US";
+                station.sources.add(new Channel.Source("https://example.com/station", null, null, null, null, false));
+                ((Stats) Reach.field(a, "stats")).failed(station);
+                saysHowMany(a, "one that failed is hidden", false);
+                Reach.prefs("worldtv").edit().putString("set_hideFailed", "off").commit();
+                saysHowMany(a, "it is shown again", true);
+                Reach.call(a, "hideGlobe");
+                Reach.call(a, "switchMode", false);
+            });
+        } finally {
+            set.run();
+            state.run();
+        }
+    }
+
+    /** What was added last is all known: with nothing of it for the filters All countries says so too, as every country does (review of 2026-12-31). */
+    @Test
+    public void radiosGlobeSaysNoneWhereNothingNewFitsTheFilters() {
+        Runnable set = Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang", "set_hideFailed");
+        Runnable state = Reach.keep(Reach.prefs("worldtv_state"), "radioCountry", "genre.*", "primeOnly", "addedOnly");
+        Reach.prefs("worldtv").edit().putString("set_broadcastLang", "tlh").remove("set_hideFailed").commit(); // Klingon
+        Reach.prefs("worldtv_state").edit().remove("primeOnly").putString("addedOnly", "on").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("the radio countries never loaded", Reach.waitFor(scenario, a -> !((java.util.List<?>) Reach.field(a, "radioCountries")).isEmpty(), 60_000));
+            scenario.onActivity(a -> ((RadioBrowse) Reach.field(a, "radioBrowse")).clear());
+            assertTrue("what is new never came", Reach.waitFor(scenario, a -> Reach.call(a, "newCounts", "") != null, 60_000));
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "US"));
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 30_000));
+            scenario.onActivity(a -> {
+                Reach.call(a, "chooseGlobeCountry", "*");
+                assertEquals("No stations found.", ((android.widget.TextView) Reach.field(a, "globeMeta")).getText().toString());
+                Reach.call(a, "showGlobeCountries", (Object) null);
+                assertEquals("0", Reach.choices(a).get(0)[3]);
+                Reach.call(a, "hideListPicker");
+                Reach.call(a, "hideGlobe");
+                Reach.call(a, "showRadioCountries", null, false);
+                assertEquals("Search & browse", "0", Reach.choices(a).get(0)[3]);
+                Reach.call(a, "hideListPicker");
+                Reach.call(a, "switchMode", false);
+            });
+        } finally {
+            set.run();
+            state.run();
+        }
+    }
+
+    /** TV knows its numbers: with filters that nothing fits every country is there, all with 0 as in Search & browse, and no Device country. */
+    @Test
+    public void tvsGlobeSaysNoneWhereNothingFitsTheFilters() {
+        Runnable set = Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang");
+        Reach.prefs("worldtv").edit().putString("set_broadcastLang", "any").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showGlobe", "US"));
+            assertTrue("the globe never opened", Reach.waitFor(scenario, a -> ((GlobeView) Reach.field(a, "globe")).selected() != null
+                    && (boolean) Reach.call(a, "globeShowing"), 30_000));
+            scenario.onActivity(a -> {
+                Reach.call(a, "hideGlobe");
+                Reach.prefs("worldtv").edit().putString("set_broadcastLang", "tlh").commit(); // Klingon
+                Reach.call(a, "showGlobe", "US");
+                Reach.call(a, "showGlobeCountries", (Object) null);
+                java.util.List<String[]> items = Reach.choices(a);
+                assertTrue("only " + items.size() + " countries", items.size() > 50);
+                for (String[] i : items) {
+                    assertEquals(i[1], "0", i[3]);
+                    assertTrue("Device country has nothing", !i[0].equals("device"));
+                }
+                Reach.call(a, "hideListPicker");
+                Reach.call(a, "hideGlobe");
+            });
+        } finally {
+            set.run();
+        }
+    }
+
+    private static void saysHowMany(MainActivity a, String when, boolean says) {
+        Reach.call(a, "chooseGlobeCountry", "US");
+        Reach.call(a, "chooseGlobeCountry", "*");
+        String card = ((android.widget.TextView) Reach.field(a, "globeMeta")).getText().toString();
+        assertEquals(when + ", the card: " + card, says, card.matches("[0-9]{5} stations in all countries"));
+        if (!says) assertEquals(when, "", card);
+        Reach.call(a, "showGlobeCountries", (Object) null);
+        String all = Reach.choices(a).get(0)[3];
+        assertEquals(when + ", All countries: " + all, says, all.matches("[0-9]{5}"));
+        if (!says) assertEquals(when, "", all);
+        Reach.call(a, "hideListPicker");
+    }
+
     @Test
     public void aCategoryChosenOnTheGlobeComesWithItsCountry() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {

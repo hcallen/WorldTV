@@ -118,7 +118,7 @@ public class GuideSearchTest {
             assertTrue("never listed", Reach.waitFor(scenario, a -> names(a).equals(want), 5_000));
             assertTrue("the highlight left the box while typing", on(scenario));
             scenario.onActivity(a -> {
-                assertEquals("the number listed", String.valueOf(want.size()), ((TextView) Reach.field(a, "guideCount")).getText().toString());
+                assertEquals("the number listed", I18n.count(want.size(), false), ((TextView) Reach.field(a, "guideCount")).getText().toString());
                 assertTrue("🔍 should be lit", ((View) Reach.field(pill(a), "chip")).isSelected());
                 assertNotNull("no ✕", chip(a, "clear"));
                 assertEquals("the country filter counts what the search leaves", String.valueOf(want.size()), ((List<String[]>) Reach.call(a, "guideCountries")).get(0)[3]);

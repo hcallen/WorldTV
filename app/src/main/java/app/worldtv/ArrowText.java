@@ -73,14 +73,20 @@ final class ArrowText extends TextView {
     }
 
     /**
+     * A line as high whatever it is written in: Japanese, Thai or Arabic letters come from other fonts, whose taller lines moved
+     * all that is under them (owner, 2026-12-30). Before Android 9 every line is as high as its own font's.
+     */
+    static void sameHeight(TextView line) {
+        if (android.os.Build.VERSION.SDK_INT >= 28) line.setFallbackLineSpacing(false);
+    }
+
+    /**
      * A title too long for its space scrolls instead of ending in "…": always (while it can be seen), or, in a
      * list, while its row is highlighted (focus selects the row, and so the title).
      */
     void scroll(boolean always) {
         setSingleLine(true);
-        // As high whatever it is written in: Japanese, Thai or Arabic letters come from other fonts, whose taller lines moved
-        // all that is under them (owner, 2026-12-30). Before Android 9 every line is as high as its own font's.
-        if (android.os.Build.VERSION.SDK_INT >= 28) setFallbackLineSpacing(false);
+        sameHeight(this);
         setEllipsize(TextUtils.TruncateAt.MARQUEE);
         setMarqueeRepeatLimit(MARQUEE_REPEATS);
         setHorizontalFadingEdgeEnabled(true);

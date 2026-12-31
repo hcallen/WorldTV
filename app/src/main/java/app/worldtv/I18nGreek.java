@@ -49,6 +49,10 @@ final class I18nGreek {
         g("How many crash reports to keep before older ones are deleted", "Πόσες αναφορές κατάρρευσης να μένουν πριν διαγραφούν οι παλαιότερες");
         g("Change station", "Αλλαγή σταθμού");
         g("All languages", "Όλες οι γλώσσες");
+        g("All qualities", "Όλες οι ποιότητες");
+        g("1080p or better", "1080p ή καλύτερη");
+        g("720p or better", "720p ή καλύτερη");
+        g("Below 720p", "Κάτω από 720p");
         g("Same as the menus", "Όπως τα μενού");
         g("Remove", "Αφαίρεση");
         g("Remove “%s” from recent searches?", "Αφαίρεση του «%s» από τις πρόσφατες αναζητήσεις;");
@@ -85,6 +89,7 @@ final class I18nGreek {
         g("Busiest day", "Πιο ενεργή ημέρα");
         g("Data used", "Χρήση δεδομένων");
         g("Today", "Σήμερα");
+        g("Yesterday", "Χθες");
         g("This month", "Αυτόν τον μήνα");
         g("Total", "Σύνολο");
         g("Countries you've tuned in to", "Χώρες που έχεις εξερευνήσει");
@@ -162,6 +167,7 @@ final class I18nGreek {
         g("Track %d", "Κομμάτι %d");
         g("Watch up to 4 channels at once", "Δες έως 4 κανάλια ταυτόχρονα");
         g("◀ ▲ ▼ ▶  select stream", "◀ ▲ ▼ ▶  επιλογή ροής");
+        g("◀ ▲ ▼ ▶  change country", "◀ ▲ ▼ ▶  αλλαγή χώρας");
         g("Layout", "Διάταξη");
         g("Grid", "Πλέγμα");
         g("Focus", "Εστίαση");
@@ -251,6 +257,11 @@ final class I18nGreek {
         g("%d channels", "%d κανάλια");
         g("1 station", "1 σταθμός");
         g("%d stations", "%d σταθμοί");
+        g("1 new channel", "1 νέο κανάλι");
+        g("%d new channels", "%d νέα κανάλια");
+        g("1 new station", "1 νέος σταθμός");
+        g("%d new stations", "%d νέοι σταθμοί");
+        g("%s in all countries", "%s σε όλες τις χώρες");
         g("1 country", "1 χώρα");
         g("%d countries", "%d χώρες");
         g("loading more…", "φόρτωση περισσότερων…");
@@ -338,7 +349,9 @@ final class I18nGreek {
         g("Using %s", "Σε χρήση: %s");
         g("%1$s free of %2$s", "%1$s ελεύθερα από %2$s");
         g("%1$s of %2$s", "%1$s από %2$s");
-        g("%1$d of %2$d", "%1$d από %2$d");
+        g("%1$d of %2$d channels", "%1$d από %2$d κανάλια");
+        g("%1$d of %2$d stations", "%1$d από %2$d σταθμούς");
+        g("%1$d of %2$d countries", "%1$d από %2$d χώρες");
         g("%s free", "%s ελεύθερα");
         g("%s down", "%s λήψη");
         g("Load %s", "Φορτίο %s");
@@ -381,6 +394,7 @@ final class I18nGreek {
         g("Menu language", "Γλώσσα μενού");
         g("Language for menus and messages", "Γλώσσα για τα μενού και τα μηνύματα");
         g("Device language", "Γλώσσα συσκευής");
+        g("Device country", "Χώρα συσκευής");
         g("Start-up", "Εκκίνηση");
         g("Opens everything as you left it", "Ανοίγει τα πάντα όπως τα άφησες");
         g("TV - Search & browse", "TV - Εύρεση & περιήγηση");

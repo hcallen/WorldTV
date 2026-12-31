@@ -1,4 +1,4 @@
-# WorldTV
+# <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="" width="40" align="absmiddle"> WorldTV
 
 **Free live TV and radio from around the world, built for TV remotes: Google TV, Android TV and Amazon Fire TV.**
 

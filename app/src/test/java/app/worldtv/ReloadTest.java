@@ -121,6 +121,56 @@ public class ReloadTest {
         return b.toString();
     }
 
+    /**
+     * The stations without a country, the directory's nameless ZZ, have a row of their own, as TV's channels do, from the disk too, and in the
+     * menu's language (owner, 2026-12-31); any other place without a name has none.
+     */
+    @Test
+    public void stationsWithoutACountryHaveARow() throws Exception {
+        serve("/json/countries", new String[]{"[{\"name\":\"Poland\",\"iso_3166_1\":\"PL\",\"stationcount\":4},{\"name\":\"\",\"iso_3166_1\":\"ZZ\",\"stationcount\":3596},"
+                + "{\"name\":\"\",\"iso_3166_1\":\"UN\",\"stationcount\":2},{\"name\":\"France\",\"iso_3166_1\":\"FR\",\"stationcount\":5}]", null, null});
+        serve("/json/stations/bycountrycodeexact/ZZ", new String[]{"[" + station("z1", "Nowhere FM", "pop").replace("\"DE\"", "\"ZZ\"").replace("Germany", "") + "]", null, null});
+        File dir = Fakes.tempDir();
+        String rows = Group.COUNTRY + " FR 🇫🇷  France 5\n" + Group.COUNTRY + " ZZ 🚩  Other / unsorted 3596\n" + Group.COUNTRY + " PL 🇵🇱  Poland 4\n";
+        assertEquals(rows, describeGroups(radio(dir, 60 * 60_000, null).countries()));
+        RadioRepository restarted = radio(dir, 60 * 60_000, null);
+        assertEquals("from the disk", rows, describeGroups(restarted.countries()));
+        assertEquals("asked for once", 1, count(hits, "/json/countries"));
+        try {
+            I18n.set("de");
+            String german = describeGroups(radio(dir, 60 * 60_000, null).countries()); // the app starts anew in another language
+            assertTrue(german, german.contains(" ZZ 🚩  Sonstige / unsortiert 3596\n"));
+        } finally {
+            I18n.set("en");
+        }
+        List<Channel> there = restarted.byCountry("ZZ", added -> true);
+        assertEquals("the row's stations", Collections.singletonList("Nowhere FM"), Fakes.names(there));
+    }
+
+    /**
+     * Countries saved by an older WorldTV are without the row of those that have none: asked for anew at once, not when the lists are due;
+     * with the directory out of reach they still show (owner, 2026-12-31: the row never came on a TV that had them).
+     */
+    @Test
+    public void countriesAnOlderVersionSavedAreAskedForAnew() throws Exception {
+        File dir = Fakes.tempDir();
+        DataFile.write(new File(dir, "countries.bin"), 1, "countries", out -> {
+            out.writeLong(System.currentTimeMillis());
+            out.writeInt(1);
+            out.writeUTF("PL");
+            out.writeUTF("Poland");
+            out.writeInt(4);
+        });
+        String poland = Group.COUNTRY + " PL 🇵🇱  Poland 4\n";
+        assertEquals("out of reach", poland, describeGroups(radio(dir, 60 * 60_000, null).countries()));
+        serve("/json/countries", new String[]{"[{\"name\":\"Poland\",\"iso_3166_1\":\"PL\",\"stationcount\":4},{\"name\":\"\",\"iso_3166_1\":\"ZZ\",\"stationcount\":3596}]", null, null});
+        String both = Group.COUNTRY + " ZZ 🚩  Other / unsorted 3596\n" + poland;
+        assertEquals("asked for anew", both, describeGroups(radio(dir, 60 * 60_000, null).countries()));
+        int asked = count(hits, "/json/countries");
+        assertEquals("from the disk", both, describeGroups(radio(dir, 60 * 60_000, null).countries()));
+        assertEquals("asked for again", asked, count(hits, "/json/countries"));
+    }
+
     /** Only the web's streams can be played: a station has the other address it was given, or isn't listed. */
     @Test
     public void stationsNothingHerePlaysAreLeftOut() throws Exception {
@@ -685,6 +735,64 @@ public class ReloadTest {
             assertEquals(404, expected.code);
         }
         assertEquals("the older copy stays", "[]", Fakes.read(channels));
+    }
+
+    /**
+     * A server that takes the question and never answers is asked for one list, not for each of them after the other
+     * (audit, 2026-12-31: two minutes for the set, with the lists locked). What is on disk stays in use.
+     */
+    @Test
+    public void aServerThatNeverAnswersIsAskedForOneListOnly() throws Exception {
+        File dir = Fakes.tempDir();
+        for (String n : TvRepository.FILES) {
+            File f = new File(dir, n);
+            Files.write(f.toPath(), "[]".getBytes(StandardCharsets.UTF_8));
+            assertTrue(f.setLastModified(1000));
+        }
+        TvRepository.Catalog last = new TvRepository.Catalog();
+        last.all.add(Fakes.channel("one.fr", "Channel One", "https://example.com/one.m3u8"));
+        TvRepository.write(last, new File(dir, "catalog.bin"), TvRepository.signature(dir));
+        TvRepository.maxAgeMs = 24L * 60 * 60_000;
+        int readMs = Http.READ_MS;
+        Http.READ_MS = 300;
+        AtomicInteger asks = new AtomicInteger();
+        java.util.concurrent.ExecutorService each = java.util.concurrent.Executors.newCachedThreadPool();
+        try (ServerSocket silent = TestServer.start(r -> {
+            asks.incrementAndGet();
+            TestServer.pause(3_000);
+            return TestServer.reply(200, "", "[]");
+        }, each)) {
+            assertNull("nothing was had, so nothing is new", new TvRepository().refresh(dir, "http://127.0.0.1:" + silent.getLocalPort() + "/"));
+            assertEquals(1, asks.get());
+            // The next update asks again.
+            new TvRepository().refresh(dir, "http://127.0.0.1:" + silent.getLocalPort() + "/");
+            assertEquals(2, asks.get());
+        } finally {
+            Http.READ_MS = readMs;
+            each.shutdownNow();
+        }
+    }
+
+    /** A list that only trickles in is given up on after its time, and the copy there stays; one that keeps coming is waited for. */
+    @Test
+    public void aDownloadThatTricklesIsGivenUpOn() throws Exception {
+        String body = new String(new char[30_000]).replace('\0', 'x'); // a second and a half from that server
+        int wholeMs = Http.WHOLE_MS, steady = Http.STEADY;
+        File f = new File(Fakes.tempDir(), "list.json");
+        Files.write(f.toPath(), "before".getBytes(StandardCharsets.UTF_8));
+        try (ServerSocket slow = TestServer.slow(r -> TestServer.reply(200, "", body), r -> new Thread(r).start())) {
+            String url = "http://127.0.0.1:" + slow.getLocalPort() + "/list.json";
+            Http.WHOLE_MS = 400;
+            Http.STEADY = 100_000; // five times as fast as it comes
+            assertThrows(Http.TooLong.class, () -> Http.download(url, f, true));
+            assertEquals("before", Fakes.read(f));
+            Http.STEADY = 4_000; // it comes five times as fast
+            assertTrue(Http.download(url, f, true));
+            assertEquals(body, Fakes.read(f));
+        } finally {
+            Http.WHOLE_MS = wholeMs;
+            Http.STEADY = steady;
+        }
     }
 
     @Test

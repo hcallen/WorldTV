@@ -82,6 +82,23 @@ public class PlainErrorDeviceTest {
         }
     }
 
+    /** One that never answers while no name can be looked up is held up by the network, not slow itself (audit, 2026-12-31). */
+    @Test
+    public void aSilentStreamWhileTheLineIsDownIsTheNetworksDoing() throws Exception {
+        Runnable limit = Reach.keep(Reach.prefs("worldtv"), "set_stallSecs");
+        Reach.prefs("worldtv").edit().putString("set_stallSecs", "10").commit();
+        java.util.function.Predicate<String> internet = MainActivity.internet;
+        MainActivity.internet = host -> false;
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            says(scenario, PanePlayers.channel(server, "audit-line-down.us", "Never answers", "never.m3u8"), "Network issues detected.");
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            MainActivity.internet = internet;
+            limit.run();
+        }
+    }
+
     /** The backup stream is tried as soon as it always was, not after all the time a last stream gets (owner, 2026-12-28). */
     @Test
     public void theBackupStreamDoesntWaitForASilentOnesFullTime() throws Exception {

@@ -50,11 +50,10 @@ p{color:var(--muted);margin:0 0 10px;font-size:14px}.desc{margin:0 0 6px}
 .set>div{flex:1;min-width:0;font-weight:700}.set p{margin:2px 0 0;font-size:14px;font-weight:400;line-height:1.45}.set button.plain{flex:none;max-width:50%;margin:0;background:none;border-color:var(--line)}.set button.plain:hover{border-color:var(--acc)}.set .link{flex:none;max-width:50%}
 .set select{flex:none;width:250px;max-width:50%;font-size:16px;text-overflow:ellipsis;padding-right:40px;cursor:pointer;-webkit-appearance:none;appearance:none;background:var(--field) var(--arrow) no-repeat right 14px center/12px 8px}
 input[type=checkbox].sw{-webkit-appearance:none;appearance:none;position:relative;width:44px;height:26px;margin:0;border-radius:8px;background:var(--bar);transition:background .15s}.sw::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:6px;background:var(--text);transition:transform .15s}input[type=checkbox].sw:checked{background:var(--btn)}.sw:checked::after{transform:translateX(18px)}
-.set>.opts{flex:none;max-width:100%}.set.wide{flex-wrap:wrap}.set.wide>div:first-child{flex:1 1 220px}
 .set.many{display:block;margin:0;background:none;border-radius:0}.many summary{display:flex;align-items:center;gap:14px;cursor:pointer;color:var(--text)}.many summary:after{content:'';flex:none;width:12px;height:8px;background:var(--arrow) center/contain no-repeat}.many[open]>summary:after{transform:rotate(180deg)}.many summary>div{flex:1;min-width:0;font-weight:700}.many .count{color:var(--muted)}
 .ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 16px;margin-top:12px}.ticks label{display:flex;align-items:center;gap:8px;font-weight:400;cursor:pointer}.ticks.ordered{display:block;max-width:420px}.ordered>div{display:flex;align-items:center;gap:8px;padding:4px 0}.ordered label{flex:1;min-width:0}.set .ordered button.plain{padding:6px 12px;font-size:12px;line-height:20px}.ordered button:disabled{opacity:.35;cursor:default}
 .opts{display:flex;padding:3px;border:1px solid var(--line);border-radius:11px;background:var(--field)}.opts label{position:relative;cursor:pointer}.opts input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}.opts label{flex:1 0 auto}.opts span{display:block;text-align:center;white-space:nowrap;padding:8px 14px;border-radius:8px;color:var(--muted);font-size:14px;font-weight:700}.opts :checked+span{background:var(--btn);color:var(--text)}.opts :focus-visible+span{box-shadow:0 0 0 2px var(--acc)}
-@media(max-width:560px){.set{gap:16px}.set.one{display:block}.set.one select{width:100%;max-width:100%;margin-top:8px}.opts{margin-top:8px}.opts label{flex:1 1 auto;min-width:0}.opts span{white-space:normal;overflow-wrap:anywhere;padding:8px 6px}}
+@media(max-width:560px){.set{gap:16px}.set.one{display:block}.set.one select{width:100%;max-width:100%;margin-top:8px}.opts label{flex:1 1 auto;min-width:0}.opts span{white-space:normal;overflow-wrap:anywhere;padding:8px 6px}}
 input[type=checkbox],input[type=radio]{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--btn);cursor:pointer}
 .lbl{display:block;margin:14px 0 6px;color:var(--muted);font-size:14px;font-weight:700}.set .lbl{margin:0;color:var(--text);font-size:16px;line-height:24px;font-weight:700}
 input[type=text],input[type=url],select{width:100%;font:inherit;font-size:17px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--text);outline:none}
@@ -72,9 +71,10 @@ details>b{display:block;margin-top:8px}.bad{color:var(--bad)}.dim{color:var(--mu
 .offc{max-width:440px;margin:auto;text-align:center}#lock button{margin:0}.offc h2{font-size:22px;margin:18px 0 6px}.offc ol{text-align:left;color:var(--soft);padding-left:22px;margin:18px 0}.offc li{margin:8px 0}.offc b{color:var(--text)}
 .spin{width:44px;height:44px;margin:0 auto;border-radius:50%;border:4px solid var(--card2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:0 12px}
-.plot{display:flex;gap:8px;margin:14px 0 4px}
+.plot{display:flex;gap:8px;margin:14px 0 10px}
 .scale{display:flex;flex-direction:column;justify-content:space-between;height:144px;margin:-7px 0;font-size:12px;line-height:14px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.chart{flex:1;min-width:0;display:flex;height:130px;border-bottom:1px solid var(--line);background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 25%}
+.bars{flex:1;min-width:0}.axis{display:flex;margin-top:5px;font-size:12px;line-height:14px;color:var(--muted);text-align:center;word-break:keep-all}.axis span{flex:1;min-width:0}.axis .now{color:var(--text)}@media(max-width:560px){.axis{font-size:10px;line-height:12px}}
+.chart{display:flex;height:130px;border-bottom:1px solid var(--line);background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 25%}
 .chart>div{flex:1;min-width:0;display:flex;justify-content:center;align-items:end;padding:0 2px}
 .chart span{width:100%;max-width:22px;min-height:2px;background:var(--card2);border-radius:3px}
 .reading{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
@@ -205,24 +205,27 @@ function card(title,rows,names){ // names: the rows are channels, stations: not 
  for(const [label,value] of rows){
   const row=el('div',undefined,'hrow');row.append(names?own(el('span',label)):el('span',label),el('b',value));box.append(row)}
  return box}
-function chart(title,{bars:series,step},monthly){
+function chart(title,{bars:series,step,last},monthly){
  // Only to read, as in the app (owner, 2026-12-17): the bars can't be chosen; under them, today's (or this month's) time.
- // Beside them, a time scale in the app's steps (owner, 2026-12-17: without one, a bar's height said nothing).
- const box=card(title,[]),plot=el('div',undefined,'plot'),scale=el('div',undefined,'scale'),bars=el('div',undefined,'chart'),reading=el('div',undefined,'reading');
- bars.setAttribute('role','group');bars.setAttribute('aria-label',title);scale.setAttribute('aria-hidden','true');
+ // Under each bar its date or month (owner, 2026-12-31), beside them a time scale in the app's steps (owner, 2026-12-17: without one, a bar's height said nothing).
+ const box=card(title,[]),plot=el('div',undefined,'plot'),scale=el('div',undefined,'scale'),bars=el('div',undefined,'chart'),axis=el('div',undefined,'axis'),side=el('div',undefined,'bars'),reading=el('div',undefined,'reading');
+ bars.setAttribute('role','group');bars.setAttribute('aria-label',title);scale.setAttribute('aria-hidden','true');axis.setAttribute('aria-hidden','true');
  const marks=Math.max(1,Math.ceil(Math.max(...series.map(([a,b])=>a+b))/step)),peak=marks*step;
  for(let i=marks;i>=0;i--){const m=i*step/60000;scale.append(el('span',!m?'0':m%60?duration(i*step):f('{{%d h}}',m/60)))}
  bars.style.backgroundSize='100% '+100/marks+'%';
  const now=monthly?new Date().getMonth():series.length-1;
  series.forEach(([a,b],i)=>{
-  const day=monthly?new Date(2026,i,1).toLocaleDateString(LANG,{month:'short'}):i===13?'{{Today}}':i===12?'{{Yesterday}}':f('{{%d days ago}}',13-i);
+  const date=monthly?new Date(2026,i,1):new Date(last+'T00:00'); // the TV's own date, not this phone's
+  if(!monthly)date.setDate(date.getDate()-(series.length-1-i));
+  const day=date.toLocaleDateString(LANG,monthly?{month:'short'}:{month:'short',day:'numeric'});
+  axis.append(el('span',day.replace('月','月\\u200b'),i===now?'now':'')); // on a phone a date goes over two lines, between month and day
   const col=el('div'),bar=el('span'),tv='{{TV}} '+duration(a),radio='{{Radio}} '+duration(b);
   col.setAttribute('role','img');col.setAttribute('aria-label',day+' · '+tv+' · '+radio);
   bar.style.height=100*(a+b)/peak+'%';
   if(a+b)bar.style.background='linear-gradient(to top,TV_COLOR '+100*a/(a+b)+'%,RADIO_COLOR 0)';
   col.append(bar);bars.append(col);
-  if(i===now)reading.append(el('b',day),el('span',tv),el('span',radio))});
- plot.append(scale,bars);box.append(plot,reading);return box}
+  if(i===now)reading.append(el('b',monthly?day:'{{Today}}'),el('span',tv),el('span',radio))});
+ side.append(bars,axis);plot.append(scale,side);box.append(plot,reading);return box}
 function renderStats(box,d){
  const times=rows=>rows.map(([name,ms])=>[name,duration(ms)]);
  const pair=(a,b)=>{const row=el('div',undefined,'pair');row.append(a,b);box.append(row)};
@@ -299,13 +302,6 @@ function rowNode(r,i){
    row=el('label',undefined,'set');c=el('input',undefined,'sw');c.type='checkbox';c.onchange=()=>set(c.checked?'on':'off');
    sync=()=>{const on=r.now==='on';if(c.checked!==on)c.checked=on};sync();
    const text=el('div',r.title);text.append(about);row.append(text,c)
-  }else if(r.beside){
-   // The TV shows these beside each other too: the one in use on a blue tile (owner, 2026-12-29).
-   row=el('div',undefined,'set one wide');const name=el('b',r.title),text=el('div'),box=el('div',undefined,'opts');name.id=id;text.append(name,about);
-   box.setAttribute('role','radiogroup');box.setAttribute('aria-labelledby',id);
-   const all=r.options.map(o=>{const l=el('label'),b=el('input');b.type='radio';b.name=id;b.value=o[0];b.dataset.id=r.id;b.onchange=()=>set(b.value);l.append(b,el('span',o[1]));box.append(l);return b});
-   sync=()=>{for(const b of all)if(b.checked!==(b.value===r.now))b.checked=b.value===r.now};sync();
-   row.append(text,box);return {node:row,sync,at:()=>all.find(b=>b.checked)||all[0]}
   }else{
    row=el('div',undefined,'set one');c=el('select');c.id=id;for(const o of r.options){const e=el('option',o[1]);e.value=o[0];c.appendChild(e)}c.onchange=()=>{picking=null;return set(c.value)};
    c.onpointerdown=c.onkeydown=()=>{picking=c};c.onblur=()=>{picking=null};

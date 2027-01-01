@@ -71,5 +71,7 @@ public class LineScrollTest {
         assertEquals("waiting at its end, until the next time through", 5000, LineScroll.untilNextMs(9000, OVER, LINE));
         assertEquals("the same in the second time through", 2000, LineScroll.untilNextMs(14_000 + 1000, OVER, LINE));
         assertEquals("never faster than the screen draws", 16, LineScroll.untilNextMs(4000, 4000, 400));
+        assertEquals("two seconds before it sets off, with a longer first wait", 5000, LineScroll.untilNextMs(-2000, OVER, LINE));
+        assertEquals("it stands at its start until then", 0, LineScroll.offset(-2000, OVER, LINE));
     }
 }

@@ -27,7 +27,7 @@ final class LineScroll {
         return START_MS + travelMs(overPx, linePx) + END_MS;
     }
 
-    /** How far up the text is after elapsedMs, 0 to overPx; -1 when it fits, or has gone by PASSES times and rests. */
+    /** How far up the text is after elapsedMs (below 0: before it sets off, at its start), 0 to overPx; -1 when it fits, or has gone by PASSES times and rests. */
     static int offset(long elapsedMs, int overPx, int linePx) {
         if (overPx <= 0) return -1;
         long pass = passMs(overPx, linePx);

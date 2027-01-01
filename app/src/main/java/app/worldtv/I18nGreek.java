@@ -53,6 +53,13 @@ final class I18nGreek {
         g("1080p or better", "1080p ή καλύτερη");
         g("720p or better", "720p ή καλύτερη");
         g("Below 720p", "Κάτω από 720p");
+        g("All countries includes channels without a listed country", "Η επιλογή «Όλες οι χώρες» περιλαμβάνει κανάλια χωρίς δηλωμένη χώρα");
+        g("All countries includes stations without a listed country", "Η επιλογή «Όλες οι χώρες» περιλαμβάνει σταθμούς χωρίς δηλωμένη χώρα");
+        g("All categories includes channels without a listed category", "Η επιλογή «Όλες οι κατηγορίες» περιλαμβάνει κανάλια χωρίς δηλωμένη κατηγορία");
+        g("All categories includes stations without a listed category", "Η επιλογή «Όλες οι κατηγορίες» περιλαμβάνει σταθμούς χωρίς δηλωμένη κατηγορία");
+        g("All languages includes channels without a listed language", "Η επιλογή «Όλες οι γλώσσες» περιλαμβάνει κανάλια χωρίς δηλωμένη γλώσσα");
+        g("All languages includes stations without a listed language", "Η επιλογή «Όλες οι γλώσσες» περιλαμβάνει σταθμούς χωρίς δηλωμένη γλώσσα");
+        g("All qualities includes channels without a listed quality", "Η επιλογή «Όλες οι ποιότητες» περιλαμβάνει κανάλια χωρίς δηλωμένη ποιότητα");
         g("Same as the menus", "Όπως τα μενού");
         g("Remove", "Αφαίρεση");
         g("Remove “%s” from recent searches?", "Αφαίρεση του «%s» από τις πρόσφατες αναζητήσεις;");
@@ -65,6 +72,7 @@ final class I18nGreek {
         g("Other / unsorted", "Άλλα / μη ταξινομημένα");
         g("Program or channel…", "Εκπομπή ή κανάλι…");
         g("Type a name…", "Πληκτρολόγησε όνομα…");
+        g("Now playing", "Παίζει τώρα");
         g("Nothing playing", "Δεν παίζει τίποτα");
         g("Select a channel", "Επίλεξε κανάλι");
         g("Select a station", "Επίλεξε σταθμό");
@@ -183,6 +191,7 @@ final class I18nGreek {
         g("OK  change stream", "OK  αλλαγή ροής");
         g("OK or BACK  ·  close overlay", "OK ή ΠΙΣΩ  ·  κλείσιμο πληροφοριών");
         g("Hold OK  open options", "Κράτα OK  άνοιγμα επιλογών");
+        g("go to %s", "στην καρτέλα %s");
         g("▲ at the top  ·  go to tabs", "▲ στην κορυφή  ·  μετάβαση στις καρτέλες");
         g("Random", "Τυχαία");
         g("BACK  keep streams and go back", "ΠΙΣΩ  διατήρηση ροών και επιστροφή");
@@ -464,6 +473,7 @@ final class I18nGreek {
         g("Updating the channel list…", "Ανανέωση της λίστας καναλιών…");
         g("Updating the stations…", "Ανανέωση των σταθμών…");
         g("Updating channels and stations lists…", "Ανανέωση των λιστών καναλιών και σταθμών…");
+        g("Downloading the latest channel and station lists…", "Λήψη των πιο πρόσφατων λιστών καναλιών και σταθμών…");
         g("Checking for updates…", "Έλεγχος για ενημερώσεις…");
         g("Downloading the update…", "Λήψη της ενημέρωσης…");
         g("Couldn't update the channel list", "Η λίστα καναλιών δεν ανανεώθηκε");
@@ -540,12 +550,14 @@ final class I18nGreek {
         g("Removed %s", "Αφαιρέθηκε: %s");
 
         // ---- On-screen key hints
-        g("OK  ·  next choice", "OK  ·  επόμενη επιλογή");
+        g("BACK  ·  go to globe", "ΠΙΣΩ  ·  μετάβαση στην υδρόγειο");
         g("BACK  ·  close menu", "ΠΙΣΩ  ·  κλείσιμο μενού");
         g("Hold ◀  ·  jump to filters", "Κράτα ◀  ·  μετάβαση στα φίλτρα");
-        g("▶  ·  open full screen", "▶  ·  άνοιγμα πλήρους οθόνης");
-        g("OK or ▶  ·  open full screen", "OK ή ▶  ·  άνοιγμα πλήρους οθόνης");
-        g("OK  ·  open full screen", "OK  ·  άνοιγμα πλήρους οθόνης");
+        g("Hold ◀  ·  jump to search & filters", "Κράτα ◀  ·  μετάβαση σε αναζήτηση και φίλτρα");
+        g("▶  ·  show preview in full screen", "▶  ·  προεπισκόπηση σε πλήρη οθόνη");
+        g("Hold ▶  ·  show preview in full screen", "Κράτα ▶  ·  προεπισκόπηση σε πλήρη οθόνη");
+        g("OK or ▶  ·  show preview in full screen", "OK ή ▶  ·  προεπισκόπηση σε πλήρη οθόνη");
+        g("OK or Hold ▶  ·  show preview in full screen", "OK ή κράτα ▶  ·  προεπισκόπηση σε πλήρη οθόνη");
         g("Hold ◀  ·  jump to group menu", "Κράτα ◀  ·  μετάβαση στο μενού της ομάδας");
 
         // ---- Sorting and captions
@@ -596,7 +608,7 @@ final class I18nGreek {
         g("Over the internet", "Μέσω διαδικτύου");
         g("Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives your radio searches. Streams, logos and song artwork come from their own servers, program guides from GitHub and epg.kanya.io, updates from GitHub. Like any website, they can see your internet address.", "Οι λίστες καναλιών προέρχονται από το iptv-org, το Free-TV και το Famelack (στο GitHub) και το radio-browser.info, που λαμβάνει και τις αναζητήσεις σου για ραδιόφωνο. Οι ροές, τα λογότυπα και τα εξώφυλλα των τραγουδιών έρχονται από τους δικούς τους διακομιστές, οι οδηγοί προγράμματος από το GitHub και το epg.kanya.io και οι ενημερώσεις από το GitHub. Όπως κάθε ιστότοπος, μπορούν να δουν τη διεύθυνσή σου στο διαδίκτυο.");
         g("On your home network", "Στο οικιακό σου δίκτυο");
-        g("While WorldTV is open and the companion website is turned on, any device on this TV's network can use it: see this TV's name, model, Android version and home network address, see stats, change settings, add channels and download backups. If you require a code, only browsers where it was entered can.", "Όσο το WorldTV είναι ανοιχτό και ο συνοδευτικός ιστότοπος ενεργός, κάθε συσκευή στο δίκτυο αυτής της τηλεόρασης μπορεί να τον χρησιμοποιεί: να βλέπει το όνομα, το μοντέλο, την έκδοση Android και τη διεύθυνση αυτής της τηλεόρασης στο οικιακό δίκτυο, καθώς και τα στατιστικά, να αλλάζει ρυθμίσεις, να προσθέτει κανάλια και να κατεβάζει αντίγραφα ασφαλείας. Αν απαιτείς κωδικό, μπορούν μόνο τα προγράμματα περιήγησης όπου έχει εισαχθεί.");
+        g("While WorldTV is open and the companion website is turned on, any device on this TV's network can use it: see this TV's name, model, Android version and home network address, see stats, view and delete diagnostics, change settings, add channels and download backups. If you require a code, only browsers where it was entered can.", "Όσο το WorldTV είναι ανοιχτό και ο συνοδευτικός ιστότοπος ενεργός, κάθε συσκευή στο δίκτυο αυτής της τηλεόρασης μπορεί να τον χρησιμοποιεί: να βλέπει το όνομα, το μοντέλο, την έκδοση Android και τη διεύθυνση αυτής της τηλεόρασης στο οικιακό δίκτυο, καθώς και τα στατιστικά, να βλέπει και να διαγράφει τα διαγνωστικά, να αλλάζει ρυθμίσεις, να προσθέτει κανάλια και να κατεβάζει αντίγραφα ασφαλείας. Αν απαιτείς κωδικό, μπορούν μόνο τα προγράμματα περιήγησης όπου έχει εισαχθεί.");
         g("Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you select Allow on this TV.", "Άλλες τηλεοράσεις στο σπίτι με το WorldTV μπορούν να δουν το όνομα, το μοντέλο και τον αριθμό ομάδων αυτής της τηλεόρασης. Λαμβάνουν ή αντικαθιστούν τη διαμόρφωσή της μόνο αφού επιλέξεις «Να επιτραπεί» σε αυτή την τηλεόραση.");
         g("WorldTV hosts no video or audio", "Το WorldTV δεν φιλοξενεί βίντεο ή ήχο");
         g("It only plays publicly listed streams.", "Παίζει μόνο ροές που είναι δημόσια καταχωρισμένες.");

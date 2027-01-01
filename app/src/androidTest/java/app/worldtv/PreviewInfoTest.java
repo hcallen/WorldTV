@@ -30,9 +30,14 @@ import java.util.List;
 @RunWith(AndroidJUnit4.class)
 public class PreviewInfoTest {
     private Runnable putBack, setting;
+    private java.net.ServerSocket silent;
+    /** Where the channels made up here play from: they go on loading, as the panel tells nothing of one that failed. */
+    private String quiet;
 
     @Before
-    public void keep() {
+    public void keep() throws Exception {
+        silent = PanePlayers.silent();
+        quiet = "http://127.0.0.1:" + silent.getLocalPort() + "/";
         putBack = Reach.keepPlays();
         setting = Reach.keep(Reach.prefs("worldtv"), "set_showWatched");
         Reach.prefs("worldtv").edit().putString("set_showWatched", "on").commit(); // off until chosen
@@ -40,9 +45,10 @@ public class PreviewInfoTest {
     }
 
     @After
-    public void restore() {
+    public void restore() throws Exception {
         setting.run();
         putBack.run();
+        silent.close();
     }
 
     /** Where the lines under the preview are, and how high: what must not change when one of them has more to say. */
@@ -65,7 +71,7 @@ public class PreviewInfoTest {
             Reach.tv(scenario);
             // A channel that never plays: nothing but this test counts for it.
             Channel never = new Channel(false, "preview-info-test", "Preview info test");
-            never.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
+            never.sources.add(new Channel.Source(quiet + "nothing.m3u8", null, null, null, null, false));
             scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(never), 0, false));
             assertTrue("the browse screen isn't showing", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "fullscreen") && settled(a)));
             String[] before = new String[1];
@@ -165,13 +171,15 @@ public class PreviewInfoTest {
      * ending in "…" (owner, 2026-12-23). One that fits shows whole and never moves.
      */
     @Test
-    public void aLongProgramScrollsThreeTimesAndNeverCutsTheKeysUnderIt() {
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+    public void aLongProgramScrollsThreeTimesAndNeverCutsTheKeysUnderIt() throws Exception {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            Channel never = new Channel(false, "preview-info-test", "Preview info test");
-            never.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
-            scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(never), 0, false));
-            assertTrue("the browse screen isn't showing", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "fullscreen") && settled(a)));
+            // It plays all along: once a channel has failed the panel says "Nothing playing" and has no program.
+            Channel plays = PanePlayers.channel(server, "preview-info-test", "Preview info test", "live.m3u8");
+            scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(plays), 0, false));
+            assertTrue("it never played, its keys all there", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "fullscreen")
+                    && (boolean) Reach.call(a, "previewSeen") && settled(a), 30_000));
             scenario.onActivity(a -> assertNull("cut before there is any program", keysCut(a)));
 
             // Far too long: it takes the lines there are, with all its text still there to move to.
@@ -239,7 +247,10 @@ public class PreviewInfoTest {
                 TextView program = (TextView) Reach.field(a, "nowProgram");
                 assertNull(keysCut(a));
                 assertEquals("a program that fits is cut short", 0, program.getLayout().getEllipsisCount(0));
+                PanePlayers.stop(a);
             });
+        } finally {
+            workers.shutdownNow();
         }
     }
 
@@ -321,9 +332,9 @@ public class PreviewInfoTest {
             all.country = "US";
             all.countryName = "United States";
             all.tags = "News, Nature";
-            all.sources.add(new Channel.Source("http://127.0.0.1:9/one.m3u8", null, null, "1080p", "West", true));
+            all.sources.add(new Channel.Source(quiet + "one.m3u8", null, null, "1080p", "West", true));
             Channel bare = new Channel(false, "preview-info-bare", "A name alone");
-            bare.sources.add(new Channel.Source("http://127.0.0.1:9/three.m3u8", null, null, null, null, false));
+            bare.sources.add(new Channel.Source(quiet + "three.m3u8", null, null, null, null, false));
             scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(all), 0, false));
             assertTrue("it never showed", Reach.waitFor(scenario, a -> "Preview info test".contentEquals(((TextView) Reach.field(a, "nowName")).getText()) && settled(a)));
             int[] high = new int[1];
@@ -362,7 +373,7 @@ public class PreviewInfoTest {
             c.country = "US";
             c.countryName = "United States";
             c.tags = "Documentary, Nature";
-            for (String quality : new String[]{"1080p", "720p"}) c.sources.add(new Channel.Source("http://127.0.0.1:9/" + quality + ".m3u8", null, null, quality, null, false));
+            for (String quality : new String[]{"1080p", "720p"}) c.sources.add(new Channel.Source(quiet + quality + ".m3u8", null, null, quality, null, false));
             scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(c), 0, false));
             assertTrue("it never showed", Reach.waitFor(scenario, a -> "Preview badge test".contentEquals(((TextView) Reach.field(a, "nowName")).getText()) && settled(a)));
             ChannelGroups groups = Reach.read(scenario, a -> (ChannelGroups) Reach.field(a, "channelGroups"));
@@ -404,7 +415,7 @@ public class PreviewInfoTest {
             station.country = "US";
             station.countryName = "United States";
             station.tags = "jazz";
-            for (int i = 1; i < 3; i++) station.sources.add(new Channel.Source("http://127.0.0.1:9/" + i + ".mp3", null, null, "MP3 128 kbps", null, false));
+            for (int i = 1; i < 3; i++) station.sources.add(new Channel.Source(quiet + i + ".mp3", null, null, "MP3 128 kbps", null, false));
             scenario.onActivity(a -> {
                 Reach.call(a, "switchMode", true);
                 Reach.call(a, "play", Collections.singletonList(station), 0, false);
@@ -446,7 +457,7 @@ public class PreviewInfoTest {
                     Channel c = new Channel(false, "fit-test", "Fit test");
                     c.country = "QZ"; // no country's, so that it goes by the name given here
                     c.countryName = name.append('i').toString();
-                    c.sources.add(new Channel.Source("http://127.0.0.1:9/a.m3u8", null, null, "1080p", null, false));
+                    c.sources.add(new Channel.Source(quiet + "a.m3u8", null, null, "1080p", null, false));
                     Reach.call(head, "show", c, 0, "");
                     String place = Util.flag("QZ") + " " + name;
                     float needs = meta.getPaint().measureText(place) + 12 * dp
@@ -461,7 +472,7 @@ public class PreviewInfoTest {
                 full.country = "GB";
                 full.countryName = "United Kingdom";
                 full.tags = "Documentary, Entertainment";
-                full.sources.add(new Channel.Source("http://127.0.0.1:9/a.m3u8", null, null, "1080p", null, false));
+                full.sources.add(new Channel.Source(quiet + "a.m3u8", null, null, "1080p", null, false));
                 Reach.call(head, "show", full, 0, "📡 12 / 24  📁");
                 badge.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); // as drawn, with its icons: the emoji they are written as are wider
                 float wide = badge.getMeasuredWidth()
@@ -486,7 +497,7 @@ public class PreviewInfoTest {
                 c.country = "JP";
                 c.countryName = "Japan";
                 c.tags = "Shop"; // told in neither
-                c.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, i == 1 ? "720p" : null, null, false));
+                c.sources.add(new Channel.Source(quiet + "nothing.m3u8", null, null, i == 1 ? "720p" : null, null, false));
                 scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(c), 0, false));
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                 assertTrue(Reach.waitFor(scenario, PreviewInfoTest::settled, 5_000));
@@ -571,7 +582,7 @@ public class PreviewInfoTest {
                         if (lang.equals("auto")) continue;
                         I18n.set(lang);
                         for (String key : new String[]{"Hold OK  ·  add or remove from group",
-                                "◀ ▶ or Hold ▲ ▼  jump by letter", "Hold ◀  ·  jump to filters", "Hold ◀  ·  jump to group menu", "▶  ·  open full screen", "OK or ▶  ·  open full screen", "▲ at the top  ·  go to TV/Radio switch",
+                                "◀ ▶ or Hold ▲ ▼  jump by letter", "Hold ◀  ·  jump to search & filters", "Hold ◀  ·  jump to group menu", "▶  ·  show preview in full screen", "OK or ▶  ·  show preview in full screen", "▲ at the top  ·  go to TV/Radio switch",
                                 "BACK  ·  close menu"}) {
                             String said = I18n.t(key);
                             if (!lang.equals("en") && said.equals(key)) wide.append("\n").append(lang).append(" has no words for ").append(key);
@@ -604,7 +615,7 @@ public class PreviewInfoTest {
             Channel from = new Channel(false, "preview-info-test", "Preview info test");
             from.country = "US";
             from.countryName = "United States";
-            from.sources.add(new Channel.Source("http://127.0.0.1:9/nothing.m3u8", null, null, null, null, false));
+            from.sources.add(new Channel.Source(quiet + "nothing.m3u8", null, null, null, null, false));
             scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(from), 0, false));
             assertTrue("where it is from never showed", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "nowMeta")).getWidth() > 0 && settled(a)
                     && ((TextView) Reach.field(a, "nowMeta")).getText().toString().endsWith("United States")));

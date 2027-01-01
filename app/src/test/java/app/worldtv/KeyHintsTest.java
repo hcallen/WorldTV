@@ -66,15 +66,6 @@ public class KeyHintsTest {
         assertFalse(UiWrites.same(on, new FakeSpanned("On").span(new SwitchSpan(false), 0, 2, EXCLUSIVE)));
     }
 
-    /** Settings' choices beside each other are drawn anew only when another one is chosen (or named differently). */
-    @Test
-    public void choicesAreDrawnAnewOnlyWhenAnotherIsChosen() {
-        FakeSpanned top = new FakeSpanned("Top").span(new ChoicesSpan(new String[]{"Top", "Bottom"}, 0), 0, 3, EXCLUSIVE);
-        assertTrue(UiWrites.same(top, new FakeSpanned("Top").span(new ChoicesSpan(new String[]{"Top", "Bottom"}, 0), 0, 3, EXCLUSIVE)));
-        assertFalse(UiWrites.same(top, new FakeSpanned("Top").span(new ChoicesSpan(new String[]{"Top", "Bottom"}, 1), 0, 3, EXCLUSIVE)));
-        assertFalse(UiWrites.same(top, new FakeSpanned("Top").span(new ChoicesSpan(new String[]{"Top", "Below"}, 0), 0, 3, EXCLUSIVE)));
-    }
-
     /** Another column is another width: the same words with it have to be drawn anew. */
     @Test
     public void aHintInAnotherColumnIsAnotherHint() {

@@ -64,7 +64,7 @@ final class GuideDrawing {
     /**
      * Whether the time line looks different with the time now moved from {@code drawn} (the one last drawn) to
      * {@code now}: when the now line, which stands at whole minutes, moves by a whole pixel or more, comes into view or leaves it, or the time
-     * passes a program's start or end (another program is on).
+     * passes a program's start or end (another program is on), or the program on now, whose block says how long is left, has a minute less.
      *
      * @param width the time line's width in pixels, {@code span} milliseconds wide from {@code from}
      */
@@ -72,6 +72,11 @@ final class GuideDrawing {
         if (drawn == now) return false;
         boolean in = inView(from, span, drawn);
         if (in != inView(from, span, now)) return true;
+        // Later hours in view: the program on now can reach into them, and its block says how long is left.
+        if (!in && now < from && minute(drawn) != minute(now)) {
+            Guide.Program on = Guide.now(programs, now);
+            if (on != null && on.stop > from) return true;
+        }
         // On the time line, worked out in whole numbers: a float's rounding could make a whole pixel a little less.
         if (in ? Math.abs(minute(now) - minute(drawn)) * width >= span : x(from, span, width, drawn) != x(from, span, width, now)) return true;
         return passesProgram(programs, drawn, now);
@@ -100,11 +105,60 @@ final class GuideDrawing {
         return says < 4;
     }
 
+    /** A program's hours: "7:22–7:51 AM", with AM or PM once where both have the same (before the time in some languages); {@code halves}: how those are written. */
+    static String hours(String start, String stop, String[] halves) {
+        for (String half : halves) {
+            if (half.isEmpty()) continue;
+            if (start.endsWith(half) && stop.endsWith(half)) return bare(start.substring(0, start.length() - half.length())) + "–" + stop;
+            if (start.startsWith(half) && stop.startsWith(half)) return start + "–" + bare(stop.substring(half.length()));
+        }
+        return start + "–" + stop;
+    }
+
+    /** Without the spaces at its ends, the narrow and unbreakable ones before "AM" too. */
+    private static String bare(String time) {
+        int from = 0, to = time.length();
+        while (from < to && space(time.charAt(from))) from++;
+        while (to > from && space(time.charAt(to - 1))) to--;
+        return time.substring(from, to);
+    }
+
+    private static boolean space(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
+    /** How wide words are. */
+    interface Wide {
+        float of(String words);
+    }
+
+    /**
+     * What a program's block says of its time (owner, 2026-12-31): its hours, and of the one on now ({@code left} isn't empty) how
+     * long is left too where there is room for both, else that alone. Nothing where that doesn't fit whole.
+     */
+    static String time(String hours, String left, float room, Wide wide) {
+        if (!left.isEmpty()) {
+            String both = hours + Channel.KINDS + left;
+            if (wide.of(both) <= room) return both;
+            hours = left;
+        }
+        return wide.of(hours) <= room ? hours : "";
+    }
+
     /** Whether any program is on the time line {@code span} milliseconds wide from {@code from}. */
     static boolean anyInView(Guide.Program[] programs, long from, long span) {
         if (Guide.now(programs, from) != null) return true;
         Guide.Program next = Guide.next(programs, from);
         return next != null && next.start < from + span;
+    }
+
+    static String timeLeft(Guide.Program p, long now) {
+        return timeLeft((int) ((p.stop - now + 59_999) / 60_000));
+    }
+
+    /** "28 min left", and from an hour on "2 h 39 min left" (owner, 2026-12-30: until then "159 min left"). */
+    static String timeLeft(int min) {
+        return min < 60 ? I18n.f("%d min left", min) : min % 60 == 0 ? I18n.f("%d h left", min / 60) : I18n.f("%d h %d min left", min / 60, min % 60);
     }
 
     /** Where the line for a time stands: at the start of its minute. */

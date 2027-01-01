@@ -50,11 +50,16 @@ final class Fakes {
     /** SharedPreferences kept in memory, for pure JVM unit tests. */
     static class MemoryPrefs implements SharedPreferences {
         boolean failCommit;
+        /** Written, then there is no memory left to go on with. */
+        boolean noMemory;
+        /** There is no memory left to read with. */
+        boolean noMemoryToRead;
         int writes;
         private final Map<String, Object> data = new HashMap<>();
 
         @Override public Map<String, ?> getAll() { return new HashMap<>(data); }
         @Override public String getString(String key, String defValue) {
+            if (noMemoryToRead) throw new OutOfMemoryError("made up");
             Object v = data.get(key);
             return v instanceof String ? (String) v : defValue;
         }
@@ -94,7 +99,7 @@ final class Fakes {
                 @Override public Editor putBoolean(String k, boolean v) { pending.put(k, v); return this; }
                 @Override public Editor remove(String k) { removed.add(k); pending.remove(k); return this; }
                 @Override public Editor clear() { cleared = true; pending.clear(); return this; }
-                @Override public boolean commit() { apply(); return !failCommit; }
+                @Override public boolean commit() { apply(); if (noMemory) throw new OutOfMemoryError("made up"); return !failCommit; }
                 @Override public void apply() {
                     writes++;
                     if (cleared) data.clear();

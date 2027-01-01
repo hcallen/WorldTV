@@ -15,6 +15,8 @@ abstract class LineMover implements Runnable {
     private final View view;
     /** When the text set off, in uptime; -1 before it has. */
     private long from = -1;
+    /** The wait at its start the first time through. */
+    private long first = LineScroll.START_MS;
 
     LineMover(View view) {
         this.view = view;
@@ -28,6 +30,10 @@ abstract class LineMover implements Runnable {
 
     /** Back at its start for good: it fits (tooLong false), or has gone by as often as it does. */
     void rests(boolean tooLong) {
+    }
+
+    void waitsFirst(long ms) {
+        first = ms;
     }
 
     /** From its start again, if it is in sight. */
@@ -52,7 +58,7 @@ abstract class LineMover implements Runnable {
             return;
         }
         long now = SystemClock.uptimeMillis();
-        if (from < 0) from = now;
+        if (from < 0) from = now + first - LineScroll.START_MS; // still to come with a longer wait: LineScroll stands at the start until then
         int at = LineScroll.offset(now - from, over, line());
         if (at < 0) {
             if (view.getScrollY() != 0) view.scrollTo(0, 0);

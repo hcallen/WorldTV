@@ -13,7 +13,13 @@ final class Http {
     /** The most of a text reply (a list from the radio directory, a release's details) that is read. */
     private static final int MAX_TEXT_BYTES = 20 * 1024 * 1024;
     /** How long a download waits to connect, and for each part of the reply, unless it says otherwise. */
-    private static final int CONNECT_MS = 15000, READ_MS = 30000;
+    static int CONNECT_MS = 15000, READ_MS = 30000;
+
+    /**
+     * How long a whole download may take, unless it comes at STEADY bytes a second or more: a server that sends a
+     * little now and then would keep it going without end (audit, 2026-12-31).
+     */
+    static int WHOLE_MS = 60_000, STEADY = 4_000;
 
     private Http() {}
 
@@ -154,6 +160,45 @@ final class Http {
     static boolean isUnreachable(IOException e) {
         return e instanceof java.net.UnknownHostException || e instanceof java.net.SocketTimeoutException
                 || e instanceof java.net.ConnectException || e instanceof java.net.NoRouteToHostException;
+    }
+
+    /** Whether a server takes a connection now; nothing is sent to it. Its name's lookup can take half a minute and more without an answer. */
+    static boolean answers(String host, int port) {
+        java.net.InetAddress[] all;
+        try {
+            all = java.net.InetAddress.getAllByName(host);
+        } catch (java.net.UnknownHostException | RuntimeException e) {
+            return false;
+        }
+        // One of each kind: a network can offer IPv6 that leads nowhere, or have nothing else.
+        for (boolean six : new boolean[]{false, true}) {
+            for (java.net.InetAddress a : all) {
+                if (a instanceof java.net.Inet6Address != six) continue;
+                try (java.net.Socket socket = new java.net.Socket()) {
+                    socket.connect(new java.net.InetSocketAddress(a, port), 1_500);
+                    return true;
+                } catch (IOException | RuntimeException e) {
+                    break;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a server is within the home network, which is reached without the internet.
+     *
+     * @param lookUp whether a name may be looked up, which can take long; else only an address in numbers is at home
+     */
+    static boolean isAtHome(String host, boolean lookUp) {
+        if (!lookUp && host.indexOf(':') < 0 && !host.matches("[0-9]+(\\.[0-9]+){3}") || host.isEmpty()) return false;
+        try {
+            java.net.InetAddress a = java.net.InetAddress.getByName(host);
+            return a.isSiteLocalAddress() || a.isLoopbackAddress() || a.isLinkLocalAddress()
+                    || a instanceof java.net.Inet6Address && (a.getAddress()[0] & 0xFE) == 0xFC; // a home's own IPv6
+        } catch (java.net.UnknownHostException | RuntimeException e) {
+            return false;
+        }
     }
 
     /** Whether it is a link to the web: http:// or https://, in any case. */
@@ -332,7 +377,9 @@ final class Http {
 
     private static boolean download(String url, File dest, boolean allowHttp, long maxBytes, boolean ifChanged,
                                     boolean remember) throws IOException {
-        return get(url, allowHttp, dest, ifChanged, remember, in -> {
+        long start = System.nanoTime();
+        return get(url, allowHttp, dest, ifChanged, remember, reply -> {
+            InputStream in = within(reply, start, WHOLE_MS, STEADY);
             Util.writeAtomically(dest, out -> Util.copy(in, out, maxBytes));
             return Boolean.TRUE;
         }) != null;

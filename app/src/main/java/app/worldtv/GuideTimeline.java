@@ -8,6 +8,7 @@ import android.text.TextUtils;
 import android.view.View;
 
 import java.text.DateFormat;
+import java.text.SimpleDateFormat;
 import java.util.Date;
 
 /**
@@ -23,9 +24,11 @@ final class GuideTimeline extends View {
 
     private final boolean header;
     private final DateFormat clock;
+    /** How the clock writes AM and PM, asked once: it copies all its words for each answer. */
+    private final String[] halves;
     private final float dp;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final TextPaint title = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint title = new TextPaint(Paint.ANTI_ALIAS_FLAG), time = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Date date = new Date();
     /** How often the clock's format or time zone changed, and the change the times kept here were written after. */
     private static int clockChanges;
@@ -37,22 +40,24 @@ final class GuideTimeline extends View {
     /** The times last drawn: a new time is drawn only when it looks different (see {@link #times}). */
     private long shownFrom = Long.MIN_VALUE, shownNow, shownCursor;
     /**
-     * Each program's title, shortened to fit its block: worked out again only when its room changes. Its times aren't
-     * said in the block: the times above tell them, and the highlighted one's details do (owner, 2026-12-29).
+     * Each program's title, shortened to fit its block, and its hours under it (owner, 2026-12-31): worked out again only when
+     * its room changes.
      */
-    private final GuideDrawing titles = new GuideDrawing(), gap = new GuideDrawing(),
+    private final GuideDrawing titles = new GuideDrawing(), hours = new GuideDrawing(), gap = new GuideDrawing(),
             times = new GuideDrawing();
     private final GuideDrawing.Fit fitTitle = (i, room) -> fit(programs[i].title, title, room),
-            fitGap = (i, room) -> fit(message, small, room);
+            fitHours = (i, room) -> timeIn(programs[i], room), fitGap = (i, room) -> fit(message, small, room);
 
     GuideTimeline(Context context, boolean header, DateFormat clock) {
         super(context);
         this.header = header;
         this.clock = clock;
+        halves = clock instanceof SimpleDateFormat ? ((SimpleDateFormat) clock).getDateFormatSymbols().getAmPmStrings() : new String[0];
         dp = getResources().getDisplayMetrics().density;
         float sp = getResources().getDisplayMetrics().scaledDensity;
         title.setColor(TEXT);
         title.setTextSize(14 * sp);
+        time.setTextSize(12 * sp);
         small.setColor(MUTED);
         small.setTextSize(11 * sp);
         line.setStyle(Paint.Style.STROKE);
@@ -72,6 +77,8 @@ final class GuideTimeline extends View {
         if (programs == p && this.message.equals(message)) return;
         if (programs != p) {
             titles.forget();
+            hours.forget();
+            leftOf = null;
         }
         programs = p;
         this.message = message;
@@ -113,14 +120,19 @@ final class GuideTimeline extends View {
     /**
      * The line for the time now down a row, under these words: there it is only a trace of itself, as it would look like a
      * stroke through them, being nearly as light (owner, 2026-12-30, the Guide's titles "Police Inter|ceptors").
+     *
+     * @param under the second line, a program's time; empty without one
      */
-    private void drawNowUnder(Canvas c, String words, float at, TextPaint paint) {
+    private void drawNowUnder(Canvas c, String words, String under, float at, TextPaint paint) {
         if (!nowInView()) return;
-        if (words == null || !GuideDrawing.nowCrosses(nowLeft(), at, at + paint.measureText(words), dp)) {
+        boolean first = words != null && GuideDrawing.nowCrosses(nowLeft(), at, at + paint.measureText(words), dp),
+                second = !under.isEmpty() && GuideDrawing.nowCrosses(nowLeft(), at, at + time.measureText(under), dp);
+        if (!first && !second) {
             drawNowBetween(c, 0, 0, getHeight());
             return;
         }
-        float base = middle(paint), top = base + paint.ascent(), bottom = base + paint.descent();
+        float base = under.isEmpty() ? middle(paint) : titleOver(), top = first ? base + paint.ascent() : timeUnder() + time.ascent(),
+                bottom = second ? timeUnder() + time.descent() : base + paint.descent();
         drawNowBetween(c, 0, 0, top);
         drawNowBetween(c, 0, bottom, getHeight());
         fill.setColor(NOW_FAINT);
@@ -155,6 +167,8 @@ final class GuideTimeline extends View {
         if (writtenAfter != clockChanges) {
             writtenAfter = clockChanges;
             times.forget();
+            hours.forget();
+            leftOf = null;
         }
         shownFrom = from;
         shownNow = now;
@@ -199,16 +213,22 @@ final class GuideTimeline extends View {
         if (drawn) {
             Guide.Program on = Guide.now(programs, GuideDrawing.minute(now)); // the one the line stands on, which one that began since isn't
             int i = on == null ? -1 : java.util.Arrays.asList(programs).indexOf(on);
-            drawNowUnder(c, i < 0 ? null : titleShown(i, on == at), i < 0 ? 0 : titleAt(on), title);
+            String onSays = i < 0 ? null : titleShown(i, on == at);
+            drawNowUnder(c, onSays, onSays == null ? "" : timeShown(i), i < 0 ? 0 : titleAt(on), title);
             for (i = 0; i < programs.length; i++) {
                 Guide.Program p = programs[i];
                 if (p.start >= from + SPAN) break;
                 String words = p.stop > from ? titleShown(i, p == at) : null;
-                if (words != null) c.drawText(words, titleAt(p), middle(title), title);
+                if (words == null) continue;
+                String when = timeShown(i);
+                c.drawText(words, titleAt(p), when.isEmpty() ? middle(title) : titleOver(), title);
+                if (when.isEmpty()) continue;
+                time.setColor(p == at ? Palette.GLOW_NOTE : MUTED);
+                c.drawText(when, titleAt(p), timeUnder(), time);
             }
         } else {
             String words = gap.fitted(message, 1, 0, getWidth() - 16 * dp, fitGap);
-            drawNowUnder(c, words, 8 * dp, small);
+            drawNowUnder(c, words, "", 8 * dp, small);
             c.drawText(words, 8 * dp, middle(small), small);
         }
     }
@@ -217,6 +237,17 @@ final class GuideTimeline extends View {
     private float middle(Paint words) {
         return getHeight() / 2f - (words.ascent() + words.descent()) / 2;
     }
+
+    /** Where a title is written over its program's time: the two lines, LINES_GAP apart, stand in the middle of the row's height. */
+    private float titleOver() {
+        return (getHeight() - (title.descent() - title.ascent()) - LINES_GAP * dp - (time.descent() - time.ascent())) / 2 - title.ascent();
+    }
+
+    private float timeUnder() {
+        return titleOver() + title.descent() + LINES_GAP * dp - time.ascent();
+    }
+
+    private static final int LINES_GAP = 2;
 
     /** A block as wide as its program is long, in the color set; the highlighted one with its edge. */
     private void block(Canvas c, float l, float r, boolean edge) {
@@ -229,10 +260,66 @@ final class GuideTimeline extends View {
     /** What a program's block says: as much of its title as fits, or nothing where that would be a stub, but in the highlighted one. */
     private String titleShown(int i, boolean highlighted) {
         Guide.Program p = programs[i];
-        float room = x(p.stop) - 2 * dp - x(p.start) - 16 * dp;
+        float room = room(p);
         if (room < 14 * dp) return null;
         String words = titles.fitted(programs, programs.length, i, room, fitTitle);
         return highlighted || !GuideDrawing.stub(p.title, words) ? words : null;
+    }
+
+    /** The room for words in a program's block. */
+    private float room(Guide.Program p) {
+        return x(p.stop) - 2 * dp - x(p.start) - 16 * dp;
+    }
+
+    /** How long is left of the program on now, as last worked out, and what that was for: it changes by the minute. */
+    private Guide.Program leftOf;
+    private long leftAt;
+    private float leftRoom;
+    private String leftSays;
+
+    /** What a program's block says under its title. */
+    private String timeShown(int i) {
+        Guide.Program p = programs[i];
+        float room = room(p);
+        if (!onNow(p)) return hours.fitted(programs, programs.length, i, room, fitHours);
+        long minute = GuideDrawing.minute(now);
+        if (leftOf != p || leftAt != minute || leftRoom != room) {
+            leftSays = timeIn(p, room);
+            leftOf = p;
+            leftAt = minute;
+            leftRoom = room;
+        }
+        return leftSays;
+    }
+
+    private boolean onNow(Guide.Program p) {
+        return p.start <= now && p.stop > now;
+    }
+
+    private String timeIn(Guide.Program p, float room) {
+        return GuideDrawing.time(hours(p), left(p), room, time::measureText);
+    }
+
+    /** By the minute the line stands at, when the row is drawn again. */
+    private String left(Guide.Program p) {
+        return onNow(p) ? GuideDrawing.timeLeft(p, GuideDrawing.minute(now)) : "";
+    }
+
+    private String hours(Guide.Program p) {
+        return GuideDrawing.hours(clock(p.start), clock(p.stop), halves);
+    }
+
+    /**
+     * Whether a program's block, in a row as wide as this one, has room to say when it is on: a short one doesn't, nor one out of view.
+     * Most do, so that is said until the width is known.
+     */
+    boolean tellsTime(Guide.Program p) {
+        return getWidth() == 0 || !timeIn(p, room(p)).isEmpty();
+    }
+
+    /** All a block would say of a program's time. */
+    String time(Guide.Program p) {
+        return timeIn(p, Float.MAX_VALUE);
     }
 
     private float titleAt(Guide.Program p) {

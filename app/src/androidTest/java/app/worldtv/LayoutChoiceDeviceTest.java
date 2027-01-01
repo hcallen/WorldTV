@@ -197,6 +197,20 @@ public class LayoutChoiceDeviceTest {
         }
     }
 
+    private static final String CAPTIONS = "💬  Closed captions", SIZE = "💬  Caption size", PLACEMENT = "📍  Caption placement",
+            HEALTH = "📊  Stream health", CORNER = "📍  Stream health position";
+
+    /** As if the stream had shown captions: the options have the rows about them only then. */
+    private static void seesCaptions(MainActivity a) {
+        Reach.set(Reach.call(a, "active"), "cuesSeen", true);
+    }
+
+    /** Whether the row under this one in the options is that one. */
+    private static boolean below(MainActivity a, String row, String under) {
+        List<String> titles = Reach.optionTitles(a);
+        return titles.indexOf(row) >= 0 && titles.indexOf(under) == titles.indexOf(row) + 1;
+    }
+
     /**
      * Where captions go is a position too (owner, 2026-12-28: "all of the options that have to do with positions
      * have icons in front of the options"): Top, Middle and Bottom each have their icon in the options pop-up's
@@ -210,26 +224,30 @@ public class LayoutChoiceDeviceTest {
             Reach.tv(scenario);
             Reach.playFullScreen(scenario, 1);
             scenario.onActivity(a -> {
+                seesCaptions(a);
                 Reach.call(a, "showQuickMenu");
-                Reach.call(a, "showCaptionMenu", 0);
-                assertEquals("no looks while captions are off (owner, 2026-12-29)", java.util.Collections.singletonList("Show captions"), Reach.optionTitles(a));
-                Reach.optionRow(a, "Show captions").performClick();
-                assertEquals(Arrays.asList("Show captions", "Caption size", "Caption placement"), Reach.optionTitles(a));
-                assertEquals("▄  Bottom", Reach.optionText(Reach.optionRow(a, "Caption placement"), 1));
-                assertEquals("a size has no icon", "100%", Reach.optionText(Reach.optionRow(a, "Caption size"), 1));
-                Reach.optionRow(a, "Caption placement").requestFocus();
-                Reach.optionRow(a, "Caption placement").performClick();
+                assertEquals("no looks while captions are off (owner, 2026-12-29)", 0, Reach.optionTitles(a).stream().filter(t -> t.contains("Caption ")).count());
+                Reach.optionRow(a, CAPTIONS).requestFocus();
+                Reach.optionRow(a, CAPTIONS).performClick(); // right there, their looks below (owner, 2026-12-31)
+                int at = Reach.optionTitles(a).indexOf(CAPTIONS);
+                assertEquals(Arrays.asList(CAPTIONS, SIZE, PLACEMENT), Reach.optionTitles(a).subList(at, at + 3));
+                assertEquals("On", Reach.optionText(Reach.optionRow(a, CAPTIONS), 1));
+                assertSame("the highlight stays on it", Reach.optionRow(a, CAPTIONS), a.getCurrentFocus());
+                assertEquals("▄  Bottom", Reach.optionText(Reach.optionRow(a, PLACEMENT), 1));
+                assertEquals("a size has no icon", "100%", Reach.optionText(Reach.optionRow(a, SIZE), 1));
+                Reach.optionRow(a, PLACEMENT).requestFocus();
+                Reach.optionRow(a, PLACEMENT).performClick();
                 assertEquals(Arrays.asList("▀  Top", "▬  Middle", "▄  Bottom"), Reach.optionTitles(a));
                 assertSame("the list starts on the place in use", Reach.optionRow(a, "▄  Bottom"), a.getCurrentFocus());
                 Reach.optionRow(a, "▀  Top").performClick();
-                assertEquals("back in the captions' rows, with the new place", "▀  Top", Reach.optionText(Reach.optionRow(a, "Caption placement"), 1));
+                assertEquals("back in the options, with the new place", "▀  Top", Reach.optionText(Reach.optionRow(a, PLACEMENT), 1));
                 assertEquals("top", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_captionPosition", ""));
                 Reach.call(a, "hideQuickMenu");
             });
             Reach.exitFullScreen(scenario);
             scenario.onActivity(a -> {
                 Reach.call(a, "showSettings");
-                assertTrue("Settings' row should show Top in use, beside the other places", Reach.showsInUse((View) Reach.field(a, "root"), "Top"));
+                assertEquals("▀  Top  ›", Reach.settingSays(a, "Caption placement"));
             });
             String site = Reach.read(scenario, a -> String.valueOf(Reach.call(Reach.field(a, "settingsModel"), "json")));
             assertTrue(site, site.contains("[\"top\",\"Top\"]") && site.contains("[\"center\",\"Middle\"]") && site.contains("[\"bottom\",\"Bottom\"]"));
@@ -254,48 +272,48 @@ public class LayoutChoiceDeviceTest {
                 Reach.playFullScreen(scenario, 1);
                 scenario.onActivity(a -> {
                     Reach.call(a, "showQuickMenu");
-                    Reach.call(a, "showHealthMenu", 0);
-                    assertEquals("◳  Top right", Reach.optionText(Reach.optionRow(a, "Stream health position"), 1));
-                    Reach.optionRow(a, "Stream health position").requestFocus();
-                    Reach.call(a, "chooseHealthCorner");
+                    assertTrue(Reach.optionTitles(a).toString(), below(a, HEALTH, CORNER));
+                    assertEquals("◳  Top right", Reach.optionText(Reach.optionRow(a, CORNER), 1));
+                    Reach.optionRow(a, CORNER).requestFocus();
+                    Reach.optionRow(a, CORNER).performClick();
                     assertEquals(Arrays.asList("◰  Top left", "◳  Top right", "◱  Bottom left", "◲  Bottom right"), Reach.optionTitles(a));
                     assertSame("the list starts on the corner in use", Reach.optionRow(a, "◳  Top right"), a.getCurrentFocus());
                     Reach.optionRow(a, "◱  Bottom left").performClick();
-                    assertEquals("back in stream health's rows, with the new corner", "◱  Bottom left", Reach.optionText(Reach.optionRow(a, "Stream health position"), 1));
+                    assertEquals("back in the options, with the new corner", "◱  Bottom left", Reach.optionText(Reach.optionRow(a, CORNER), 1));
                     assertEquals("bottom-left", ((SharedPreferences) Reach.field(a, "prefs")).getString("set_healthCorner", ""));
-                    // Turned off and on again on the website, with these rows open.
+                    assertSame(Reach.optionRow(a, CORNER), a.getCurrentFocus());
+                    // Turned off and on again on the website, with the highlight on its position: that goes to the tile's own row.
                     SettingsModel site = (SettingsModel) Reach.field(a, "settingsModel");
                     site.set("health", "off");
-                    assertEquals(java.util.Collections.singletonList("Stream health"), Reach.optionTitles(a));
-                    assertEquals("Off", Reach.optionText(Reach.optionRow(a, "Stream health"), 1));
-                    assertSame("the highlight is lost", Reach.optionRow(a, "Stream health"), a.getCurrentFocus());
+                    assertFalse(Reach.optionTitles(a).contains(CORNER));
+                    assertEquals("Off", Reach.optionText(Reach.optionRow(a, HEALTH), 1));
+                    assertSame("the highlight is lost", Reach.optionRow(a, HEALTH), a.getCurrentFocus());
                     site.set("health", "on");
-                    assertEquals(Arrays.asList("Stream health", "Stream health position"), Reach.optionTitles(a));
+                    assertTrue(below(a, HEALTH, CORNER));
+                    site.set("healthCorner", "top-left");
+                    assertEquals("another corner chosen there", "◰  Top left", Reach.optionText(Reach.optionRow(a, CORNER), 1));
                     // Another setting changed there leaves these rows alone (audit of 2026-12-29).
-                    View row = Reach.optionRow(a, "Stream health position");
+                    View row = Reach.optionRow(a, CORNER);
                     String zap = ((SharedPreferences) Reach.field(a, "prefs")).getString("set_skipBrokenZap", "on");
                     site.set("skipBrokenZap", zap.equals("on") ? "off" : "on");
                     site.set("skipBrokenZap", zap);
-                    assertSame("made again for a setting they don't show", row, Reach.optionRow(a, "Stream health position"));
-                    // The list of corners is open when the tile is hidden there: back to its rows (the same audit).
+                    assertSame("made again for a setting they don't show", row, Reach.optionRow(a, CORNER));
+                    // The list of corners is open when the tile is hidden there: back to the options (the same audit).
                     row.requestFocus();
                     row.performClick();
                     assertEquals(4, Reach.optionTitles(a).size());
+                    site.set("captions", "off"); // not what the list is about: it stays
+                    assertEquals(4, Reach.optionTitles(a).size());
                     site.set("health", "off");
-                    assertEquals(java.util.Collections.singletonList("Stream health"), Reach.optionTitles(a));
-                    assertSame(Reach.optionRow(a, "Stream health"), a.getCurrentFocus());
-                    // And the options' own row says what was changed there.
-                    Reach.call(a, "backFromQuickMenu");
-                    assertEquals("Off", Reach.optionText(Reach.optionRow(a, "📊  Stream health"), 1));
-                    site.set("health", "on");
-                    assertEquals("On", Reach.optionText(Reach.optionRow(a, "📊  Stream health"), 1));
-                    // Placement has the highlight when captions are turned off there: it goes to Show captions.
+                    assertSame(Reach.optionRow(a, HEALTH), a.getCurrentFocus());
+                    assertFalse(Reach.optionTitles(a).contains(CORNER));
+                    // Placement has the highlight when captions are turned off there: it goes to Closed captions.
+                    seesCaptions(a);
                     site.set("captions", "on");
-                    Reach.call(a, "showCaptionMenu", 2);
-                    assertSame(Reach.optionRow(a, "Caption placement"), a.getCurrentFocus());
+                    Reach.optionRow(a, PLACEMENT).requestFocus();
                     site.set("captions", "off");
-                    assertEquals(java.util.Collections.singletonList("Show captions"), Reach.optionTitles(a));
-                    assertSame(Reach.optionRow(a, "Show captions"), a.getCurrentFocus());
+                    assertFalse(Reach.optionTitles(a).contains(PLACEMENT));
+                    assertSame(Reach.optionRow(a, CAPTIONS), a.getCurrentFocus());
                     // Changed under an update's offer with another TV's question over that: each keeps the highlight
                     // until it closes, and then the rows say it (review of the same day).
                     Reach.set(a, "updateRelease", Reach.release("2999.1.1", "Test"));
@@ -309,14 +327,15 @@ public class LayoutChoiceDeviceTest {
                     Reach.call(a, "hideSyncQuestion", (Object) null);
                     assertSame("the offer lost the highlight", offer, a.getCurrentFocus());
                     Reach.call(a, "hideUpdatePopup");
-                    assertEquals(Arrays.asList("Show captions", "Caption size", "Caption placement"), Reach.optionTitles(a));
-                    assertSame(Reach.optionRow(a, "Show captions"), a.getCurrentFocus());
+                    assertTrue(below(a, CAPTIONS, SIZE) && below(a, SIZE, PLACEMENT));
+                    assertSame(Reach.optionRow(a, CAPTIONS), a.getCurrentFocus());
                     Reach.call(a, "hideQuickMenu");
                 });
                 Reach.exitFullScreen(scenario);
                 scenario.onActivity(a -> {
+                    ((SettingsModel) Reach.field(a, "settingsModel")).set("health", "on"); // its position is only there then, on the website too
                     Reach.call(a, "showSettings");
-                    assertTrue("Settings' row should show Bottom left in use, beside the other places", Reach.showsInUse((View) Reach.field(a, "root"), "Bottom left"));
+                    assertEquals("the corner chosen last", "◰  Top left  ›", Reach.settingSays(a, "Stream health position"));
                 });
                 // The website's list of choices is the browser's own: names alone, which it can show.
                 String site = Reach.read(scenario, a -> String.valueOf(Reach.call(Reach.field(a, "settingsModel"), "json")));

@@ -158,17 +158,16 @@ public class MenuTextsTest {
         Map<String, String[]> out = new TreeMap<>();
         for (String category : new String[]{"arrange: n", "arrange: cat", "arrange: e.getKey", "savedCategory: en"}) out.put(category, I18n.CATEGORIES);
         for (String genre : new String[]{"categoryLabel: g", "radioGenreItems: genre"}) out.put(genre, genres.toArray(new String[0]));
-        for (String corner : new String[]{"readingsSettings: StreamHealth.CORNER_NAMES", "chooseCorner: name", "showReadingsMenu: StreamHealth.cornerName"}) {
+        for (String corner : new String[]{"readingsSettings: StreamHealth.CORNER_NAMES", "chooseCorner: name", "addReadingsRows: StreamHealth.cornerName"}) {
             out.put(corner, StreamHealth.CORNER_NAMES);
         }
-        out.put("showSettingsKeys: okOnSetting", new String[]{"OK  ·  next choice"});
         List<String> deviceStates = new ArrayList<>(), heats = new ArrayList<>();
         for (DeviceStatus.State state : DeviceStatus.State.values()) deviceStates.add(state.label);
         for (int thermal = 0; thermal <= 6; thermal++) if (!heats.contains(DeviceStatus.heat(thermal))) heats.add(DeviceStatus.heat(thermal));
         out.put("sampleDevice: device.state.label", deviceStates.toArray(new String[0]));
         out.put("sample: heat", heats.toArray(new String[0]));
-        for (String label : new String[]{"captionSettings: c.labels", "showCaptionMenu: c.labels", "showCaptionMenu: label"}) out.put(label, captions.toArray(new String[0]));
-        for (String title : new String[]{"captionSettings: c.title", "showCaptionMenu: c.title"}) out.put(title, titles.toArray(new String[0]));
+        for (String label : new String[]{"captionSettings: c.labels", "addCaptionRows: c.labels", "addCaptionRows: label"}) out.put(label, captions.toArray(new String[0]));
+        for (String title : new String[]{"captionSettings: c.title", "captionRow: c.title"}) out.put(title, titles.toArray(new String[0]));
         List<String> sections = new ArrayList<>();
         for (String[] section : MainActivity.SETTINGS_ICONS) sections.add(section[0]);
         List<String> details = new ArrayList<>(), pages = new ArrayList<>(), abouts = new ArrayList<>();
@@ -193,6 +192,8 @@ public class MenuTextsTest {
         out.put("browsingSettings: primeTimes", new String[0]); // times of day, written as in the menu language
         for (String sync : new String[]{"showSync: TvSync.VPN_ON", "startSync: TvSync.VPN_ON"}) out.put(sync, new String[]{TvSync.VPN_ON});
         for (String row : new String[]{"fillOptions: TRACK_ROWS", "tracksChanged: TRACK_ROWS"}) out.put(row, MainActivity.TRACK_ROWS);
+        String[] fullHints = {MainActivity.FULL_HERE, MainActivity.FULL_PLAYING};
+        for (String full : new String[]{"fitGuide: FULL_HERE", "fitGuide: FULL_PLAYING", "showGuideKeys: guideFullHint", "guideRowKeys: full"}) out.put(full, fullHints);
         Set<String> layouts = new java.util.TreeSet<>(Arrays.asList(MultiLayout.choices(2)));
         layouts.addAll(Arrays.asList(MultiLayout.choices(4)));
         for (String layout : new String[]{"chooseLayout: name", "fillOptions: multiLayout.name"}) out.put(layout, layouts.toArray(new String[0]));
@@ -718,6 +719,31 @@ public class MenuTextsTest {
             }
             I18n.set("de");
             assertEquals("3 von 30002 Sendern", I18n.f("%1$d of %2$d channels", 3, 30002));
+        } finally {
+            I18n.set("en");
+        }
+    }
+
+    /** Every filter's list says that its first choice has what the lists don't tell this of (owner, 2026-12-31), by that choice's own name, in every language. */
+    @Test
+    public void everyFilterSaysWhatItsFirstChoiceIncludes() {
+        String[][] filters = {{"Country", "All countries"}, {"Category", "All categories"}, {"Broadcast language", "All languages"}, {"Quality", "All qualities"}};
+        try {
+            I18n.set("en");
+            assertEquals("All countries includes channels without a listed country", MainActivity.allIncludes("Country", false));
+            assertEquals("All countries includes stations without a listed country", MainActivity.allIncludes("Country", true));
+            java.util.Map<String, String> english = new java.util.HashMap<>();
+            for (String[] f : filters) for (boolean radio : new boolean[]{false, true}) english.put(f[0] + radio, MainActivity.allIncludes(f[0], radio));
+            for (String code : I18n.CODES) {
+                if (code.equals("auto")) continue;
+                I18n.set(code);
+                for (String[] f : filters) for (boolean radio : new boolean[]{false, true}) {
+                    String told = MainActivity.allIncludes(f[0], radio);
+                    assertTrue(code + " doesn't name the choice: " + told, told.contains(I18n.t(f[1])));
+                    if (!code.equals("en")) assertFalse(code + " has no words for " + told, told.equals(english.get(f[0] + radio)));
+                    if (!f[0].equals("Quality")) assertFalse(code + " says the same of TV and Radio: " + told, told.equals(MainActivity.allIncludes(f[0], !radio)));
+                }
+            }
         } finally {
             I18n.set("en");
         }

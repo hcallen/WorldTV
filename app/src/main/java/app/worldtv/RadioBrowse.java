@@ -13,9 +13,14 @@ final class RadioBrowse {
 
     RadioBrowse(SharedPreferences state) {
         this.state = state;
+        load();
+        leaveGenresPerCountry();
+    }
+
+    /** Reads the country anew, after it was stored by itself: the globe's filters took the place of these, or gave it back. */
+    void load() {
         country = state.getString("radioCountry", null);
         if ("".equals(country)) country = null;
-        leaveGenresPerCountry();
     }
 
     private static final String GENRE = "radioGenre", PER_COUNTRY = "genre.";

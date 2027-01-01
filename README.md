@@ -27,7 +27,7 @@ WorldTV is a lightweight Android TV app, inspired by [Famelack](https://famelack
 <td width="50%" valign="top"><img src="docs/screenshots/radio-playing.jpg" alt="Full-screen radio Now Playing page with the song, its artist and the station" width="100%"><br><b>Radio Now Playing:</b> The song and its artist beside the artwork, in a glow of its color</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of nature channels, with ocean waves playing in the preview" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
+<td width="50%" valign="top"><img src="docs/screenshots/groups.jpg" alt="A group of nature channels, with a lioness on the move in the preview" width="100%"><br><b>Groups:</b> Your own lists of channels and stations, each with Sort, Edit and Random</td>
 <td width="50%" valign="top"><img src="docs/screenshots/rows.jpg" alt="The Channel badge pop-up, with a switch for each detail and an example of the badge" width="100%"><br><b>Rows your way:</b> Choose what each channel's row shows, and in which order</td>
 </tr>
 <tr>
@@ -128,7 +128,7 @@ To sign with your own release key, create `~/.config/worldtv-signing/keystore.pr
 - **Kept on the TV:** Settings, groups, your channels, Recent, stats and diagnostics stay there unless you back up, sync or download them.
 - **Over the internet:** Channel lists come from iptv-org, Free-TV and Famelack (on GitHub) and radio-browser.info, which also receives radio searches. Streams, logos and song artwork come from their own servers, and updates come from GitHub. Like any website, these services can see your internet address.
 - **Program guide:** Listings for the Guide and the full-screen channel info come from iptv-org, i.mjh.nz (on GitHub) and epg.kanya.io.
-- **On your home network:** While WorldTV is open and the companion website is turned on, any device on the TV's network where the code shown on the TV was entered can use it to see this TV's name, model, Android version and address, view stats, change settings, add channels and download backups. If you turn the code off, any device on that network can.
+- **On your home network:** While WorldTV is open and the companion website is turned on, any device on the TV's network where the code shown on the TV was entered can use it to see this TV's name, model, Android version and address, view stats, view and delete diagnostics, change settings, add channels and download backups. If you turn the code off, any device on that network can.
 - **Other TVs:** Other TVs with WorldTV at home can see this TV's name, model and number of groups. They get or replace its setup only after you select Allow on this TV.
 
 ## Notes

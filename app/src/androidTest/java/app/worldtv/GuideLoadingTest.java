@@ -28,6 +28,7 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -363,6 +364,44 @@ public class GuideLoadingTest {
         }
     }
 
+    /**
+     * On the picture in the Guide, "Now playing" with the channel's name while the highlight is elsewhere (owner,
+     * 2026-12-31); not on its own row, paused, nor beside a list, whose panel says it.
+     */
+    @Test
+    public void thePictureNamesWhatPlaysWhileTheHighlightIsElsewhere() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            AtomicReference<String> plays = new AtomicReference<>();
+            scenario.onActivity(a -> {
+                plays.set(Reach.guideChannels(a).get(0).name);
+                android.widget.ListView rows = (android.widget.ListView) Reach.field(a, "guideList");
+                rows.requestFocus();
+                rows.setSelection(0);
+                Reach.previewFromGuide(a, 0);
+            });
+            assertTrue("on its own row", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "guideList")).hasFocus() && noted(a).isEmpty()));
+            Reach.press(android.view.KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("on another row", Reach.waitFor(scenario, a -> noted(a).equals(plays.get())));
+            Reach.press(android.view.KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("back on its row", Reach.waitFor(scenario, a -> noted(a).isEmpty()));
+            Reach.press(android.view.KeyEvent.KEYCODE_BACK);
+            assertTrue("in the menu", Reach.waitFor(scenario, a -> noted(a).equals(plays.get())));
+            scenario.onActivity(a -> {
+                Reach.call(a, "pause");
+                assertEquals("paused", "", noted(a));
+                Reach.call(a, "togglePause", android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+                assertEquals("played on", plays.get(), noted(a));
+                Reach.call(a, "hideGuide");
+                assertEquals("beside a list", "", noted(a));
+            });
+        }
+    }
+
+    /** What the note on the picture names; nothing while it isn't there. */
+    private static String noted(MainActivity a) {
+        return ((View) Reach.field(a, "previewNote")).getVisibility() == View.VISIBLE ? ((TextView) Reach.field(a, "previewNoteName")).getText().toString() : "";
+    }
+
     private static int top(MainActivity a, String view) {
         return Reach.place((View) Reach.field(a, view)).top;
     }
@@ -483,7 +522,8 @@ public class GuideLoadingTest {
 
     /**
      * Owner (2026-12-30): "not a bunch of junk jammed in a box": the Guide's card is the highlighted program alone: its title, large,
-     * with its hours at the top right (owner, later the same day), its channel's country and category with how long is left under the hours, and what it is about. No empty card with nothing listed.
+     * with its channel's country and category in a badge at the top right, and what it is about over three lines (owner, 2026-12-31). Its
+     * time is in its block, and in the badge's place only where that has no room for it. No empty card with nothing listed.
      */
     @Test
     public void theCardIsTheHighlightedProgramAlone() {
@@ -493,31 +533,42 @@ public class GuideLoadingTest {
             scenario.onActivity(a -> {
                 ViewGroup panel = (ViewGroup) Reach.field(a, "guideDetails");
                 View slot = (View) Reach.field(a, "guideSlot");
-                TextView title = (TextView) Reach.field(a, "guideProgram"), when = (TextView) Reach.field(a, "guideWhen"), about = (TextView) Reach.field(a, "guideDescription");
+                TextView title = (TextView) Reach.field(a, "guideProgram"), badge = (TextView) Reach.field(Reach.field(a, "guideTop"), "when"), about = (TextView) Reach.field(a, "guideDescription");
                 Guide.Program on = Guide.now((Guide.Program[]) Reach.call(a, "guidePrograms", ((ListView) Reach.field(a, "guideList")).getSelectedItemPosition()), (long) Reach.field(a, "guideCursor"));
                 assertEquals(on.title, title.getText().toString());
                 assertEquals(on.description, about.getText().toString());
-                assertEquals("more than the title, the quiet line, the watched line and what it is about", 4, panel.getChildCount());
-                TextView from = (TextView) Reach.field(Reach.field(a, "guideLine"), "title"), left = (TextView) Reach.field(Reach.field(a, "guideLine"), "when");
-                assertEquals(Reach.guideChannels(a).get(((ListView) Reach.field(a, "guideList")).getSelectedItemPosition())
-                        .guideLine(Channel.Row.FLAG | Channel.Row.PLACE | Channel.Row.KIND), from.getText().toString());
-                assertTrue("out of order", Reach.place(title).bottom <= Reach.place(from).top && Reach.place(from).bottom <= Reach.place(about).top);
-                assertEquals("more than a title and its hours", 2, ((ViewGroup) when.getParent()).getChildCount());
+                assertEquals("more than the title, the watched line and what it is about", 3, panel.getChildCount());
+                Channel c = Reach.guideChannels(a).get(((ListView) Reach.field(a, "guideList")).getSelectedItemPosition());
+                GuideTimeline times = (GuideTimeline) Reach.field(a, "guideTimes");
+                long from = (long) Reach.field(times, "from");
+                assertEquals("more than a title and a badge", 2, ((ViewGroup) badge.getParent()).getChildCount());
                 same("title", (TextView) Reach.field(a, "nowName"), title); // the largest letters of a card
-                same("when", (TextView) Reach.field(a, "nowWhen"), when);
-                assertTrue("what is to be read is no larger than the quiet line", about.getTextSize() > from.getTextSize());
+                assertTrue("what is to be read is no larger than the badge", about.getTextSize() > badge.getTextSize());
+                assertEquals("not as bright as in a list's highlighted row", Palette.TEXT, badge.getCurrentTextColor());
                 assertTrue("out of order", Reach.place(title).bottom < Reach.place(about).top);
-                java.text.SimpleDateFormat hours = (java.text.SimpleDateFormat) Reach.field(a, "guideClock");
-                String times = hours.format(new java.util.Date(on.start)) + "–" + hours.format(new java.util.Date(on.stop));
-                assertEquals(times, when.getText().toString());
-                assertTrue(left.getText().toString(), left.getText().toString().matches("(\\d+ h )?(\\d+ min )?left"));
-                for (TextView time : new TextView[]{when, left}) assertTrue("cut: " + time.getText(), time.getPaint().measureText(time.getText().toString()) <= time.getWidth() + 1);
-                assertTrue("over each other", title.getRight() < when.getLeft() && from.getRight() < left.getLeft());
-                assertEquals("the hours aren't at the top right", Reach.place(when).right, Reach.place(left).right);
-                assertTrue("the hours aren't beside the title", Reach.place(when).top >= Reach.place(title).top && Reach.place(when).bottom <= Reach.place(title).bottom + 2);
+                // With all of the program in view its block tells the time; with its last seconds alone it has no room to.
+                String kind = c.row().kind, flag = c.row().flag();
+                try {
+                    Reach.set(times, "from", Math.min(on.start, on.stop - 3_600_000));
+                    Reach.call(a, "showGuideDetails");
+                    String told = badge.getText().toString();
+                    // Shortened only where the title would have too little room: theBadgeIsWholeBesideALongTitle.
+                    assertEquals(Reach.call(a, "guideBadge", c), told);
+                    assertTrue(told + " of " + flag + " " + kind, told.startsWith(flag) && (kind.isEmpty() || told.contains(kind.split(" / ")[0])));
+                    Reach.set(times, "from", on.stop - 30_000);
+                    Reach.call(a, "showGuideDetails");
+                    assertEquals("nowhere to be found when it is on", times.time(on), badge.getText().toString());
+                    assertTrue(badge.getText().toString(), badge.getText().toString().matches("\\S+.*–.+  ·  (\\d+ h )?(\\d+ min )?left"));
+                } finally {
+                    Reach.set(times, "from", from);
+                    Reach.call(a, "showGuideDetails");
+                }
+                assertTrue("over each other", title.getRight() < badge.getLeft());
+                assertEquals("the badge isn't at the right edge", ((View) badge.getParent()).getWidth(), badge.getRight());
+                assertEquals("the badge isn't level with the title", Reach.place(title).exactCenterY(), Reach.place(badge).exactCenterY(), 3 * a.getResources().getDisplayMetrics().density);
                 View room = (View) about.getParent();
                 assertTrue("out of the card", room.getBottom() <= panel.getHeight() - panel.getPaddingBottom());
-                if (!((View) Reach.field(a, "guideWatched")).isShown()) assertTrue("no room for two lines: " + room.getHeight(), room.getHeight() >= 2 * about.getLineHeight());
+                if (!((View) Reach.field(a, "guideWatched")).isShown()) assertTrue("no room for three lines: " + room.getHeight(), room.getHeight() >= 3 * about.getLineHeight());
                 int[] at = new int[2], preview = new int[2];
                 panel.getLocationOnScreen(at);
                 slot.getLocationOnScreen(preview);
@@ -533,16 +584,19 @@ public class GuideLoadingTest {
                 try {
                     for (long before : new long[]{1, 3 * 24 * 3_600_000L}) {
                         Reach.set(a, "guideCursor", first.start - before);
+                        Reach.set(times, "from", first.start - before - 1); // its hours in view, or not, as the Guide's window goes with the highlight
                         Reach.call(a, "showGuideDetails");
                         assertEquals("→ " + first.title, title.getText().toString());
                         assertEquals(first.description, about.getText().toString());
                         boolean today = date.format(new java.util.Date(first.start - before)).equals(date.format(new java.util.Date(first.start)));
-                        assertEquals((today ? "" : date.format(new java.util.Date(first.start)) + "  ") + clock.format(new java.util.Date(first.start))
-                                + (today ? "–" + clock.format(new java.util.Date(first.stop)) : ""), when.getText().toString());
-                        assertEquals(View.VISIBLE, when.getVisibility());
+                        String start = date.format(new java.util.Date(first.start)) + "  " + clock.format(new java.util.Date(first.start));
+                        if (before > 1) assertEquals("days away", start, badge.getText().toString());
+                        else if (!times.tellsTime(first)) assertEquals(today ? times.time(first) : start, badge.getText().toString());
+                        else assertTrue(badge.getText().toString(), badge.getText().toString().startsWith(flag));
                     }
                 } finally {
                     Reach.set(a, "guideCursor", cursor);
+                    Reach.set(times, "from", from);
                     Reach.call(a, "showGuideDetails");
                 }
                 Object channels = Reach.field(a, "guideChannels");
@@ -619,6 +673,8 @@ public class GuideLoadingTest {
             });
             assertTrue("the first row never played", Reach.waitFor(scenario, a -> !Reach.guideChannels(a).isEmpty() && (boolean) Reach.call(a, "onPlayingProgram"), 30_000));
             scenario.onActivity(a -> {
+                Reach.set(Reach.call(a, "active"), "logPlayed", true); // full screen is told of once it plays, whether this channel does today or not
+                Reach.set(Reach.call(a, "active"), "failed", false);
                 TextView keys = (TextView) Reach.field(a, "guideKeys");
                 StringBuilder tall = new StringBuilder();
                 View menu = (View) Reach.field(a, "leftList");
@@ -636,15 +692,16 @@ public class GuideLoadingTest {
                         if (hint > room) tall.append(lang).append(": the search box's hint, ").append((int) hint).append(" of ").append((int) room).append("; ");
                         // The ways they show: its rows', the menu's own keys while it is open over the Guide, starting
                         // beside it, and the first filter's and the search's.
-                        for (int state : new int[]{0, 2, 3, 4}) {
+                        for (int state : new int[]{0, 1, 2, 3, 4}) {
                             Reach.call(a, "showGuideKeys", state == 2 ? menu : state == 3 ? filters(a).getChildAt(0)
                                     : state == 4 ? Reach.field(Reach.field(a, "guidePill"), "box") : null);
-                            if (state == 0 && !Reach.words(a, "guideKeys").contains(KeyHints.parse(I18n.t("OK  ·  open full screen")).get(0)[1])) tall.append(lang).append(": full screen isn't told of; ");
+                            if (state == 0 && !Reach.words(a, "guideKeys").contains(KeyHints.parse(I18n.t("OK or Hold ▶  ·  show preview in full screen")).get(0)[1])) tall.append(lang).append(": full screen isn't told of; ");
+                            if (state == 1) keys.setText(KeyHints.row((String[]) Reach.call(a, "guideRowKeys", "Hold ▶  ·  show preview in full screen"))); // on another channel
                             keys.setMinHeight(0);
                             keys.measure(View.MeasureSpec.makeMeasureSpec(keys.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
                             int lines = keys.getLineCount();
                             if (lines > most) {
-                                tall.append(lang).append(" (").append(state == 0 ? "its rows" : state == 2 ? "menu open" : state == 3 ? "first filter" : "search")
+                                tall.append(lang).append(" (").append(state == 0 ? "its rows" : state == 1 ? "another channel" : state == 2 ? "menu open" : state == 3 ? "first filter" : "search")
                                         .append(") ").append(lines).append(": ");
                                 for (int i = 0; i < lines; i++) tall.append((int) keys.getLayout().getLineWidth(i)).append(' ');
                                 tall.append("of ").append(keys.getWidth()).append("; ");
@@ -827,18 +884,328 @@ public class GuideLoadingTest {
 
     /** To a channel with a program on now: in a gap the card has the next one's time with an arrow, a higher line, and no description. */
     private static void toAProgram(ActivityScenario<MainActivity> scenario) {
+        long least = 30 * 60_000; // with room in its block for its time, which a bulletin of five minutes hasn't
         assertTrue("no program told of", Reach.waitFor(scenario, a -> {
-            Guide.Program[] here = (Guide.Program[]) Reach.call(a, "guidePrograms", ((ListView) Reach.field(a, "guideList")).getSelectedItemPosition());
+            int row = ((ListView) Reach.field(a, "guideList")).getSelectedItemPosition();
+            Guide.Program[] here = row < 0 || Reach.guideChannels(a).get(row).row().flag().isEmpty() ? null : (Guide.Program[]) Reach.call(a, "guidePrograms", row);
             Guide.Program on = here == null ? null : Guide.now(here, (long) Reach.field(a, "guideCursor"));
-            if (on != null && on.title.contentEquals(((TextView) Reach.field(a, "guideProgram")).getText())) return true;
+            if (on != null && on.stop - on.start >= least && on.title.contentEquals(((TextView) Reach.field(a, "guideProgram")).getText())) return true;
             for (int i = 0; i < Reach.guideChannels(a).size(); i++) {
                 Guide.Program[] all = (Guide.Program[]) Reach.call(a, "guidePrograms", i);
-                if (all == null || Guide.now(all, System.currentTimeMillis()) == null) continue;
+                Guide.Program now = all == null ? null : Guide.now(all, System.currentTimeMillis());
+                if (now == null || now.stop - now.start < least || Reach.guideChannels(a).get(i).row().flag().isEmpty()) continue;
                 ((ListView) Reach.field(a, "guideList")).setSelection(i);
                 return false;
             }
             return false;
         }, 60_000));
+    }
+
+    /**
+     * Owner (2026-12-31): "make the badge take precedence over the program title so it doesn't get cut off due to a long category": it is whole
+     * beside a long title, which has the rest. Only a title left with less than 60 dp has the
+     * country's name go, then the category cut.
+     */
+    @Test
+    public void theBadgeIsWholeBesideALongTitle() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            toAProgram(scenario);
+            String[][] channels = {{"US", "Series", "United States", "whole"}, {"US", "Entertainment, Series, Outdoor", "United States", "whole"},
+                    {"CD", "Entertainment, Documentary, Education, Religious, Outdoor", "Democratic Republic of the Congo", "cut"}};
+            for (String[] of : channels) {
+                String badge = Reach.read(scenario, a -> {
+                    Channel c = new Channel(false, "badges.us", "Badges");
+                    c.country = of[0];
+                    c.tags = of[1];
+                    c.countryName = of[2];
+                    TextView title = (TextView) Reach.field(a, "guideProgram");
+                    title.setText("Andrew Zimmern's Wild Game Kitchen: Hawaiian Plate Lunch");
+                    String says = (String) Reach.call(a, "guideBadge", c);
+                    assertTrue(says, says.startsWith(c.row().flag()));
+                    if (of[3].equals("whole")) assertEquals("not whole", c.row().badge(of[2], "", c.row().kind, Channel.Row.FLAG | Channel.Row.PLACE | Channel.Row.KIND), says);
+                    else assertTrue("no room left for the title: " + says, says.endsWith("…") && !says.contains(c.row().country()));
+                    Reach.call(Reach.field(a, "guideTop"), "show", title.getText().toString(), says);
+                    return says;
+                });
+                assertTrue("never laid out", Reach.waitFor(scenario, a -> !((View) Reach.field(Reach.field(a, "guideTop"), "box")).isLayoutRequested()));
+                scenario.onActivity(a -> {
+                    TextView shown = (TextView) Reach.field(Reach.field(a, "guideTop"), "when"), title = (TextView) Reach.field(a, "guideProgram");
+                    assertEquals("cut on screen: " + badge, 0, shown.getLayout().getEllipsisCount(0));
+                    assertTrue("the title has " + title.getWidth() + " px beside " + badge, title.getWidth() >= 59 * a.getResources().getDisplayMetrics().density);
+                });
+            }
+        }
+    }
+
+    /** From one program to the next the badge goes by the new title's width, not by the one that stood there before (independent review of 2026-12-31). */
+    @Test
+    public void theBadgeGoesByTheTitleThatIsShownNow() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            toAProgram(scenario);
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync(); // the panel has its width
+            scenario.onActivity(a -> {
+                int at = ((ListView) Reach.field(a, "guideList")).getSelectedItemPosition();
+                Guide.Program[] programs = (Guide.Program[]) Reach.call(a, "guidePrograms", at);
+                Guide.Program on = Guide.now(programs, (long) Reach.field(a, "guideCursor"));
+                int i = java.util.Arrays.asList(programs).indexOf(on);
+                TextView title = (TextView) Reach.field(a, "guideProgram"), badge = (TextView) Reach.field(Reach.field(a, "guideTop"), "when");
+                String longOne = "Andrew Zimmern's Wild Game Kitchen: Hawaiian Plate Lunch", shortOne = "It";
+                // A channel whose badge is whole beside the short title only.
+                Channel c = null;
+                String whole = "", cut = "";
+                for (StringBuilder kind = new StringBuilder("Series"); whole.equals(cut) && kind.length() < 300; kind.append('i')) {
+                    c = new Channel(false, "badges.us", "Badges");
+                    c.country = "US";
+                    c.countryName = "United States";
+                    c.tags = kind.toString();
+                    title.setText(shortOne);
+                    whole = (String) Reach.call(a, "guideBadge", c);
+                    title.setText(longOne);
+                    cut = (String) Reach.call(a, "guideBadge", c);
+                }
+                assertTrue("no badge that only just fits: " + whole, !whole.equals(cut) && whole.contains("United States") && whole.endsWith("i"));
+                List<Channel> before = Reach.guideChannels(a), with = new ArrayList<>(before);
+                with.set(at, c);
+                @SuppressWarnings("unchecked")
+                Map<Channel, Object> refs = (Map<Channel, Object>) Reach.field(a, "guideRefs");
+                GuideTimeline times = (GuideTimeline) Reach.field(a, "guideTimes");
+                long from = (long) Reach.field(times, "from");
+                try {
+                    refs.put(c, refs.get(before.get(at)));
+                    Reach.set(a, "guideChannels", with);
+                    Reach.set(times, "from", Math.min(on.start, on.stop - 3_600_000)); // its block has room for its time
+                    for (String says : new String[]{longOne, shortOne, longOne}) {
+                        programs[i] = new Guide.Program(on.start, on.stop, says);
+                        Reach.call(a, "showGuideDetails");
+                        assertEquals(says, title.getText().toString());
+                        assertEquals("beside " + says, says.equals(shortOne) ? whole : cut, badge.getText().toString());
+                    }
+                } finally {
+                    programs[i] = on;
+                    refs.remove(c);
+                    Reach.set(a, "guideChannels", before);
+                    Reach.set(times, "from", from);
+                    Reach.call(a, "showGuideDetails");
+                }
+            });
+        }
+    }
+
+    /** Owner (2026-12-31): "wait a little longer before it starts so someone can actually read the beginning": 3 s for the title, 5 s for the description. */
+    @Test
+    public void theTitleAndTheDescriptionStandStillFirst() throws InterruptedException {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            toAProgram(scenario);
+            String title = "Andrew Zimmern's Wild Game Kitchen: Hawaiian Plate Lunch and more, then a second long part that no panel has room for", about = new String(new char[14]).replace("\0", "A family moves to the country, ");
+            long[] at = new long[3]; // set, the title off, the description off
+            String[] seen = {"nothing"};
+            java.util.concurrent.CountDownLatch over = new java.util.concurrent.CountDownLatch(1);
+            // Looked at from the screen's own thread: a look through the scenario waits until nothing is drawn any more, which on a slow
+            // screen never comes while a text moves (found 2026-12-31: on the emulator the description "never moved").
+            android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+            scenario.onActivity(a -> new Runnable() {
+                private final TextView name = (TextView) Reach.field(a, "guideProgram"), words = (TextView) Reach.field(a, "guideDescription");
+                private int starts;
+
+                @Override
+                public void run() {
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (!title.contentEquals(name.getText()) || !about.contentEquals(words.getText())) {
+                        // The app may put its own program back meanwhile (another minute, a list that came): then from the start again.
+                        seen[0] = "the app put its own back " + starts++ + " times";
+                        name.setText(title);
+                        words.setText(about);
+                        Reach.call(a, "fitGuideDescription");
+                        at[0] = now;
+                        at[1] = at[2] = 0;
+                        if (name.isSelected()) seen[0] = "the title moves at once";
+                    }
+                    if (at[1] == 0 && name.isSelected()) at[1] = now;
+                    if (at[2] == 0 && words.getScrollY() > 0) at[2] = now;
+                    if (at[1] > 0 && at[2] > 0 || now - at[0] > 15_000) {
+                        // One that fits is never set off: nothing of it is drawn again.
+                        name.setText("News");
+                        words.setText("");
+                        over.countDown();
+                    } else {
+                        ui.postDelayed(this, 20);
+                    }
+                }
+            }.run());
+            assertTrue("the app never left them alone: " + seen[0], over.await(60, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue("never moved: title off " + at[1] + ", description off " + at[2] + ", " + seen[0], at[1] > 0 && at[2] > 0);
+            // Android waits 1.2 s more once a title may move.
+            assertTrue("the title after " + (at[1] - at[0]) + " ms", at[1] - at[0] >= 1750 && at[1] - at[0] < 3000);
+            assertTrue("the description after " + (at[2] - at[0]) + " ms", at[2] - at[0] >= 4950 && at[2] - at[0] < 7000);
+            android.os.SystemClock.sleep(2500);
+            assertTrue("a title that fits was set off", !Reach.read(scenario, a -> ((View) Reach.field(a, "guideProgram")).isSelected()));
+        }
+    }
+
+    /** The panel's first line is as high without a badge, so what is under it stays where it is from program to program. */
+    @Test
+    public void theDescriptionStaysWithoutABadge() {
+        try (ActivityScenario<MainActivity> scenario = openGuide()) {
+            toAProgram(scenario);
+            String[] badges = {"", "Series", "新闻", "ニュース", "ข่าว", "뉴스", "19:22–19:51"}; // letters of other fonts are taller
+            int[] high = new int[badges.length];
+            for (int i = 0; i < high.length; i++) {
+                String says = badges[i];
+                scenario.onActivity(a -> Reach.call(Reach.field(a, "guideTop"), "show", "A title", says));
+                assertTrue("never laid out", Reach.waitFor(scenario, a -> !((View) Reach.field(Reach.field(a, "guideTop"), "box")).isLayoutRequested()));
+                int at = i;
+                scenario.onActivity(a -> {
+                    high[at] = ((View) Reach.field(Reach.field(a, "guideTop"), "box")).getHeight();
+                    assertEquals(at > 0 ? View.VISIBLE : View.GONE, ((View) Reach.field(Reach.field(a, "guideTop"), "when")).getVisibility());
+                });
+            }
+            for (int i = 1; i < high.length; i++) assertEquals("with " + badges[i], high[0], high[i]);
+        }
+    }
+
+    /**
+     * Owner (2026-12-31, mock-up 443): every program says when it is on, under its title: the one on now its hours and how long is left, or
+     * that alone where both don't fit, a later one its hours, and one with no room for it nothing.
+     */
+    @Test
+    public void everyProgramSaysWhenItIsOnAsFarAsItFits() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                float dp = a.getResources().getDisplayMetrics().density;
+                long minute = 60_000, from = 1_800_000_000_000L; // 8:00 AM UTC
+                java.text.SimpleDateFormat clock = new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US);
+                clock.setTimeZone(TimeZone.getTimeZone("UTC"));
+                int[][] lasts = {{-10, 60}, {60, 90}, {90, 95}, {95, 120}};
+                Guide.Program[] programs = new Guide.Program[lasts.length];
+                for (int i = 0; i < lasts.length; i++) programs[i] = new Guide.Program(from + lasts[i][0] * minute, from + lasts[i][1] * minute, "A film");
+                GuideTimeline row = new GuideTimeline(a, false, clock);
+                row.programs(programs, "");
+                row.layout(0, 0, (int) (566 * dp), (int) (45 * dp)); // as wide as the Guide's rows, and as low as they get
+                row.times(from, from + 5 * minute, from);
+                String[] says = {"7:50–9:00 AM  ·  55 min left", "9:00–9:30 AM", "", "9:35–10:00 AM"};
+                for (int i = 0; i < says.length; i++) {
+                    assertEquals("program " + i, says[i], Reach.call(row, "timeShown", i));
+                    assertEquals("the panel is told otherwise, program " + i, !says[i].isEmpty(), row.tellsTime(programs[i]));
+                }
+                assertEquals("what the panel says for it", "9:30–9:35 AM", row.time(programs[2]));
+                assertTrue("not drawn again a minute later", row.times(from, from + 6 * minute, from));
+                assertEquals("7:50–9:00 AM  ·  54 min left", Reach.call(row, "timeShown", 0));
+                row.times(from + 30 * minute, from + 30 * minute, from + 30 * minute); // its last half hour in view: no room for both
+                assertEquals("30 min left", Reach.call(row, "timeShown", 0));
+                row.times(from + 30 * minute, from + 60 * minute, from + 60 * minute);
+                assertEquals("over: its hours again, where they fit", "7:50–9:00 AM", Reach.call(row, "timeShown", 0));
+                assertEquals("the next one is on", "30 min left", Reach.call(row, "timeShown", 1));
+            });
+        }
+    }
+
+    /** What a row has worked out is said anew when the TV's clock is set another way, and for another channel's programs in the same row. */
+    @Test
+    public void theTimesFollowTheClockAndTheRowsPrograms() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                float dp = a.getResources().getDisplayMetrics().density;
+                long minute = 60_000, from = 1_800_000_000_000L; // 8:00 AM UTC
+                java.text.SimpleDateFormat clock = new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US);
+                clock.setTimeZone(TimeZone.getTimeZone("UTC"));
+                Guide.Program[] one = {new Guide.Program(from, from + 60 * minute, "One"), new Guide.Program(from + 60 * minute, from + 120 * minute, "Two")},
+                        other = {new Guide.Program(from + 15 * minute - 30 * minute, from + 45 * minute, "Three"), new Guide.Program(from + 60 * minute, from + 105 * minute, "Four")};
+                GuideTimeline row = new GuideTimeline(a, false, clock);
+                assertTrue("not known yet, so the panel mustn't have the time for a moment", row.tellsTime(one[0]));
+                row.programs(one, "");
+                row.layout(0, 0, (int) (566 * dp), (int) (45 * dp));
+                row.times(from, from + 5 * minute, from);
+                assertTimes(row, "8:00–9:00 AM  ·  55 min left", "9:00–10:00 AM");
+                clock.applyPattern("HH:mm");
+                clock.setTimeZone(TimeZone.getTimeZone("GMT+1"));
+                GuideTimeline.clockChanged();
+                assertTimes(row, "09:00–10:00  ·  55 min left", "10:00–11:00");
+                row.programs(other, "");
+                assertTimes(row, "08:45–09:45  ·  40 min left", "10:00–10:45");
+            });
+        }
+    }
+
+    /** What a row's two programs say of their time once it is drawn. */
+    private static void assertTimes(GuideTimeline row, String... says) {
+        row.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(row.getWidth(), row.getHeight(), android.graphics.Bitmap.Config.ARGB_8888)));
+        for (int i = 0; i < says.length; i++) assertEquals("program " + i, says[i], Reach.call(row, "timeShown", i));
+    }
+
+    /** Both lines are whole inside the lowest rows, and the line for now is only a trace of itself through them, not beside them. */
+    @Test
+    public void theTimeStandsUnderTheTitleWithTheLineForNowFaintThroughBoth() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                float dp = a.getResources().getDisplayMetrics().density;
+                long hour = 3_600_000L, from = 1_800_000_000_000L;
+                int w = (int) (566 * dp), h = (int) (45 * dp);
+                GuideTimeline row = new GuideTimeline(a, false, new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US));
+                row.programs(new Guide.Program[]{new Guide.Program(from, from + 2 * hour, "Er")}, "");
+                row.layout(0, 0, w, h);
+                android.graphics.Bitmap drawn = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                row.times(from, from + hour, from); // the line in the middle, past both
+                row.draw(new android.graphics.Canvas(drawn));
+                int[] title = lines(drawn, Palette.TEXT, w), time = lines(drawn, Palette.MUTED, w);
+                assertTrue("the title: " + title[0] + " to " + title[1], title[0] > 2 * dp && title[1] > title[0]);
+                assertTrue("the time isn't under the title: " + title[1] + ", " + time[0], time[0] > title[1]);
+                assertTrue("the time ends at " + time[1] + " of " + h, time[1] < h - 2 * dp);
+                assertEquals("not in the middle", h / 2f, (title[0] + time[1]) / 2f, 3 * dp);
+                int line = GuideDrawing.nowLeft(from, GuideTimeline.SPAN, w, from + hour, dp);
+                for (int y = 0; y < h; y++) assertEquals("beside the words, at " + y, Palette.NOW, drawn.getPixel(line, y));
+                row.times(from, from + 15 * 60_000, from); // past the short title, through the time
+                drawn.eraseColor(0);
+                row.draw(new android.graphics.Canvas(drawn));
+                line = GuideDrawing.nowLeft(from, GuideTimeline.SPAN, w, from + 15 * 60_000, dp);
+                assertEquals("beside the title", Palette.NOW, drawn.getPixel(line, (title[0] + title[1]) / 2));
+                for (int y = time[0]; y <= time[1]; y++) assertTrue("like a stroke through the time, at " + y, drawn.getPixel(line, y) != Palette.NOW);
+                assertEquals("under it", Palette.NOW, drawn.getPixel(line, h - 1));
+            });
+        }
+    }
+
+    /** The first and last row of pixels with something in this very colour. */
+    private static int[] lines(android.graphics.Bitmap drawn, int colour, int wide) {
+        int[] at = {-1, -1};
+        for (int y = 0; y < drawn.getHeight(); y++) for (int x = 0; x < wide; x++) if (drawn.getPixel(x, y) == colour) {
+            if (at[0] < 0) at[0] = y;
+            at[1] = y;
+            break;
+        }
+        return at;
+    }
+
+    /** In every menu language a half-hour program has room for its time, on now or later, with AM and PM too. */
+    @Test
+    public void aHalfHourHasRoomForItsTimeInEveryLanguage() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                float dp = a.getResources().getDisplayMetrics().density;
+                long minute = 60_000, day = 24 * 60 * minute, from = 1_800_000_000_000L / day * day + 22 * 60 * minute; // 10 PM UTC, four digits each
+                StringBuilder none = new StringBuilder();
+                try {
+                    for (String lang : I18n.CODES) {
+                        if (lang.equals("auto")) continue;
+                        I18n.set(lang);
+                        java.text.SimpleDateFormat clock = new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(I18n.locale(), "hm"), I18n.locale());
+                        clock.setTimeZone(TimeZone.getTimeZone("UTC"));
+                        Guide.Program on = new Guide.Program(from, from + 30 * minute, "On"), next = new Guide.Program(from + 30 * minute, from + 60 * minute, "Next");
+                        GuideTimeline row = new GuideTimeline(a, false, clock);
+                        row.programs(new Guide.Program[]{on, next}, "");
+                        row.layout(0, 0, (int) (566 * dp), (int) (45 * dp));
+                        row.times(from, from + minute, from);
+                        for (Guide.Program p : new Guide.Program[]{on, next}) if (!row.tellsTime(p)) none.append(lang).append(": ").append(row.time(p)).append("; ");
+                        String hours = row.time(next);
+                        for (String half : clock.getDateFormatSymbols().getAmPmStrings()) {
+                            assertTrue(lang + " says it twice: " + hours, half.isEmpty() || hours.indexOf(half) == hours.lastIndexOf(half));
+                        }
+                    }
+                } finally {
+                    I18n.set("en");
+                }
+                assertEquals("", none.toString());
+            });
+        }
     }
 
     private static LinearLayout filters(MainActivity a) {
@@ -857,17 +1224,18 @@ public class GuideLoadingTest {
                 row.layout(0, 0, 800, 96); // two hours: a quarter of an hour is 100 pixels
                 android.graphics.Bitmap drawn = android.graphics.Bitmap.createBitmap(800, 96, android.graphics.Bitmap.Config.ARGB_8888);
                 row.draw(new android.graphics.Canvas(drawn));
-                assertEquals("what is on now", Palette.PANEL2, drawn.getPixel(300, 48));
-                assertEquals("what comes later", Palette.PANEL, drawn.getPixel(600, 48));
-                assertEquals("the time now: the palest ice (owner, 2026-12-30, mock-up 9)", 0xFFCDE6FF, drawn.getPixel(200, 48));
+                int y = 8; // over the words, which it is faint behind
+                assertEquals("what is on now", Palette.PANEL2, drawn.getPixel(300, y));
+                assertEquals("what comes later", Palette.PANEL, drawn.getPixel(600, y));
+                assertEquals("the time now: the palest ice (owner, 2026-12-30, mock-up 9)", 0xFFCDE6FF, drawn.getPixel(200, y));
                 assertEquals("no line along the bottom", Palette.PANEL2, drawn.getPixel(100, 94));
                 row.setSelected(true);
                 drawn.eraseColor(0);
                 row.draw(new android.graphics.Canvas(drawn));
-                assertEquals("the highlighted one: ice blue, as in the lists", Palette.GLOW, drawn.getPixel(300, 48));
+                assertEquals("the highlighted one: ice blue, as in the lists", Palette.GLOW, drawn.getPixel(300, y));
                 assertEquals("in a bright ring", Palette.ACCENT, drawn.getPixel(300, 1));
-                assertEquals("the time on the highlight too", 0xFFCDE6FF, drawn.getPixel(200, 48));
-                assertEquals("and only that one", Palette.PANEL, drawn.getPixel(600, 48));
+                assertEquals("the time on the highlight too", 0xFFCDE6FF, drawn.getPixel(200, y));
+                assertEquals("and only that one", Palette.PANEL, drawn.getPixel(600, y));
             });
         }
     }

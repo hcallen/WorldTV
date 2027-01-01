@@ -24,6 +24,9 @@ import org.junit.runner.RunWith;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * The channel that plays has an ice blue ▶ at the right end of its name's line, before the badge, and nothing on its logo
@@ -45,9 +48,10 @@ public class PlayingMarkDeviceTest {
 
     /** Whatever the length of its name, the words end before the ▶, the ▶ before the badge, and the name is cut no shorter for it. */
     @Test
-    public void theMarkIsAtTheEndOfTheNamesLine() {
+    public void theMarkIsAtTheEndOfTheNamesLine() throws Exception {
         Runnable details = Reach.badge("category");
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+        // It never answers: what it should play goes on loading, as one that fails has no mark.
+        try (java.net.ServerSocket server = PanePlayers.silent(); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             assertTrue("no channels to look at", Reach.waitFor(scenario, a -> !Reach.channelHolders(a).isEmpty())); // the list may still load
             String letters = "Nature and Wildlife of the North and the South and the East";
@@ -56,17 +60,21 @@ public class PlayingMarkDeviceTest {
                 scenario.onActivity(a -> {
                     List<Channel> made = new ArrayList<>();
                     for (int i = 0; i < 2; i++) { // alike but for playing
-                        Channel c = new Channel(false, "made" + i, name);
+                        Channel c = new Channel(false, "made" + name.length() + "-" + i, name); // another one each time: one alone is given up before the last
                         c.country = "CA";
                         c.countryName = "Canada";
                         c.tags = "Documentary / Entertainment / Education";
-                        c.sources.add(new Channel.Source("http://127.0.0.1:1/" + i + ".m3u8", null, null, null, null, false));
+                        c.sources.add(source(server, 100 * name.length() + i));
                         made.add(c);
                     }
                     Reach.call(a, "setResults", new ArrayList<Group>(), made, "");
                 });
                 assertTrue(name + ": the rows never came", laidOut(scenario));
-                scenario.onActivity(a -> Reach.call(a, "play", Reach.shown(a), 1, false));
+                scenario.onActivity(a -> {
+                    Reach.call(a, "play", Reach.shown(a), 1, false);
+                    // Not given up however long a picture takes: the emulator's graphics can stand still for 13 s and more (2026-12-31).
+                    Reach.call(Reach.call(a, "active"), "cancelTimers");
+                });
                 assertTrue(name + ": the rows never settled", laidOut(scenario));
                 scenario.onActivity(a -> {
                     float dp = a.getResources().getDisplayMetrics().density;
@@ -74,17 +82,22 @@ public class PlayingMarkDeviceTest {
                     TextView other = part(Reach.channelList(a).getChildAt(0), "name"), words = part(row, "name"), badge = part(row, "badge");
                     assertFalse("the other one is marked", PlayingMark.on(other));
                     assertEquals(0, PlayingMark.room(other));
-                    assertTrue("not marked", PlayingMark.on(words));
+                    assertTrue(name + ": not marked, " + (Reach.call(a, "playingPane") == null ? "its stream was given up" : "though its stream is loading"), PlayingMark.on(words));
                     assertNull("something is still on the logo", ((View) Reach.field(row.getTag(), "logo")).getForeground());
                     assertEquals("a playing row is as high as the others", Reach.channelList(a).getChildAt(0).getHeight(), row.getHeight());
 
                     Rect line = in(row, words), end = in(row, badge);
                     assertTrue(name + ": the badge is over the name's line", line.right <= end.left);
                     int from = line.right - PlayingMark.room(words); // where the words have to end
-                    int[] seen = ice(row, new Rect(line.left, line.top, line.right, line.bottom));
-                    assertTrue(name + ": no ▶ drawn", seen[2] > 20);
-                    assertTrue(name + ": ▶ from " + seen[0] + ", the words may go to " + from, seen[0] >= from);
-                    assertTrue(name + ": ▶ to " + seen[1] + ", the badge starts at " + end.left, seen[1] < end.left && end.left - seen[1] < 20 * dp);
+                    for (boolean loads : new boolean[]{true, false}) { // the circle, and the ▶ in its place
+                        String mark = name + (loads ? ": the circle" : ": ▶");
+                        assertFalse(mark + " changed the name's room", PlayingMark.show(words, true, loads));
+                        assertFalse(mark + " laid the row out again", words.isLayoutRequested());
+                        int[] seen = ice(row, new Rect(line.left, line.top, line.right, line.bottom));
+                        assertTrue(mark + " isn't drawn", seen[2] > 20);
+                        assertTrue(mark + " from " + seen[0] + ", the words may go to " + from, seen[0] >= from);
+                        assertTrue(mark + " to " + seen[1] + ", the badge starts at " + end.left, seen[1] < end.left && end.left - seen[1] < 20 * dp);
+                    }
                     // The badge gives up the room, not the name: as much of it can be read as beside the row that doesn't play.
                     float whole = Layout.getDesiredWidth(words.getText(), words.getPaint());
                     float had = Math.min(whole, other.getWidth()), has = Math.min(whole, words.getWidth() - PlayingMark.room(words));
@@ -94,6 +107,97 @@ public class PlayingMarkDeviceTest {
             }
         } finally {
             details.run();
+        }
+    }
+
+    /**
+     * Owner (2026-12-31): "can the blue play icon only show on the channel when a stream has successully loaded, during the loading phase
+     * have a blue spinning refresh thing": the circle turns until the stream has started, then the ▶ stands still in its place. Paused before
+     * that, it has neither.
+     */
+    @Test
+    public void aCircleTurnsUntilTheStreamHasStarted() throws Exception {
+        ExecutorService workers = Executors.newCachedThreadPool();
+        CountDownLatch starts = new CountDownLatch(1);
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers, starts); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("no channels to look at", Reach.waitFor(scenario, a -> !Reach.channelHolders(a).isEmpty())); // the list may still load
+            List<Channel> two = new ArrayList<>();
+            for (int i = 0; i < 2; i++) two.add(PanePlayers.channel(server, "circle" + i, "Circle " + i, "live.m3u8"));
+            scenario.onActivity(a -> Reach.call(a, "setResults", new ArrayList<Group>(), two, ""));
+            assertTrue("the rows never came", laidOut(scenario));
+            scenario.onActivity(a -> {
+                Reach.call(a, "play", Reach.shown(a), 1, false);
+                assertTrue("no circle while it loads", PlayingMark.turns(part(Reach.channelList(a).getChildAt(1), "name")));
+                Reach.call(a, "pause");
+                assertFalse("paused before it started", PlayingMark.on(part(Reach.channelList(a).getChildAt(1), "name")));
+                Reach.call(a, "togglePause", android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+                assertTrue("no circle when it goes on", PlayingMark.turns(part(Reach.channelList(a).getChildAt(1), "name")));
+            });
+            assertTrue(laidOut(scenario));
+            assertTrue("it stands still", asksForMore(scenario));
+            starts.countDown();
+            assertTrue("no ▶ once it plays", Reach.waitFor(scenario, a -> {
+                TextView name = part(Reach.channelList(a).getChildAt(1), "name");
+                return PanePlayers.playing(a) && PlayingMark.on(name) && !PlayingMark.turns(name);
+            }, 30_000));
+            assertFalse("the ▶ is drawn over and over", asksForMore(scenario));
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    /** On a TV that reads from right to left the name stands at the mark's right: the gap after the mark is at its left there, toward the badge. */
+    @Test
+    public void theGapIsOnTheBadgesSideInBothDirections() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                float dp = a.getResources().getDisplayMetrics().density;
+                for (boolean loads : new boolean[]{true, false}) {
+                    TextView name = new TextView(a);
+                    PlayingMark.show(name, true, loads);
+                    android.graphics.drawable.Drawable mark = name.getCompoundDrawablesRelative()[2];
+                    for (int way : new int[]{View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL}) {
+                        mark.setLayoutDirection(way);
+                        Bitmap b = Bitmap.createBitmap(mark.getIntrinsicWidth(), mark.getIntrinsicHeight(), Bitmap.Config.ARGB_8888);
+                        mark.draw(new Canvas(b));
+                        int first = b.getWidth(), last = -1;
+                        for (int x = 0; x < b.getWidth(); x++) for (int y = 0; y < b.getHeight(); y++) if (b.getPixel(x, y) != 0) {
+                            first = Math.min(first, x);
+                            last = Math.max(last, x);
+                        }
+                        int left = first, right = b.getWidth() - 1 - last;
+                        boolean rtl = way == View.LAYOUT_DIRECTION_RTL;
+                        assertTrue((loads ? "circle" : "▶") + (rtl ? " from right to left: " : ": ") + left + " left, " + right + " right", (rtl ? left - right : right - left) >= 2 * dp);
+                    }
+                }
+            });
+        }
+    }
+
+    /** Whether the mark of the second row, as it is drawn, asks to be drawn again a moment later. */
+    private static boolean asksForMore(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> {
+            android.graphics.drawable.Drawable mark = part(Reach.channelList(a).getChildAt(1), "name").getCompoundDrawablesRelative()[2];
+            android.graphics.drawable.Drawable.Callback row = mark.getCallback();
+            boolean[] more = {false};
+            mark.setCallback(new android.graphics.drawable.Drawable.Callback() {
+                @Override public void invalidateDrawable(android.graphics.drawable.Drawable d) { more[0] = true; }
+                @Override public void scheduleDrawable(android.graphics.drawable.Drawable d, Runnable what, long when) { more[0] = true; }
+                @Override public void unscheduleDrawable(android.graphics.drawable.Drawable d, Runnable what) {}
+            });
+            mark.draw(new Canvas(Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888)));
+            mark.setCallback(row);
+            return more[0];
+        });
+    }
+
+    private static Channel.Source source(java.net.ServerSocket server, int i) {
+        try {
+            return PanePlayers.channel(server, "x", "x", i + ".m3u8").sources.get(0);
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
         }
     }
 

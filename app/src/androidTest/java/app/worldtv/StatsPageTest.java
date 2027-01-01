@@ -90,4 +90,48 @@ public class StatsPageTest {
             assertTrue("BACK should go back to Stats", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "statsShowing") && !recap(a), 5_000));
         }
     }
+
+    /** Under each of the last 14 days' bars stands its date (owner, 2026-12-31), whole and clear of its neighbours, today's last, in every language. */
+    @Test
+    public void everyDaysBarHasItsDate() {
+        Runnable language = Reach.keep(Reach.prefs("worldtv"), "set_lang");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            try {
+                for (String lang : I18n.CODES) {
+                    if (lang.equals("auto")) continue;
+                    scenario.onActivity(a -> {
+                        I18n.set(lang);
+                        Reach.call(a, "showStats");
+                    });
+                    // Laid out: which labels there is room for is known then.
+                    assertTrue(lang + ": no chart", Reach.waitFor(scenario, a -> chart(a) != null && chart(a).getWidth() > 0, 5_000));
+                    scenario.onActivity(a -> {
+                        View chart = chart(a);
+                        String[] labels = (String[]) Reach.field(chart, "labels");
+                        assertEquals(lang, 14, labels.length);
+                        Calendar day = Calendar.getInstance();
+                        if (lang.equals("en")) assertEquals(new java.text.SimpleDateFormat("MMM d", java.util.Locale.US).format(day.getTime()), labels[13]);
+                        android.graphics.Paint paint = (android.graphics.Paint) Reach.field(chart, "paint");
+                        float slot = (float) Reach.call(chart, "slot");
+                        for (int i = 13; i >= 0; i--, day.add(Calendar.DAY_OF_YEAR, -1)) {
+                            assertTrue(lang + " " + i + ": " + labels[i], labels[i].matches(".*(?<!\\d)0?" + day.get(Calendar.DAY_OF_MONTH) + "(?!\\d).*"));
+                            float wide = paint.measureText(labels[i]);
+                            assertTrue(lang + ": " + labels[i] + " is " + wide + " in " + slot, wide < slot);
+                        }
+                    });
+                }
+            } finally {
+                scenario.onActivity(a -> I18n.set("en"));
+            }
+        } finally {
+            language.run();
+        }
+    }
+
+    private static View chart(MainActivity a) {
+        ViewGroup col = (ViewGroup) Reach.field(a, "statsCol");
+        for (int i = 0; i < col.getChildCount(); i++) if (col.getChildAt(i) instanceof MainActivity.BarChart) return col.getChildAt(i);
+        return null;
+    }
 }

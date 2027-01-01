@@ -59,11 +59,13 @@ public class PlaybackReviewDeviceTest {
     private final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
     private final BooleanSupplier network = MainActivity.network;
     private final long networkLookMs = MainActivity.networkLookMs;
+    private final java.util.function.Predicate<String> internet = MainActivity.internet;
 
     @Before
     public void serve() throws IOException {
         putBack = Reach.keepPlays();
         Reach.startOnTheMenu();
+        Reach.previewPlaysOnReturn();
         long began = SystemClock.elapsedRealtime();
         server = PanePlayers.serve("hls/muxed", workers = Executors.newCachedThreadPool(), path -> {
             asked.add(path);
@@ -75,6 +77,7 @@ public class PlaybackReviewDeviceTest {
     public void restore() throws IOException {
         MainActivity.network = network;
         MainActivity.networkLookMs = networkLookMs;
+        MainActivity.internet = internet;
         server.close();
         workers.shutdownNow();
         putBack.run();
@@ -696,6 +699,62 @@ public class PlaybackReviewDeviceTest {
         }
     }
 
+    /**
+     * A router that starts again: the TV has an address, but no name can be looked up yet (audit, 2026-12-31: the channel
+     * was told as not working, its other stream tried, and nothing played when the line was back). Nothing is tried
+     * until the internet is there again; then a stream whose server is really gone gives way to the other one, as ever.
+     */
+    @Test
+    public void whileNoNameIsFoundItWaitsForTheLine() throws Exception {
+        waitsForTheLine("http://no-such-server.invalid/one/index.m3u8");
+    }
+
+    /** The same where the name is still remembered, or there is none: the connection fails then (review of 2026-12-31). */
+    @Test
+    public void whileNoServerIsReachedItWaitsForTheLine() throws Exception {
+        waitsForTheLine("http://127.0.0.1:1/one/index.m3u8"); // nobody is at port 1
+    }
+
+    private void waitsForTheLine(String gone) throws Exception {
+        Channel two = new Channel(false, "review-line" + run, "Recording line " + run);
+        two.sources.add(new Channel.Source(gone, null, null, null, null, false));
+        two.sources.add(stream("two").get(0).sources.get(0));
+        networkIs(true);
+        AtomicBoolean line = new AtomicBoolean(false);
+        MainActivity.internet = host -> line.get();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", java.util.Collections.singletonList(two), 0, true));
+            assertTrue("it never gave up", Reach.waitFor(scenario, a -> (boolean) Reach.field(pane(a), "failed") || askedFor("two"), 90_000));
+            assertFalse("the other stream was tried", askedFor("two"));
+            saysThereIsNoNetworkAndStays(scenario);
+            assertFalse("the channel is kept as failing", Reach.read(scenario, a -> ((Stats) Reach.field(a, "stats")).streamFailing(two, 0)));
+            line.set(true);
+            playsAt(scenario, "two");
+            assertTrue("a server that is gone isn't kept as failing", Reach.read(scenario, a -> ((Stats) Reach.field(a, "stats")).streamFailing(two, 0)));
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
+    /** Found by the review of 2026-12-31: a stream that came just as it was given up as too slow kept that, and was told as too slow when it broke off much later. */
+    @Test
+    public void aStreamThatCameAfterAllIsntKeptAsTooSlow() throws Exception {
+        List<Channel> list = stream("slow");
+        MainActivity.internet = host -> true;
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            scenario.onActivity(a -> Reach.call(a, "play", list, 0, true));
+            playsAt(scenario, "slow");
+            scenario.onActivity(a -> {
+                Reach.set(pane(a), "tookTooLong", true); // as checkStall, a moment before the stream came
+                Reach.call(pane(a), "failoverOnceLookedUp");
+            });
+            assertTrue("it is still kept as too slow", Reach.waitFor(scenario, a -> !(boolean) Reach.field(pane(a), "tookTooLong"), 10_000));
+            assertFalse("it was given up", Reach.read(scenario, a -> (boolean) Reach.field(pane(a), "failed")));
+            scenario.onActivity(PanePlayers::stop);
+        }
+    }
+
     /** Nor is another quality: a stream that stops under a lowered one is tried without that limit only with a network. */
     @Test
     public void withoutANetworkNoOtherQualityIsTried() throws Exception {
@@ -841,7 +900,13 @@ public class PlaybackReviewDeviceTest {
                     Reach.set(panes[i], "failedOffline", true);
                 }
                 Reach.call(a, "lookForNetwork");
-                assertFalse("they weren't started again", (boolean) Reach.field(panes[0], "failed") || (boolean) Reach.field(panes[1], "failed"));
+            });
+            assertTrue("they weren't started again", Reach.waitFor(scenario, a -> { // once it is known that the server can be reached
+                Object[] panes = (Object[]) Reach.field(a, "panes");
+                return !(boolean) Reach.field(panes[0], "failed") && !(boolean) Reach.field(panes[1], "failed");
+            }, 10_000));
+            scenario.onActivity(a -> {
+                Object[] panes = (Object[]) Reach.field(a, "panes");
                 assertEquals("both took the same stream", 1,
                         (int) Reach.field(panes[0], "sourceIndex") + (int) Reach.field(panes[1], "sourceIndex"));
                 Reach.call(a, "exitSplitScreen", true);
@@ -922,6 +987,16 @@ public class PlaybackReviewDeviceTest {
         assertEquals(again.getGroups().get(2).getMediaTrackGroup(), found.mediaTrackGroup);
         assertEquals(ImmutableList.of(1), found.trackIndices);
         assertNull("nothing chosen", MainActivity.chosenAudio(again, null));
+        // Picked from a list that was made before a backup stream took over (audit, 2026-12-31): the override was for a group the new one hasn't.
+        androidx.media3.common.TrackGroup listed = new androidx.media3.common.TrackGroup(audio("a1", "en", "English", 2), audio("a2", "fr", "Français", 2), audio("a4", "it", "Italiano", 2));
+        found = MainActivity.trackNow(again, listed, 1, chosen);
+        assertEquals(again.getGroups().get(2).getMediaTrackGroup(), found.mediaTrackGroup);
+        assertEquals(ImmutableList.of(1), found.trackIndices);
+        assertNull("the new stream has no Italian", MainActivity.trackNow(again, listed, 2, MainActivity.audioKey(listed.getFormat(2))));
+        // Two tracks told alike: the one that was picked, not the first of them.
+        Tracks alike = new Tracks(ImmutableList.of(group(audio("a1", "en", "English", 2)), group(audio("a5", "de", "Deutsch", 2), audio("a1", "en", "English", 2))));
+        androidx.media3.common.TrackGroup second = alike.getGroups().get(1).getMediaTrackGroup();
+        assertEquals(second, MainActivity.trackNow(alike, second, 1, MainActivity.audioKey(second.getFormat(1))).mediaTrackGroup);
         assertNull("a track the stream no longer has", MainActivity.chosenAudio(again, MainActivity.audioKey(audio("a9", "de", "Deutsch", 2))));
         assertEquals("the tracks weren't made as a stream has them", C.TRACK_TYPE_VIDEO, again.getGroups().get(0).getType());
     }

@@ -107,6 +107,26 @@ public class PlainErrorTest {
         assertEquals("one the player doesn't have", lastResort, Diagnostics.inPlainWords(999, 0));
     }
 
+    /** What a line that is down looks like: a server that isn't reached, not one that answers with an error; the home network's servers need no line. */
+    @Test
+    public void onlyAServerThatIsntReachedAsksForTheLine() throws Exception {
+        for (String home : new String[]{"127.0.0.1", "192.168.1.20", "10.0.0.5", "[fe80::1]", "[fd12::1]"}) assertTrue(home, Http.isAtHome(home, false));
+        for (String away : new String[]{"8.8.8.8", "[2001:db8::1]", "tv.example", "10.example", "localhost", ""}) assertFalse(away, Http.isAtHome(away, false));
+        assertTrue("a name for an address at home", Http.isAtHome("localhost", true));
+        for (String away : new String[]{"8.8.8.8", "no-such-server.invalid", ""}) assertFalse(away, Http.isAtHome(away, true));
+        int port;
+        try (java.net.ServerSocket server = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
+            port = server.getLocalPort();
+            assertTrue(Http.answers("127.0.0.1", port));
+        }
+        assertFalse("nobody is there any more", Http.answers("127.0.0.1", port));
+        assertFalse(Http.answers("no-such-server.invalid", 443)); // no name ever ends in it (RFC 2606)
+        for (int reached : new int[]{PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED, PlaybackException.ERROR_CODE_DECODING_FAILED})
+            assertFalse(String.valueOf(reached), MainActivity.notReached(reached));
+        for (int not : new int[]{PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT})
+            assertTrue(String.valueOf(not), MainActivity.notReached(not));
+    }
+
     /**
      * A stream that sent something and then stands still is given up before the time chosen in Settings: it isn't one
      * that "took too long", for which the message says to choose a longer time (found by Codex, 2026-12-28). One that

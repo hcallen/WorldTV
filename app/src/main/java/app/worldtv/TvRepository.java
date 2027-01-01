@@ -33,6 +33,11 @@ final class TvRepository {
     static volatile long maxAgeMs = Util.DAY_MS;
     static final String UNSORTED = "ZZ";
 
+    /** The row in the lists of countries for what has none, TV's and radio's alike: a plain flag, as the globe is All countries' and 🌐 the languages'. */
+    static Group unsorted(int count) {
+        return new Group(Group.COUNTRY, UNSORTED, "🚩  " + I18n.t("Other / unsorted"), count);
+    }
+
     interface Progress {
         void update(String message);
     }
@@ -322,9 +327,13 @@ final class TvRepository {
                 in -> in.skipBytes(in.available() - 4))); // up to the format it ends with
     }
 
-    /** Downloads the lists that are due and merges them for the next start; what is on screen stays as it is. */
-    synchronized void refresh(File dir) throws IOException {
-        refresh(dir, API);
+    /**
+     * Downloads the lists that are due and merges them for the next start; what is on screen stays as it is.
+     *
+     * @return the catalog that made, for {@link #showRefreshed}; null when nothing changed
+     */
+    synchronized Catalog refresh(File dir) throws IOException {
+        return refresh(dir, API);
     }
 
     /**
@@ -332,9 +341,16 @@ final class TvRepository {
      *             unchanged keeps its file as it is, and when none changed the merged catalog stays as it is too,
      *             unless it is behind the lists already there.
      */
-    synchronized void refresh(File dir, String from) throws IOException {
+    synchronized Catalog refresh(File dir, String from) throws IOException {
         Catalog c = update(dir, from, false, m -> { }, behind(dir) ? null : signature(dir), null);
         if (c != null && data != null) notShownYet = true;
+        return c;
+    }
+
+    /** What {@link #refresh} just made is on screen from now on, not only from the next start. */
+    synchronized void showRefreshed(Catalog c, File dir) {
+        show(c, dir);
+        notShownYet = false;
     }
 
     /**
@@ -360,9 +376,9 @@ final class TvRepository {
     }
 
     /** A list the catalog can do without, or null when there is none to read. */
-    private static File optionalFetch(String from, String name, File dir, boolean force, Progress p) {
+    private static File optionalFetch(String from, String name, File dir, boolean force, Progress p, Set<String> silent) {
         try {
-            File f = fetch(from, name, dir, force, p);
+            File f = fetch(from, name, dir, force, p, silent);
             return f.exists() ? f : null; // asked for lately and not to be had
         } catch (IOException e) {
             return null;
@@ -378,14 +394,15 @@ final class TvRepository {
     private static Catalog update(File dir, String from, boolean force, Progress p, String before, List<Channel> shown)
             throws IOException {
         boolean hadFreeTv = hadExtra(dir, ExtraChannels.FREE_TV), hadFamelack = hadExtra(dir, ExtraChannels.FAMELACK);
-        File fCountries = fetch(from, "countries.json", dir, force, p);
-        File fCategories = fetch(from, "categories.json", dir, force, p);
-        File fChannels = fetch(from, "channels.json", dir, force, p);
-        File fLogos = fetch(from, "logos.json", dir, force, p);
-        File fStreams = fetch(from, STREAMS, dir, force, p);
+        Set<String> silent = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        File fCountries = fetch(from, "countries.json", dir, force, p, silent);
+        File fCategories = fetch(from, "categories.json", dir, force, p, silent);
+        File fChannels = fetch(from, "channels.json", dir, force, p, silent);
+        File fLogos = fetch(from, "logos.json", dir, force, p, silent);
+        File fStreams = fetch(from, STREAMS, dir, force, p, silent);
         // Optional: without feeds, broadcast languages are unknown; without the other lists, their channels are missing.
-        File fFeeds = optionalFetch(from, "feeds.json", dir, force, p);
-        File fBlocklist = optionalFetch(from, "blocklist.json", dir, force, p);
+        File fFeeds = optionalFetch(from, "feeds.json", dir, force, p, silent);
+        File fBlocklist = optionalFetch(from, "blocklist.json", dir, force, p, silent);
         File fFreeTv = null, fFamelack = null;
         if (fBlocklist != null) { // only with what iptv-org took down at hand, to keep it out
             // Use one worker only when both downloads are due. Join before releasing the repository lock.
@@ -394,9 +411,9 @@ final class TvRepository {
             java.util.concurrent.Executor executor = bothDue
                     ? task -> Util.thread(task, "Free-TV download", Thread.currentThread().getPriority(), false).start() : Runnable::run;
             java.util.concurrent.CompletableFuture<File> free = java.util.concurrent.CompletableFuture.supplyAsync(
-                    () -> optionalFetch(from, ExtraChannels.FREE_TV, dir, force, p), executor);
+                    () -> optionalFetch(from, ExtraChannels.FREE_TV, dir, force, p, silent), executor);
             try {
-                fFamelack = optionalFetch(from, ExtraChannels.FAMELACK, dir, force, p);
+                fFamelack = optionalFetch(from, ExtraChannels.FAMELACK, dir, force, p, silent);
             } finally {
                 fFreeTv = free.join();
             }
@@ -407,7 +424,14 @@ final class TvRepository {
         // A list that is there for the first time isn't what's new in the lists: told without it.
         boolean first = fFreeTv != null && !hadFreeTv || fFamelack != null && !hadFamelack;
         File freeTv = fFreeTv, famelack = fFamelack;
-        noteAdded(dir, c, !first ? () -> c.all : () -> merge(fCountries, fCategories, fChannels, fLogos, fStreams, fFeeds,
+        List<Channel> kept = kept(dir);
+        if (!force && kept != null && shrunk(kept.size(), c.all.size())) {
+            // As after a list that can't be read: asked for in full the next time. Refresh takes what there is, should it stay so.
+            Http.forget(fChannels);
+            Http.forget(fStreams);
+            throw new IOException("The new lists have only " + c.all.size() + " of " + kept.size() + " channels: the ones there stay");
+        }
+        noteAdded(dir, c, kept, !first ? () -> c.all : () -> merge(fCountries, fCategories, fChannels, fLogos, fStreams, fFeeds,
                 fBlocklist, hadFreeTv ? freeTv : null, hadFamelack ? famelack : null).all, shown);
         try {
             write(c, new File(dir, CATALOG), signature(dir));
@@ -445,12 +469,29 @@ final class TvRepository {
      * @param shown  what Refresh channel list tells the changes from, when not the catalog before; or null
      */
     static void noteAdded(File dir, Catalog now, Told toldBy, List<Channel> shown) throws IOException {
-        List<Channel> before;
+        noteAdded(dir, now, kept(dir), toldBy, shown);
+    }
+
+    /** The channels of the catalog kept from the update before; null when there is none. */
+    private static List<Channel> kept(File dir) {
         try {
-            before = read(new File(dir, CATALOG), null).all;
+            return read(new File(dir, CATALOG), null).all;
         } catch (IOException none) {
-            return;
+            return null;
         }
+    }
+
+    /**
+     * Whether an update lost so many channels that its lists must have been published by accident, nearly empty: more
+     * than half (audit, 2026-12-31: they took the place of the whole catalog, for a week). Small catalogs may change.
+     */
+    static boolean shrunk(int before, int now) {
+        return before - now > Math.max(SHRINKS, before / 2);
+    }
+
+    /** @param before {@link #kept}: null for the very first catalog */
+    private static void noteAdded(File dir, Catalog now, List<Channel> before, Told toldBy, List<Channel> shown) throws IOException {
+        if (before == null) return;
         List<Channel> told = toldBy.get();
         long at = clock.getAsLong();
         // Streams left out of an update only for then (a list failed, or was cut short): not new when they are back.
@@ -895,6 +936,11 @@ final class TvRepository {
             ExtraChannels.addSource(c, new Channel.Source(url, ref, ua, quality, label, geo, feed));
         });
 
+        if (channels.isEmpty()) { // an accident of theirs: never in place of the channels there, nor the extra lists' alone
+            Http.forget(fChannels);
+            Http.forget(fStreams);
+            throw new IOException("No channels in iptv-org's lists");
+        }
         List<Channel> added = mergeExtras(blocklistRead.get(), freeTv, famelack, channels, known, countries, infos, blocked);
         // Whole with the blocklist and both lists that add channels read (one that is empty is taken as not had).
         out.whole = blocklistRead.get() && !freeTv.isEmpty() && !famelack.isEmpty();
@@ -1022,7 +1068,7 @@ final class TvRepository {
         for (Map.Entry<String, List<Channel>> e : byCountry.entrySet()) {
             String code = e.getKey();
             if (code.equals(UNSORTED)) {
-                countryGroups.add(new Group(Group.COUNTRY, code, "🌐  " + I18n.t("Other / unsorted"), e.getValue().size()));
+                countryGroups.add(unsorted(e.getValue().size()));
                 continue;
             }
             String[] cn = countries.get(code);
@@ -1126,13 +1172,23 @@ final class TvRepository {
      * @throws IOException when it can't be had: there is no older copy, or a list the catalog needs was forced
      */
     static File fetch(String from, String name, File dir, boolean force, Progress p) throws IOException {
+        return fetch(from, name, dir, force, p, new HashSet<>());
+    }
+
+    /**
+     * @param silent the servers that didn't answer during this update: their other lists aren't asked for either, or each
+     *               would wait as long again for nothing, two minutes for them all (audit, 2026-12-31)
+     */
+    private static File fetch(String from, String name, File dir, boolean force, Progress p, Set<String> silent) throws IOException {
         File f = new File(dir, name);
         if (!force && fresh(f)) return f;
         p.update(I18n.f("Downloading the channel list (%s)…", name));
-        boolean extra = extraList(name);
+        String url = extraList(name) ? ExtraChannels.url(from, name) : from + name, server = java.net.URI.create(url).getAuthority();
         try {
-            Http.download(extra ? ExtraChannels.url(from, name) : from + name, f, !force);
+            if (silent.contains(server)) throw new java.net.ConnectException(server + " didn't answer a moment ago");
+            Http.download(url, f, !force);
         } catch (IOException e) {
+            if (Http.isUnreachable(e)) silent.add(server);
             if (optional(name)) Util.succeeds(() -> touch(tried(f)));
             if (f.exists() && (!force || optional(name))) return f; // fall back to the stale copy
             throw e;

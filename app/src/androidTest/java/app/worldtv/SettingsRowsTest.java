@@ -35,30 +35,12 @@ public class SettingsRowsTest {
     private static final String[][] LISTS = {{"Start in", "startMode"}, {"Recently played", "recentCount"}, {"Mark as new for", "newDays"},
             {"Prime time start", "primeFrom"}, {"Prime time end", "primeTo"}, {"Give up on a stream after", "stallSecs"},
             {"Skip failed streams for", "skipFailedDays"}, {"Refresh lists", "refreshHours"},
-            {"Download the guide ahead", "guideHours"}};
-    /** Those that show their choices beside each other, with each value in turn, the one they start with first. */
-    private static final String[][] BESIDE = {{"Show captions", "captions", "system", "on", "off"}, {"Channel info in full screen", "infoSecs", "5", "10", "3"}};
+            {"Download the guide ahead", "guideHours"}, {"Channel info in full screen", "infoSecs"},
+            {"Stream health position", "healthCorner"}, {"Device status position", "deviceCorner"}, // there only while the two show
+            {"Caption size", "captionSize"}, {"Caption placement", "captionPosition"}, {"Show captions", "captions"}}; // last: off, it hides the two
     private final SharedPreferences prefs = Reach.prefs("worldtv"), state = Reach.prefs("worldtv_state");
     private Runnable settings, plays, searches;
     private long refresh;
-
-    /** Owner (2026-12-29): "make closed captions a three option horizontal toggle": OK goes to the next one, and round again. */
-    @Test
-    public void okGoesAlongTheChoicesBesideEachOther() {
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Reach.opened(scenario);
-            for (String[] row : BESIDE) {
-                View at = Keys.toSetting(scenario, row[0]);
-                for (int i = 1; i <= row.length - 2; i++) {
-                    String want = row[i == row.length - 2 ? 2 : i + 2];
-                    Keys.ok();
-                    assertTrue(row[0] + " never became " + want, Reach.waitFor(scenario, a -> want.equals(prefs.getString("set_" + row[1], null))));
-                    assertFalse(row[0] + " opened a list", Reach.read(scenario, Keys::choicesOpen));
-                    assertTrue(row[0] + " lost the highlight", Reach.read(scenario, a -> at.hasFocus()));
-                }
-            }
-        }
-    }
 
     @Before
     public void keep() {
@@ -66,13 +48,11 @@ public class SettingsRowsTest {
         keys.add("groups");
         keys.add("set_lang");
         for (String[][] rows : new String[][][]{SWITCHES, LISTS}) for (String[] row : rows) keys.add("set_" + row[1]);
-        for (String[] row : BESIDE) keys.add("set_" + row[1]);
         settings = Reach.keep(prefs, keys.toArray(new String[0]));
         searches = Reach.keep(state, "recentSearchesTv", "recentSearchesRadio");
         plays = Reach.keepPlays();
         refresh = TvRepository.maxAgeMs;
         SharedPreferences.Editor e = prefs.edit();
-        for (String[] row : BESIDE) e.remove("set_" + row[1]);
         for (String[][] rows : new String[][][]{SWITCHES, LISTS}) for (String[] row : rows) e.remove("set_" + row[1]);
         e.commit();
         Reach.startOnTheMenu();
@@ -108,6 +88,7 @@ public class SettingsRowsTest {
     /** OK on a setting with more values lists them; the one chosen is kept and shown, with the highlight back on the setting. */
     @Test
     public void eachListKeepsWhatIsChosen() {
+        prefs.edit().putString("set_health", "on").putString("set_device", "on").commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             for (String[] s : LISTS) {

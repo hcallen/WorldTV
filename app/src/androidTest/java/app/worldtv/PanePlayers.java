@@ -117,13 +117,30 @@ final class PanePlayers {
         return b.toString();
     }
 
+    /** A server that takes a call and never answers: what is played from it goes on loading, until it is closed. */
+    static java.net.ServerSocket silent() throws IOException {
+        return new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress());
+    }
+
     /**
      * Serves the tests' stream as a live one, at "live.m3u8" ({@link #live}): for a test that needs something to play
      * on, whatever it is. A public channel's server can be slow for an evening (2026-12-28), which says nothing of WorldTV.
      */
     static java.net.ServerSocket serveLive(java.util.concurrent.ExecutorService workers) throws IOException {
+        return serveLive(workers, new java.util.concurrent.CountDownLatch(0));
+    }
+
+    /** @param starts nothing is answered before this is let go: until then the stream goes on loading */
+    static java.net.ServerSocket serveLive(java.util.concurrent.ExecutorService workers, java.util.concurrent.CountDownLatch starts) throws IOException {
         long began = android.os.SystemClock.elapsedRealtime();
-        return serve("hls/muxed", workers, path -> true, name -> name.endsWith("live.m3u8") ? live(android.os.SystemClock.elapsedRealtime() - began, 0, true) : null);
+        return serve("hls/muxed", workers, path -> {
+            try {
+                starts.await();
+                return true;
+            } catch (InterruptedException over) {
+                return false;
+            }
+        }, name -> name.endsWith("live.m3u8") ? live(android.os.SystemClock.elapsedRealtime() - began, 0, true) : null);
     }
 
     /**

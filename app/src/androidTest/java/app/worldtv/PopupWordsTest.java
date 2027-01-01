@@ -99,7 +99,16 @@ public class PopupWordsTest {
                 scenario.onActivity(a -> {
                     was[0] = keys(a).getHeight();
                     was[1] = Reach.place((View) Reach.field(a, "splitPickerTabs")).top;
-                    says(a, "Hold ◀  ·  jump to filters");
+                    says(a, "Hold ◀  ·  jump to search & filters");
+                    // ◀ and ▶ by the tab each goes to, from the one that is open (owner, 2026-12-31).
+                    String[][] sides = {{"Recent", "Groups"}, {"Search & browse", "Recent"}, {"Groups", "Search & browse"}};
+                    for (int tab : new int[]{1, 2, 0}) {
+                        Reach.call(a, "selectSplitPickerTab", tab);
+                        Reach.call(a, "showSplitPickerKeys", Reach.field(a, "splitPickerList"));
+                        String says = keys(a).getText().toString().replace('\u00A0', ' ').replace('\u2003', ' ');
+                        assertTrue("tab " + tab + ": " + says, says.startsWith("◀  Go to " + sides[tab][0] + "  ▶  Go to " + sides[tab][1] + "  "));
+                    }
+                    ((ListView) Reach.field(a, "splitPickerList")).requestFocus();
                     press(a, KeyEvent.KEYCODE_DPAD_UP);
                     assertTrue("▲ should go to the search and filters", ((View) Reach.field(a, "splitPickerSearchRow")).hasFocus());
                     saysNothing(a);
@@ -186,7 +195,7 @@ public class PopupWordsTest {
      */
     @Test
     public void everyOptionsPopUpTitleStartsWithItsIcon() throws Exception {
-        Runnable captions = Reach.keep(Reach.prefs("worldtv"), "set_captions");
+        Runnable captions = Reach.keep(Reach.prefs("worldtv"), "set_captions", "set_health", "set_device");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             // A real channel with two streams or more whose stream comes in two qualities or more, so Quality and
@@ -206,33 +215,25 @@ public class PopupWordsTest {
             assertTrue("none of " + candidates.size() + " channels with several streams played in several qualities", ch != null);
             try {
                 String[][] opened = {
-                        {"showQualityMenu", "Quality", "Quality"},
-                        {"chooseStreamSource", "Switch stream", "Switch stream"},
-                        {"chooseSleepTimer", "Sleep timer", "Sleep timer"},
-                        {"showHealthMenu", "Stream health", "Stream health"},
-                        {"chooseHealthCorner", "Stream health position", "Stream health position"},
-                        {"showDeviceMenu", "Device status", "Device status"},
-                        {"chooseDeviceCorner", "Device status position", "Device status position"},
-                        {"showCaptionMenu", "Closed captions", "Closed captions"},
+                        {"showQualityMenu", "Quality"}, {"chooseStreamSource", "Switch stream"}, {"chooseSleepTimer", "Sleep timer"},
+                        {null, "Stream health position"}, {null, "Device status position"}, {null, "Caption placement"},
+                        {null, "Caption size"}, // no icon of its own: Closed captions'
                 };
+                Reach.prefs("worldtv").edit().putString("set_captions", "on").putString("set_health", "on").putString("set_device", "on").commit();
                 for (String[] o : opened) {
                     String title = Reach.read(scenario, a -> {
+                        Reach.set(Reach.call(a, "active"), "cuesSeen", true); // the channel may have none
                         Reach.call(a, "showQuickMenu");
-                        if (o[0].equals("showHealthMenu") || o[0].equals("showDeviceMenu") || o[0].equals("showCaptionMenu")) Reach.call(a, o[0], 0);
-                        else Reach.call(a, o[0]);
+                        if (o[0] != null) Reach.call(a, o[0]);
+                        else for (View row : Reach.optionRows(a)) if (Reach.optionText(row, 0).endsWith("  " + o[1])) {
+                            row.requestFocus();
+                            row.performClick();
+                            break;
+                        }
                         return ((TextView) Reach.field(a, "quickMenuTitle")).getText().toString();
                     });
-                    assertStartsWithIcon(o[0], o[1], o[2], title);
+                    assertStartsWithIcon(o[1], o[1].equals("Caption size") ? "Closed captions" : o[1], o[1], title);
                 }
-                // A caption setting, opened from Closed captions: no icon of its own, so Closed captions'.
-                String size = Reach.read(scenario, a -> {
-                    Reach.call(a, "showQuickMenu");
-                    Reach.call(a, "showCaptionMenu", 0);
-                    if (((ViewGroup) Reach.field(a, "quickMenuRows")).getChildCount() == 1) Reach.call(a, "toggleCaptionsQuick"); // Size is only there while captions are on
-                    ((ViewGroup) Reach.field(a, "quickMenuRows")).getChildAt(1).performClick(); // Size
-                    return ((TextView) Reach.field(a, "quickMenuTitle")).getText().toString();
-                });
-                assertStartsWithIcon("a caption setting", "Closed captions", "Caption size", size);
                 scenario.onActivity(a -> Reach.call(a, "hideQuickMenu"));
             } finally {
                 Reach.exitFullScreen(scenario);
@@ -407,9 +408,10 @@ public class PopupWordsTest {
                         assertTrue(lang + ": the fifth row ends at " + fifth.getBottom() + " of " + list.getHeight(), fifth.getBottom() <= list.getHeight());
                         TextView keys = (TextView) Reach.field(a, "guideKeys");
                         assertTrue(lang + ": its keys are cut off: " + keys.getText(), keys.getLineCount() <= keys.getMaxLines());
-                        // The two that are left fit on one line, in German too, and the rows have the room of the second (owner, 2026-12-30: the quieter hints).
-                        assertEquals(lang + ": lines of keys: " + keys.getText(), 1, keys.getLineCount());
-                        assertEquals(lang + ": a row's height", (int) Reach.call(a, "dp", 48f), fifth.getHeight());
+                        // One line in most languages, where the rows have the room of the second; German's keys for full screen need two (owner, 2026-12-31).
+                        boolean two = lang.equals("de");
+                        assertEquals(lang + ": room for lines of keys", two ? 2 : 1, keys.getMaxLines());
+                        assertEquals(lang + ": a row's height", (int) Reach.call(a, "dp", two ? 45f : 48f), fifth.getHeight());
                     });
                     scenario.onActivity(a -> Reach.call(a, "hideGuide"));
                 }

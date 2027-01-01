@@ -798,7 +798,7 @@ public class GroupSortDeviceTest {
                     list.setSelection(1);
                 });
                 androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-                assertTrue(Reach.read(scenario, GroupSortDeviceTest::popKeys), Reach.waitFor(scenario, a -> popKeys(a).replace('\u00A0', ' ').equals("Hold ◀  Jump to group menu")));
+                assertTrue(Reach.read(scenario, GroupSortDeviceTest::popKeys), Reach.waitFor(scenario, a -> popKeys(a).replace('\u00A0', ' ').endsWith("Hold ◀  Jump to group menu")));
                 Reach.hold(KeyEvent.KEYCODE_DPAD_LEFT);
                 assertEquals("◀ held", "tab 1, the group's row", Reach.read(scenario, GroupSortDeviceTest::popPlace));
                 Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);

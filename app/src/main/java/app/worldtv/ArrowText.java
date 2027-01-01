@@ -94,6 +94,38 @@ final class ArrowText extends TextView {
         if (always) setSelected(true);
     }
 
+    /** What Android waits before a title moves; it can't be set. */
+    private static final long MARQUEE_MS = 1200;
+    /** How long a text that always scrolls stands still first, where that is longer than usual; 0: as usual. */
+    private long firstWait;
+    /** Off now, if it is too long: one that fits isn't drawn again for nothing. */
+    private final Runnable setOff = () -> {
+        if (isShown() && getLayout() != null && getLayout().getLineWidth(0) > getWidth() - getCompoundPaddingLeft() - getCompoundPaddingRight()) setSelected(true);
+    };
+
+    /**
+     * Longer than usual at its start before it moves the first time, so that can be read (owner, 2026-12-31, for the Guide's panel):
+     * a title ({@link #scroll}) and a text of several lines ({@link #scrollLines}) alike.
+     */
+    void waitsFirst(long ms) {
+        firstWait = ms;
+        lines.waitsFirst(ms);
+        if (alwaysScroll) standStill();
+    }
+
+    /** At its start until its wait is over. */
+    private void standStill() {
+        removeCallbacks(setOff);
+        setSelected(false); // Android moves only a selected title
+        if (isShown() && getWindowVisibility() == VISIBLE) postDelayed(setOff, firstWait - MARQUEE_MS); // not behind the home screen
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int wasW, int wasH) {
+        super.onSizeChanged(w, h, wasW, wasH);
+        if (w != wasW && alwaysScroll && firstWait > 0) standStill(); // more or less room beside it: maybe too long only now
+    }
+
     /** How many lines a longer text moves through (scrollLines); 0 for a text that never does. */
     private int window;
     private final LineMover lines = new LineMover(this) {
@@ -158,7 +190,13 @@ final class ArrowText extends TextView {
     @Override
     public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
-        if (alwaysScroll) setSelected(visible);
+        if (alwaysScroll) {
+            if (firstWait > 0 && visible) standStill();
+            else {
+                removeCallbacks(setOff);
+                setSelected(visible);
+            }
+        }
         if (window <= 0) return;
         if (visible) restartLines();
         else lines.stop();
@@ -167,6 +205,7 @@ final class ArrowText extends TextView {
     @Override
     public void setText(CharSequence text, BufferType type) {
         super.setText(decorate(text, iconEm > 0 ? iconEm : Icons.EM, iconRoom), type);
+        if (alwaysScroll && firstWait > 0) standStill();
         if (window > 0) restartLines(); // 0 too while TextView's own constructor sets its first text
     }
 

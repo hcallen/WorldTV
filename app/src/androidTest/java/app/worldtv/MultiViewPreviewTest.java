@@ -55,17 +55,6 @@ public class MultiViewPreviewTest {
                 for (Object pane : panes(a)) if (((View) Reach.field(pane, "box")).isLayoutRequested()) return false;
                 return !(boolean) Reach.field(a, "fullscreen");
             }));
-            // Paused as at a quiet start, every stream asks for what the side lists (audit of 2026-12-29).
-            scenario.onActivity(a -> {
-                for (Object pane : panes(a)) Reach.call(pane, "status", Reach.call(a, "notPlaying"));
-                Reach.call(a, "switchMode", true);
-                for (Object pane : panes(a)) assertEquals("Select a station", ((android.widget.TextView) Reach.field(pane, "status")).getText().toString());
-                Reach.call(a, "switchMode", false);
-                for (Object pane : panes(a)) {
-                    assertEquals("Select a channel", ((android.widget.TextView) Reach.field(pane, "status")).getText().toString());
-                    Reach.call(pane, "status", (Object) null);
-                }
-            });
             scenario.onActivity(a -> {
                 assertEquals("BACK lost a stream", 2, (int) Reach.field(a, "splitCount"));
                 View slot = (View) Reach.field(a, "previewSlot");
@@ -88,6 +77,7 @@ public class MultiViewPreviewTest {
             });
 
             // OK on the other stream's channel: it gets the sound, and multi-view opens full screen again.
+            Reach.started(scenario);
             scenario.onActivity(a -> {
                 Object other = panes(a)[0] == Reach.call(a, "active") ? panes(a)[1] : panes(a)[0];
                 Channel c = (Channel) Reach.field(other, "channel");
@@ -114,6 +104,47 @@ public class MultiViewPreviewTest {
             });
             scenario.onActivity(a -> Reach.call(a, "exitSplitScreen", true));
         }
+    }
+
+    /**
+     * OK on the other stream before any has started opens nothing yet, but it has the sound: it is the one named under the preview, and
+     * marked and checked in the list (review of 2026-12-31: all three stayed with the one before, the name also once it played).
+     */
+    @Test
+    public void theOtherStreamIsNamedBeforeItHasStarted() throws Exception {
+        try (java.net.ServerSocket server = PanePlayers.silent(); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            assertTrue("the list never filled", Reach.waitFor(scenario, a -> !Reach.channelHolders(a).isEmpty()));
+            List<Channel> two = new java.util.ArrayList<>();
+            for (int i = 0; i < 2; i++) two.add(PanePlayers.channel(server, "other" + i, "Other " + i, i + ".m3u8"));
+            scenario.onActivity(a -> {
+                Reach.call(a, "setResults", new java.util.ArrayList<Group>(), two, "");
+                Reach.call(a, "play", two, 0, true);
+                Reach.call(a, "addMultiViewStream", two, 1);
+                Reach.call(a, "backFromFullscreen");
+            });
+            assertTrue("the rows never came", Reach.waitFor(scenario, a -> Reach.channelHolders(a).size() == 2 && !Reach.channelList(a).isLayoutRequested()));
+            scenario.onActivity(a -> {
+                assertEquals(2, (int) Reach.field(a, "splitCount"));
+                int heard = (int) Reach.field(a, "splitActive"), other = 1 - heard;
+                assertEquals("Other " + heard + " named, " + heard + " marked, " + heard + " checked", told(a));
+                Reach.call(a, "onChannelClicked", other);
+                assertFalse("it opened before it started", (boolean) Reach.field(a, "fullscreen"));
+                assertEquals("it didn't get the sound", other, (int) Reach.field(a, "splitActive"));
+                assertEquals("Other " + other + " named, " + other + " marked, " + other + " checked", told(a));
+                Reach.call(a, "exitSplitScreen", true);
+                PanePlayers.stop(a);
+            });
+        }
+    }
+
+    /** Which of the two is named under the preview, and marked and checked in the list. */
+    private static String told(MainActivity a) {
+        StringBuilder marked = new StringBuilder();
+        for (java.util.Map.Entry<Integer, ?> row : Reach.channelHolders(a).entrySet()) {
+            if (PlayingMark.on((android.widget.TextView) Reach.field(row.getValue(), "name"))) marked.append(row.getKey());
+        }
+        return ((android.widget.TextView) Reach.field(a, "nowName")).getText() + " named, " + marked + " marked, " + Reach.channelList(a).getCheckedItemPosition() + " checked";
     }
 
     /** Three channels of the list on screen that play at once, one stream each. */

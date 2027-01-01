@@ -200,6 +200,46 @@ public class DrawingCacheTest {
         org.junit.Assert.assertFalse("two characters say a word", GuideDrawing.stub("\u65B0\u95FB\u8054\u64AD", "\u65B0\u95FB\u2026"));
     }
 
+    /** A program's hours in its block (owner, 2026-12-31): AM or PM once where both have the same, wherever a language writes it. */
+    @Test
+    public void hoursSayAmOrPmOnce() {
+        String[] english = {"AM", "PM"}, chinese = {"上午", "下午"};
+        assertEquals("7:22–7:51 AM", GuideDrawing.hours("7:22 AM", "7:51 AM", english));
+        assertEquals("the narrow space newer Androids write", "7:22–7:51\u202FPM", GuideDrawing.hours("7:22\u202FPM", "7:51\u202FPM", english));
+        assertEquals("one of each", "11:30 AM–12:10 PM", GuideDrawing.hours("11:30 AM", "12:10 PM", english));
+        assertEquals("before the time", "上午7:22–7:51", GuideDrawing.hours("上午7:22", "上午7:51", chinese));
+        assertEquals("上午11:30–下午12:10", GuideDrawing.hours("上午11:30", "下午12:10", chinese));
+        assertEquals("오전 7:22–7:51", GuideDrawing.hours("오전 7:22", "오전 7:51", new String[]{"오전", "오후"}));
+        assertEquals("a clock of 24 hours", "19:22–19:51", GuideDrawing.hours("19:22", "19:51", english));
+        assertEquals("a language with no words for them", "7:22–7:51", GuideDrawing.hours("7:22", "7:51", new String[]{"", ""}));
+    }
+
+    /** Owner (2026-12-31): "show the time range and time left if there's enough space, otherwise just show the time left". */
+    @Test
+    public void aProgramOnNowSaysBothWhereTheyFitElseHowLongIsLeft() {
+        GuideDrawing.Wide letters = String::length; // a letter is one wide
+        String hours = "7:00–8:00 AM", left = "55 min left", both = "7:00–8:00 AM  ·  55 min left"; // 12, 11 and 28 letters
+        assertEquals(both, GuideDrawing.time(hours, left, 28, letters));
+        assertEquals("never cut", left, GuideDrawing.time(hours, left, 27.9f, letters));
+        assertEquals(left, GuideDrawing.time(hours, left, 11, letters));
+        assertEquals("nothing rather than a part", "", GuideDrawing.time(hours, left, 10.9f, letters));
+        assertEquals("a later one: its hours", hours, GuideDrawing.time(hours, "", 100, letters));
+        assertEquals(hours, GuideDrawing.time(hours, "", 12, letters));
+        assertEquals("", GuideDrawing.time(hours, "", 11.9f, letters));
+    }
+
+    /** With later hours in view the line for now is off the row, but a long program on now still says how long is left. */
+    @Test
+    public void aProgramOnNowReachingIntoLaterHoursIsDrawnByTheMinute() {
+        long now = FROM - 30 * 60_000; // the first program is on, until an hour into the view
+        assertFalse("within its minute", GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, now, now + 59_999));
+        assertTrue("a minute less is left", GuideDrawing.nowMoved(PROGRAMS, FROM, SPAN, WIDTH, now, now + 60_000));
+        assertFalse("it ends where the view starts", GuideDrawing.nowMoved(PROGRAMS, FROM + HOUR, SPAN, WIDTH, now, now + 60_000));
+        assertFalse("the times over the rows", GuideDrawing.nowMoved(null, FROM, SPAN, WIDTH, now, now + 60_000));
+        Guide.Program[] later = {PROGRAMS[1]};
+        assertFalse("nothing on now", GuideDrawing.nowMoved(later, FROM, SPAN, WIDTH, now, now + 60_000));
+    }
+
     /** Review of 2026-12-30: a character outside the first 65,536 counted for nothing, and its title was left out as a stub. */
     @Test
     public void aRareCharacterOfAnAsianTitleCountsAsAnyOther() {

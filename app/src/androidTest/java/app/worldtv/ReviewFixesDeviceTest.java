@@ -829,6 +829,21 @@ public class ReviewFixesDeviceTest {
     }
 
     /** Cancelled in Android's own question, an install is no failure: nothing is said, and the update stays on offer. */
+    /**
+     * A downloaded update is checked by its package and certificate. WorldTV's own file passes, as the next version's
+     * does; the tests' app, another one, doesn't. On Android 9 and 10 every update was turned down (audit, 2026-12-31).
+     */
+    @Test
+    public void aDownloadedUpdatePassesItsCheck() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            java.io.File own = new java.io.File(Reach.read(scenario, MainActivity::getPackageCodePath));
+            java.io.File other = new java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getContext().getPackageCodePath());
+            Reach.read(scenario, a -> Reach.call(a, "verifyUpdateApk", own)); // throws when it isn't taken
+            AssertionError refused = assertThrows(AssertionError.class, () -> Reach.read(scenario, a -> Reach.call(a, "verifyUpdateApk", other)));
+            assertEquals("APK package mismatch", refused.getCause().getCause().getMessage());
+        }
+    }
+
     @Test
     public void aCancelledInstallLeavesTheUpdateOnOffer() {
         inTv(scenario -> {

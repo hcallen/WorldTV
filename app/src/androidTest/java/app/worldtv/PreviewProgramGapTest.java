@@ -36,6 +36,7 @@ public class PreviewProgramGapTest {
     @Before
     public void keep() {
         plays = Reach.keepPlays();
+        Reach.previewPlaysOnReturn();
         settings = Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang", "set_autoUpdates");
         state = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory");
         Reach.startOnTheMenu();

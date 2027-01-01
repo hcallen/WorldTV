@@ -37,6 +37,15 @@ final class KeyHints {
     /** Settings, General, Key hints (owner, 2026-12-30): off, nothing is told of the keys but {@link #needed}. */
     static boolean shown = true;
 
+    /**
+     * For a view that shows a {@link #row}: a line ends after the gap between two keys, where it isn't seen. Android's own way, which evens
+     * the lines out, could end it before the gap on Android 9, and the next line began with it (found 2026-12-31 on a Fire TV).
+     */
+    @android.annotation.SuppressLint("InlinedApi") // the constant is compiled in, so older Android never looks for it
+    static void breakAfterGaps(android.widget.TextView keys) {
+        keys.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE);
+    }
+
     /** All in one row, wrapping between the keys where needed. */
     static CharSequence row(String... texts) {
         return shown ? needed(texts) : "";

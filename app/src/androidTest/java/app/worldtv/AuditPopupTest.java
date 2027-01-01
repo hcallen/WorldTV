@@ -71,9 +71,9 @@ public class AuditPopupTest {
         return false;
     }
 
-    /** Random in Radio while TV's multi-view was in the preview said "No stations found.": a station plays alone. */
+    /** Random in Radio after TV's multi-view was in the preview, which the switch stops: a station plays alone (it once said "No stations found."). */
     @Test
-    public void randomInRadioPlaysAStationWhileMultiViewIsInThePreview() {
+    public void randomInRadioPlaysAStationAfterMultiViewInThePreview() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
             List<Channel> channels = Reach.playFullScreen(scenario, 2);
@@ -85,7 +85,7 @@ public class AuditPopupTest {
             radioStations(scenario);
             try {
                 scenario.onActivity(a -> {
-                    assertTrue("multi-view left the preview when Radio opened", (Boolean) Reach.call(a, "multiView"));
+                    assertFalse("multi-view went on when Radio opened", (Boolean) Reach.call(a, "multiView")); // the switch stops what plays (owner, 2026-12-31)
                     Reach.call(a, "playRandom", new ArrayList<>(Reach.shown(a)));
                     Channel playing = (Channel) Reach.field(Reach.call(a, "active"), "channel");
                     assertTrue("no station plays: " + (playing == null ? null : playing.name), playing != null && playing.radio);

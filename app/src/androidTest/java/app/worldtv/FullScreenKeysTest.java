@@ -51,7 +51,7 @@ public class FullScreenKeysTest {
 
     private List<Channel> three() throws IOException {
         List<Channel> out = new ArrayList<>();
-        for (String name : new String[]{"One", "Two", "Three"}) out.add(PanePlayers.channel(server, "full-screen-" + name, "Keys " + name, "live.m3u8"));
+        for (String name : new String[]{"One", "Two", "Three"}) out.add(PanePlayers.channel(server, "full-screen-" + name, "Keys " + name, name + "-live.m3u8")); // a stream each, for multi-view
         return out;
     }
 
@@ -197,6 +197,62 @@ public class FullScreenKeysTest {
         }
     }
 
+    /** The same when TV and Radio change places by the menu's switch, which stops what plays (review of 2026-12-31: Previous was forgotten there). */
+    @Test
+    public void previousStaysThroughTheSwitch() throws IOException {
+        List<Channel> tv = three(), radio = new ArrayList<>();
+        for (Channel c : tv) {
+            Channel station = new Channel(true, c.key() + "-radio", c.name + " FM");
+            station.sources.add(c.sources.get(0));
+            radio.add(station);
+        }
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            tune(scenario, tv, 0, null);
+            tune(scenario, tv, 1, "Keys One");
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            tune(scenario, radio, 0, null); // the first station: no channel is offered
+            tune(scenario, radio, 1, "Keys One FM");
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+            tune(scenario, tv, 2, "Keys Two"); // what played last in TV
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            tune(scenario, radio, 1, "Keys One FM"); // the last station again: the one before it
+            // Multi-view meanwhile, in which the first stream goes: the one left took its place without what it knew (review of 2026-12-31).
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+            tune(scenario, tv, 0, "Keys Three");
+            scenario.onActivity(a -> {
+                Reach.call(a, "enterFullscreen");
+                Reach.call(a, "addMultiViewStream", tv, 1);
+                assertEquals(2, (int) Reach.field(a, "splitCount"));
+                Reach.set(a, "splitActive", 1);
+                Reach.call(a, "exitSplitScreen", true);
+                assertEquals("Keys Two", ((Channel) Reach.call(a, "current")).name);
+                Reach.call(a, "exitFullscreen");
+                Reach.call(a, "switchMode", true);
+            });
+            tune(scenario, radio, 2, "Keys Two FM");
+            // The first of three removed.
+            scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+            tune(scenario, tv, 0, "Keys Two");
+            scenario.onActivity(a -> {
+                Reach.call(a, "enterFullscreen");
+                Reach.call(a, "addMultiViewStream", tv, 1);
+                Reach.call(a, "addMultiViewStream", tv, 2);
+                assertEquals(3, (int) Reach.field(a, "splitCount"));
+                Reach.set(a, "splitActive", 0);
+                Reach.call(a, "removeActiveMultiViewStream");
+                Reach.call(a, "exitSplitScreen", true);
+                Reach.call(a, "exitFullscreen");
+                Reach.call(a, "switchMode", true);
+            });
+            tune(scenario, radio, 0, "Keys Three FM");
+            scenario.onActivity(a -> {
+                Reach.call(a, "switchMode", false);
+                PanePlayers.stop(a);
+            });
+        }
+    }
+
     /** Plays that one; Previous then goes to the one of this name, or nowhere. */
     private static void tune(ActivityScenario<MainActivity> scenario, List<Channel> list, int at, String before) {
         scenario.onActivity(a -> {
@@ -256,17 +312,21 @@ public class FullScreenKeysTest {
             Keys.ok();
             plays(scenario, "OK in the list", three.get(2));
             assertFalse("one OK is the preview, not full screen", Reach.read(scenario, FullScreenKeysTest::full));
-            hint(scenario, "OK or ▶ Open full screen");
+            hint(scenario, "OK or ▶ Show preview in full screen");
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ in the list should go to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 5_000));
             plays(scenario, "▶", three.get(2));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ should go back to the list", Reach.waitFor(scenario, a -> !full(a) && Reach.channelList(a).hasFocus(), 5_000));
-            // From another row too it is what plays that fills the screen, and a held ▶ goes nowhere.
+            // From another row too it is what plays that fills the screen, and a held ▶ does the same (owner, 2026-12-31).
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
-            hint(scenario, "▶ Open full screen"); // OK would play that row in the preview
+            hint(scenario, "▶ Show preview in full screen"); // OK would play that row in the preview
             Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, 12);
-            assertFalse("▶ held went to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 1_500));
+            assertTrue("▶ held should go to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 5_000));
+            plays(scenario, "▶ held", three.get(2));
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ should go back to the list", Reach.waitFor(scenario, a -> !full(a) && Reach.channelList(a).hasFocus(), 5_000));
+            assertEquals("◀ lost the row ▶ was held on", 1, (int) Reach.read(scenario, a -> Reach.channelList(a).getSelectedItemPosition()));
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue("▶ from another row should go to full screen", Reach.waitFor(scenario, FullScreenKeysTest::full, 5_000));
             plays(scenario, "▶ from another row", three.get(2));
@@ -285,7 +345,7 @@ public class FullScreenKeysTest {
                 int at = Reach.channelList(a).getSelectedItemPosition();
                 return at >= 0 && Reach.shown(a).get(at).key().equals(three.get(0).key());
             }, 5_000));
-            hint(scenario, "OK or ▶ Open full screen");
+            hint(scenario, "OK or ▶ Show preview in full screen");
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("◀ in the list should open the menu", Reach.waitFor(scenario, a -> Reach.leftMenu(a).hasFocus(), 5_000));
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -388,6 +448,6 @@ public class FullScreenKeysTest {
         assertTrue("the keys: " + Reach.read(scenario, a -> Reach.words(a, "hintsView")), Reach.waitFor(scenario, a -> {
             String keys = Reach.words(a, "hintsView");
             return keys.endsWith(says) && keys.contains("OK or ▶") == says.startsWith("OK");
-        }, 5_000));
+        }, 30_000)); // it is told of once the channel plays
     }
 }

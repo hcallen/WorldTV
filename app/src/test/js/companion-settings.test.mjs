@@ -35,7 +35,7 @@ function tv(tv = {}) {
         const sections = [{icon: '', title: tv.section ?? 'Playback', rows: [
             {type: 'heading', title: 'Streams'},
             choice('health', 'Stream health', onOff, {desc: 'How the stream is doing'}),
-            choice('timeout', 'Give up after', [['10', '10 seconds'], ['15', '15 seconds']], tv.beside ? {beside: true} : {}),
+            choice('timeout', 'Give up after', [['10', '10 seconds'], ['15', '15 seconds']]),
             notes,
             choice('captions', 'Captions')].filter(row => row.id !== tv.without || !row.id)}];
         // Rows of the same kinds as the first section's, in the same places.
@@ -218,22 +218,6 @@ test("the TV's name is drawn when it is another one, not with every setting that
     assert.equal(drawn, 1);
     assert.equal(document.title, 'WorldTV · Bedroom');
     assert.equal($('tvModel').textContent, 'TV · 192.0.2.7');
-});
-
-// Owner (2026-12-29): the drop-downs were "all different sizes". Few and short choices show beside each other, as on the TV.
-test('choices beside each other are radio buttons that follow the TV and keep the focus', async () => {
-    const {document, $} = fakePage({fetch: tv({beside: true}), hash: '#settings-0'});
-    await settled();
-    const radios = () => $('setRows').querySelectorAll('[data-id]').filter(c => c.dataset.id === 'timeout');
-    assert.deepEqual(radios().map(b => [b.type, b.value, b.checked]), [['radio', '10', false], ['radio', '15', true]]);
-    // The TV refuses this one: the page goes back to what it says.
-    const [ten] = radios();
-    ten.checked = true;
-    ten.focus();
-    await ten.onchange();
-    await settled();
-    assert.deepEqual(radios().map(b => b.checked), [false, true]);
-    assert.equal(document.activeElement.dataset.id, 'timeout', 'the focus was lost');
 });
 
 // A list of choices keeps the focus after a choice, and the page waited for as long as one had it: it stopped

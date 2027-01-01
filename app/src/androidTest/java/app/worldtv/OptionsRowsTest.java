@@ -146,23 +146,24 @@ public class OptionsRowsTest {
         }
     }
 
-    /** Closed captions: OK on Show captions turns them on, with their looks under it, and off; ◀ goes back one screen. */
+    /** Closed captions: OK turns them on right there, with their looks in the rows below, and off again (owner, 2026-12-31). */
     @Test
     public void captionsAreTurnedOnAndOff() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             open(scenario);
             assertEquals("Off to start with", I18n.t("Off"), Keys.optionValue(scenario, "Closed captions"));
-            Keys.chooseOption(scenario, "Closed captions");
-            assertEquals("off, there is only the switch", 1, (int) Reach.read(scenario, a -> Reach.optionRows(a).size()));
-            Keys.ok();
-            assertTrue("no looks with captions on", Reach.waitFor(scenario, a -> Reach.optionRows(a).size() > 1, 3_000));
-            assertTrue("captions aren't on", Reach.read(scenario, a -> (boolean) Reach.call(a, "captionsOn")));
-            Keys.back();
-            assertTrue("BACK should go back to the options", Reach.waitFor(scenario, a -> Keys.optionsOpen(a) && Keys.option(a, "Closed captions") != null, 3_000));
-            assertEquals("the row says so", I18n.t("On"), Keys.optionValue(scenario, "Closed captions"));
-            Keys.chooseOption(scenario, "Closed captions");
-            Keys.okOnRow(scenario, 0);
-            assertFalse("captions aren't off again", Reach.read(scenario, a -> (boolean) Reach.call(a, "captionsOn")));
+            int rows = Reach.read(scenario, a -> Reach.optionRows(a).size());
+            for (boolean on : new boolean[]{true, false}) {
+                Keys.chooseOption(scenario, "Closed captions");
+                assertEquals("the rows with captions " + on, on ? rows + 2 : rows, (int) Reach.read(scenario, a -> Reach.optionRows(a).size()));
+                assertEquals("captions", on, Reach.read(scenario, a -> (boolean) Reach.call(a, "captionsOn")));
+                assertEquals("the row says so", I18n.t(on ? "On" : "Off"), Keys.optionValue(scenario, "Closed captions"));
+                assertTrue("not a switch, as in Settings", Reach.read(scenario, a -> {
+                    android.view.ViewGroup row = (android.view.ViewGroup) Keys.option(a, "Closed captions");
+                    return Reach.isSwitch(row.getChildAt(row.getChildCount() - 1));
+                }));
+                assertTrue("the highlight left the row", Reach.read(scenario, a -> Keys.option(a, "Closed captions").isFocused()));
+            }
             close(scenario);
         }
     }
@@ -210,6 +211,7 @@ public class OptionsRowsTest {
     public void changeChannelAndPreviousChannelPlayTheirs() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
+            first.country = TvRepository.UNSORTED; // without a country it has no flag: "ZZ" was there in two boxes (review of 2026-12-31)
             scenario.onActivity(a -> ((Recents) Reach.field(a, "recents")).add(second));
             Reach.playFullScreen(scenario, new ArrayList<>(Collections.singletonList(first)));
             Keys.openOptions(scenario);
@@ -220,7 +222,7 @@ public class OptionsRowsTest {
             assertTrue("full screen was left", Reach.read(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
 
             Keys.openOptions(scenario);
-            assertTrue("the row should name it", Keys.optionValue(scenario, "Previous channel").endsWith(first.name));
+            assertEquals("the row should name it alone", first.name, Keys.optionValue(scenario, "Previous channel"));
             Keys.chooseOption(scenario, "Previous channel");
             assertTrue("Previous channel didn't go back", Reach.waitFor(scenario, a -> Keys.playing(a).key().equals(first.key()) && !Keys.optionsOpen(a), 5_000));
             close(scenario);
@@ -234,12 +236,15 @@ public class OptionsRowsTest {
             open(scenario);
             for (String[] tile : new String[][]{{"Stream health", "healthTile"}, {"Device status", "deviceTile"}}) {
                 for (boolean shows : new boolean[]{true, false}) {
-                    Keys.chooseOption(scenario, tile[0]);
-                    Keys.okOnRow(scenario, 0); // On or Off
+                    Keys.chooseOption(scenario, tile[0]); // on or off right there
                     assertTrue(tile[0] + (shows ? " never showed" : " never went"), Reach.waitFor(scenario,
                             a -> ((android.view.View) Reach.field(a, tile[1])).isShown() == shows, 10_000));
-                    if (!Reach.read(scenario, a -> Keys.option(a, "Sleep timer") != null)) Keys.back();
-                    assertTrue("not back in the options", Reach.waitFor(scenario, a -> Keys.optionsOpen(a) && Keys.option(a, "Sleep timer") != null, 3_000));
+                    assertTrue("another pop-up opened", Reach.read(scenario, a -> Keys.optionsOpen(a) && Keys.option(a, "Sleep timer") != null));
+                    if (shows) assertTrue("its position is out of sight", Reach.waitFor(scenario, a -> {
+                        android.view.View position = Keys.option(a, tile[0] + " position");
+                        android.graphics.Rect seen = new android.graphics.Rect();
+                        return position != null && position.getGlobalVisibleRect(seen) && seen.height() == position.getHeight();
+                    }, 3_000));
                     assertEquals("what the row says", I18n.t(shows ? "On" : "Off"), Keys.optionValue(scenario, tile[0]));
                 }
             }

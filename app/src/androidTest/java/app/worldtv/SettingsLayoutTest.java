@@ -68,7 +68,7 @@ public class SettingsLayoutTest {
                     String name = ((TextView) ((android.view.ViewGroup) row.getChildAt(0)).getChildAt(0)).getText().toString();
                     boolean flips = spans(v) == 1;
                     if (flips) switches++;
-                    assertEquals(name + ": " + v.getText(), Arrays.asList("On", "Off").contains(v.getText().toString()) && !besideEachOther(v), flips);
+                    assertEquals(name + ": " + v.getText(), Arrays.asList("On", "Off").contains(v.getText().toString()), flips);
                     if (name.equals(title)) value = v;
                 }
                 // Preview at start, key hints, region-locked, preview sound, even volume, low memory, skip broken, hide failed, health, device, website, its code, updates.
@@ -382,49 +382,45 @@ public class SettingsLayoutTest {
         return out;
     }
 
-    /** Choices too wide for the TV in a language are a list on the website as well, never beside each other on one of the two (review, 2026-12-29). */
+    /**
+     * A setting with more than two choices has them in a pop-up, those of Closed captions and the corners too (owner,
+     * 2026-12-31; they were beside each other in the row, OK going to the next): OK opens it without changing anything, and no
+     * hint says anything of OK. That what is chosen there is kept: SettingsRowsTest.eachListKeepsWhatIsChosen.
+     */
     @Test
-    public void theWebsiteShowsChoicesBesideEachOtherWhereTheTvDoes() {
+    public void everySettingWithSeveralChoicesOpensItsList() {
         android.content.SharedPreferences prefs = Reach.prefs("worldtv");
-        Runnable back = Reach.keep(prefs, "set_lang", "set_captions");
-        try {
-            for (String language : new String[]{"en", "de", "el"}) {
-                prefs.edit().putString("set_lang", language).putString("set_captions", "on").commit();
-                try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-                    Reach.opened(scenario);
-                    scenario.onActivity(a -> {
-                        Reach.call(a, "showSettings");
-                        List<String> onTv = new ArrayList<>(), onWebsite = new ArrayList<>();
-                        for (int section : new int[]{2, 4}) {
-                            ((View) ((List<?>) Reach.field(a, "settingsNavItems")).get(section)).requestFocus();
-                            for (Object row : (List<?>) Reach.call(a, "sectionRows")) {
-                                List<TextView> texts = new ArrayList<>();
-                                texts((android.view.ViewGroup) row, texts);
-                                CharSequence value = texts.get(texts.size() - 1).getText();
-                                if (value instanceof android.text.Spanned && ((android.text.Spanned) value).getSpans(0, value.length(), ChoicesSpan.class).length > 0) {
-                                    onTv.add(texts.get(0).getText().toString());
-                                }
-                            }
-                        }
-                        onTv.remove(I18n.t("Stream health position")); // corners, by name on the website
-                        onTv.remove(I18n.t("Device status position"));
-                        try {
-                            JSONArray sections = ((SettingsModel) Reach.field(a, "settingsModel")).json();
-                            for (int i = 0; i < sections.length(); i++) {
-                                JSONArray rows = sections.getJSONObject(i).getJSONArray("rows");
-                                for (int r = 0; r < rows.length(); r++) if (rows.getJSONObject(r).optBoolean("beside")) onWebsite.add(rows.getJSONObject(r).getString("title"));
-                            }
-                        } catch (JSONException e) {
-                            throw new AssertionError(e);
-                        }
-                        assertEquals(language, onTv, onWebsite);
-                        assertTrue(language + ": the size, short in every language, is beside", onTv.contains(I18n.t("Caption size")));
-                    });
-                }
+        String[] keys = {"set_captions", "set_captionSize", "set_captionPosition", "set_infoSecs", "set_health", "set_healthCorner", "set_device", "set_deviceCorner"};
+        Runnable back = Reach.keep(prefs, keys);
+        android.content.SharedPreferences.Editor first = prefs.edit();
+        for (String key : keys) first.remove(key);
+        first.putString("set_captions", "on").putString("set_health", "on").putString("set_device", "on").commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.opened(scenario);
+            scenario.onActivity(a -> Reach.call(a, "showSettings"));
+            for (String[] each : new String[][]{{"4", "Show captions"}, {"4", "Caption size"}, {"4", "Caption placement"},
+                    {"2", "Channel info in full screen"}, {"2", "Stream health position"}, {"2", "Device status position"}}) {
+                View row = Reach.read(scenario, a -> {
+                    ((View) ((List<?>) Reach.field(a, "settingsNavItems")).get(Integer.parseInt(each[0]))).requestFocus();
+                    for (Object r : (List<?>) Reach.call(a, "sectionRows")) if (Reach.texts((View) r).get(0).equals(each[1])) return (View) r;
+                    return null;
+                });
+                assertNotNull(each[1], row);
+                // Android gives a key only to a row that has been laid out.
+                assertTrue(each[1] + " never came", Reach.waitFor(scenario, a -> row.isShown() && row.getWidth() > 0 && !row.isLayoutRequested(), 5_000));
+                scenario.onActivity(a -> {
+                    row.requestFocus();
+                    assertTrue(each[1] + ": a hint", ((TextView) Reach.field(a, "settingsKeys")).getText().length() == 0);
+                    String was = Reach.settingSays(a, each[1]);
+                    assertTrue(each[1] + ": " + was, was.endsWith("  ›"));
+                    row.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER));
+                    assertTrue(each[1] + ": OK opened no list", (boolean) Reach.call(a, "listPickerShowing"));
+                    assertEquals(each[1] + ": only opened", was, Reach.settingSays(a, each[1]));
+                    Reach.call(a, "hideListPicker");
+                });
             }
         } finally {
             back.run();
-            I18n.set("en"); // else the last one stays for the tests after this
         }
     }
 
@@ -538,7 +534,7 @@ public class SettingsLayoutTest {
                     return title(a).equals(o[2]);
                 }));
                 scenario.onActivity(a -> {
-                    if (open) { // in a language whose choices are too wide to stand beside each other, OK opens a list of them
+                    if (open) {
                         Reach.call(a, "showListPicker", o[2], Arrays.asList(new String[]{"a", "A", "A"}, new String[]{"b", "B", "B"}), 0, "a",
                                 (java.util.function.Consumer<String>) v -> { }, a.getCurrentFocus());
                         assertTrue("its choices didn't open", (boolean) Reach.call(a, "listPickerShowing"));
@@ -648,6 +644,25 @@ public class SettingsLayoutTest {
         }
     }
 
+    /** Owner (2026-12-31): "the default channel refresh rate should be weekly": where nothing was chosen, for TV and Radio alike. */
+    @Test
+    public void listsAreRefreshedWeeklyUnlessChosenOtherwise() {
+        Runnable set = Reach.keep(Reach.prefs("worldtv"), "set_refreshHours");
+        long was = TvRepository.maxAgeMs;
+        try {
+            Reach.prefs("worldtv").edit().remove("set_refreshHours").commit();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                Reach.opened(scenario);
+                long week = 7 * 24 * 3_600_000L;
+                assertEquals("TV", week, TvRepository.maxAgeMs);
+                assertEquals("Radio", week, (long) Reach.read(scenario, a -> (Long) Reach.field(Reach.field(a, "radio"), "maxAgeMs")));
+            }
+        } finally {
+            set.run();
+            TvRepository.maxAgeMs = was;
+        }
+    }
+
     /** Refresh lists: nothing sooner than daily, and an older version's 6 or 12 hours are that now, shown and done. */
     @Test
     public void listsAreRefreshedDailyAtMost() {
@@ -691,7 +706,8 @@ public class SettingsLayoutTest {
                 Reach.call(a, "showQuickMenu");
                 List<String> one = Reach.optionTitles(a);
                 int change = at(one, "Change channel");
-                assertTrue(one.toString(), change >= 0);
+                assertEquals("first (owner, 2026-12-31): " + one, 0, change);
+                assertEquals("then one more: " + one, 1, at(one, "Add stream"));
                 assertEquals(one.toString(), at(one, "Sleep timer") - 1, at(one, "Previous channel"));
                 assertTrue(one.toString(), at(one, "Groups") > change && at(one, "Previous channel") > at(one, "Groups"));
                 Reach.call(a, "hideQuickMenu");
@@ -712,11 +728,5 @@ public class SettingsLayoutTest {
                 PanePlayers.stop(a);
             });
         }
-    }
-
-    /** Three choices beside each other (Show captions) can say On too, without being a switch. */
-    private static boolean besideEachOther(TextView v) {
-        CharSequence says = v.getText();
-        return says instanceof android.text.Spanned && ((android.text.Spanned) says).getSpans(0, says.length(), ChoicesSpan.class).length > 0;
     }
 }

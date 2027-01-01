@@ -178,6 +178,35 @@ public class StoresTest {
         }
     }
 
+    /** One that runs out of memory halfway (a setup from another TV, taken on a small one) is undone like one that couldn't be written, and saving goes on. */
+    @Test
+    public void aRestoreThatRunsOutOfMemoryLeavesEverythingAsItWas() throws Exception {
+        main.edit().putString("set_lang", "fr").putString("recents", list("before")).apply();
+        custom.edit().putString("custom", list("old")).apply();
+        String ownBefore = custom.getString("custom", null), recentBefore = main.getString("recents", null);
+        JSONObject backup = new JSONObject().put("app", "WorldTV").put("settings", new JSONObject().put("set_lang", "de"))
+                .put("groups", new JSONArray()).put("recents", new JSONArray(list("after"))).put("custom", new JSONArray(list("new", "newer")));
+        for (int run = 0; run < 3; run++) {
+            Fakes.MemoryPrefs runsOut = run == 0 ? main : custom;
+            Recents held = new Recents(main);
+            Stats counted = new Stats(stores.stats);
+            runsOut.noMemory = run < 2;
+            runsOut.noMemoryToRead = run == 2; // while it notes what was there, before anything is written (review of 2026-12-31)
+            assertFalse("the restore went through", new BackupRestore(stores, counted).applied(backup.toString()));
+            runsOut.noMemory = runsOut.noMemoryToRead = false;
+            assertEquals("fr", main.getString("set_lang", null));
+            assertEquals(recentBefore, main.getString("recents", null));
+            assertEquals(ownBefore, custom.getString("custom", null));
+            held.add(Fakes.channel("played", "Played", "https://tv.example/played"));
+            assertEquals("what is played is no longer saved", 2, new Recents(main).list(false, 50).size());
+            main.edit().putString("recents", recentBefore).apply();
+            assertTrue("another restore is taken for one already under way", new BackupRestore(stores, counted).applied(backup.toString()));
+            main.edit().putString("set_lang", "fr").putString("recents", recentBefore).remove("groups").apply();
+            custom.edit().putString("custom", ownBefore).apply();
+            for (android.content.SharedPreferences file : stores.files()) PrefWrites.readAnew(file);
+        }
+    }
+
     /**
      * A backup is in, and WorldTV opens anew a moment later. Until it has, a channel that starts, a group that
      * changes or an own channel that is added saved the lists held from before, over the ones just restored.

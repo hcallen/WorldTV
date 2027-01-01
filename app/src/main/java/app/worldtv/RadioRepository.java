@@ -17,8 +17,10 @@ import java.util.Set;
 
 /** Internet radio from the free, community-run radio-browser.info directory. */
 final class RadioRepository {
+    /** Whichever of its servers answers. */
+    static final String DIRECTORY = "all.api.radio-browser.info";
     private static final String[] HOSTS = {
-            "https://all.api.radio-browser.info",
+            "https://" + DIRECTORY,
             "https://de1.api.radio-browser.info",
             "https://fi1.api.radio-browser.info",
             "https://de2.api.radio-browser.info",
@@ -151,7 +153,7 @@ final class RadioRepository {
 
     private static List<Group> inMenuLanguage(List<Group> found) {
         List<Group> out = new ArrayList<>(found.size());
-        for (Group g : found) out.add(new Group(Group.COUNTRY, g.id, Util.flag(g.id) + "  " + I18n.country(g.id, g.label), g.count));
+        for (Group g : found) out.add(g.id.equals(TvRepository.UNSORTED) ? TvRepository.unsorted(g.count) : new Group(Group.COUNTRY, g.id, Util.flag(g.id) + "  " + I18n.country(g.id, g.label), g.count));
         Collections.sort(out, (x, y) -> I18n.compare(x.name(), y.name()));
         return out;
     }
@@ -193,7 +195,7 @@ final class RadioRepository {
         int due = madeDue.get();
         List<Group> c = cachedCountries();
         if (c != null) return c;
-        List<Group> found = saved(COUNTRIES, RadioRepository::readCountries, false);
+        List<Group> found = saved(COUNTRIES, RadioRepository::readWholeCountries, false);
         if (found != null) {
             List<Group> read = found;
             unlessRefreshed(due, () -> named(read));
@@ -201,7 +203,7 @@ final class RadioRepository {
             try {
                 List<Group> downloaded = found = fetchCountries();
                 save(COUNTRIES, due, true, () -> named(downloaded), out -> {
-                    out.writeInt(downloaded.size());
+                    out.writeInt(-downloaded.size()); // below 0: readWholeCountries
                     for (Group g : downloaded) {
                         out.writeUTF(g.id);
                         out.writeUTF(g.label);
@@ -220,8 +222,19 @@ final class RadioRepository {
 
     private static List<Group> readCountries(java.io.DataInputStream in) throws IOException {
         List<Group> l = new ArrayList<>();
-        for (int n = in.readInt(); n > 0; n--) l.add(new Group(Group.COUNTRY, in.readUTF(), in.readUTF(), in.readInt()));
+        for (int n = Math.abs(in.readInt()); n > 0; n--) l.add(new Group(Group.COUNTRY, in.readUTF(), in.readUTF(), in.readInt()));
         return l;
+    }
+
+    /**
+     * The same, unless an older WorldTV saved them: those left out the stations without a country, whose row then stayed away until
+     * the lists were refreshed, up to 30 days (owner, 2026-12-31: "what happened to the other/unsorted"). They are due, and do until newer ones come.
+     */
+    private static List<Group> readWholeCountries(java.io.DataInputStream in) throws IOException {
+        in.mark(4);
+        if (in.readInt() > 0) throw new IOException("Due");
+        in.reset();
+        return readCountries(in);
     }
 
     /** The countries with stations, labelled with the directory's own (English) names. */
@@ -239,7 +252,8 @@ final class RadioRepository {
                 String code = Util.opt(o, "iso_3166_1");
                 int count = o.optInt("stationcount");
                 String name = Util.opt(o, "name").trim();
-                if (code.length() != 2 || count <= 0 || name.isEmpty()) continue;
+                // Some 3,800 stations without a country are the directory's "ZZ", which has no name (owner, 2026-12-31: a row of their own, as TV's).
+                if (code.length() != 2 || count <= 0 || name.isEmpty() && !code.equals(TvRepository.UNSORTED)) continue;
                 out.add(new Group(Group.COUNTRY, code, name, count));
             }
             if (out.isEmpty()) throw new IOException("No countries from the radio directory"); // never in place of the ones there
@@ -2003,7 +2017,7 @@ final class RadioRepository {
      * is 2.4 MB: on a slow connection it takes longer than that, and is waited for as long as it keeps coming at
      * STEADY bytes a second or more (found by the review of 2026-12-28: under 40 KB/s no large list could be loaded).
      */
-    static int ANSWER_MS = 15_000, WHOLE_MS = 60_000, STEADY = 4_000;
+    static int ANSWER_MS = 15_000, WHOLE_MS = Http.WHOLE_MS, STEADY = Http.STEADY;
 
     private static String ask(String url) throws IOException {
         return Http.getString(url, ANSWER_MS, WHOLE_MS, STEADY);

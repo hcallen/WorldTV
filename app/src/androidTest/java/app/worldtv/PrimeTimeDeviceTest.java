@@ -339,6 +339,10 @@ public class PrimeTimeDeviceTest {
                 Reach.call(a, "closePage");
                 Reach.call(a, "showGlobe");
             });
+            // The globe's filters are its own (owner, 2026-12-31): off there, though on in the Guide.
+            assertTrue("the globe's own pill", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing") && Reach.chip(a, "globeFilterRow", "prime") != null
+                    && !Reach.chip(a, "globeFilterRow", "prime").isSelected()));
+            scenario.onActivity(a -> Reach.chip(a, "globeFilterRow", "prime").performClick());
             boolean lit = Reach.waitFor(scenario, a -> {
                 Set<?> countries = ((java.util.Map<?, ?>) Reach.field(a, "globeLit")).keySet();
                 return countries.contains("FR") && !countries.contains("US") && Reach.chip(a, "globeFilterRow", "prime") != null
@@ -540,6 +544,8 @@ public class PrimeTimeDeviceTest {
                     }
                     assertEquals(most, globeCountry(a));
                     Reach.call(a, "closePage");
+                    assertFalse("Search & browse keeps its own", Reach.chip(a, "recentSearchRow", "prime").isSelected());
+                    Reach.chip(a, "recentSearchRow", "prime").performClick();
                 });
                 assertTrue("stations from elsewhere", Reach.waitFor(scenario, a -> {
                     for (Channel c : shown(a)) if (!PrimeTime.now(c.country)) return false;
@@ -697,7 +703,10 @@ public class PrimeTimeDeviceTest {
                 assertEquals(written(a, 19, 59), globeTime(a, "FR"));
                 assertEquals(written(a, 13, 59), globeTime(a, "US"));
             });
-            assertTrue("the clock never turned", Reach.waitFor(scenario, a -> (written(a, 20, 0) + " prime").equals(globeTime(a, "FR")), 10_000));
+            boolean turned = Reach.waitFor(scenario, a -> (written(a, 20, 0) + " prime").equals(globeTime(a, "FR")), 10_000);
+            // What it showed instead, for the one time it did (2026-12-31, Bedroom Fire TV; not again in six runs).
+            assertTrue("the clock never turned: " + Reach.read(scenario, a -> globeTime(a, "FR") + ", on screen " + Reach.field(Reach.field(a, "globe"), "onScreen")
+                    + ", covered " + Reach.field(Reach.field(a, "globe"), "covered") + ", prime " + PrimeTime.now("France")), turned);
             scenario.onActivity(a -> assertEquals(written(a, 14, 0), globeTime(a, "US")));
 
             // Not in prime time any more once Settings' hours say so.

@@ -33,6 +33,12 @@ import static org.junit.Assert.*;
 public class RecentlyAddedDeviceTest {
     private static final String NOTE = "Only streams added in the last 7 days"; // as at first
     private final List<Runnable> putBack = new ArrayList<>();
+
+    /**
+     * How long Radio's new stations may take when none are kept yet, as in a test: all are downloaded before the first is listed. Some 160 come
+     * on a day, but the directory took in nearly 30,000 on 2026-12-30 and 31, which took a minute on the emulator and over two on the TiVo.
+     */
+    private static final int NEW_STATIONS_MS = 300_000;
     private final File noted = new File(InstrumentationRegistry.getInstrumentation().getTargetContext().getFilesDir(), "added.bin"),
             kept = new File(noted.getPath() + ".kept");
 
@@ -495,7 +501,7 @@ public class RecentlyAddedDeviceTest {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
             assertTrue("no stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && Reach.chip(a, "recentSearchRow", "added") != null, 60_000));
             scenario.onActivity(a -> press(a, "recentSearchRow", "added"));
-            assertTrue("the list", Reach.waitFor(scenario, a -> allAdded(Reach.shown(a)) && newestFirst(a, Reach.shown(a)), 90_000));
+            assertTrue("the list", Reach.waitFor(scenario, a -> allAdded(Reach.shown(a)) && newestFirst(a, Reach.shown(a)), NEW_STATIONS_MS));
             scenario.onActivity(a -> {
                 Reach.call(a, "play", Reach.shown(a), 0, true);
                 Reach.call(a, "showSplitPicker", false);
@@ -531,7 +537,8 @@ public class RecentlyAddedDeviceTest {
             });
             assertTrue("the globe never came", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 60_000));
             scenario.onActivity(a -> {
-                assertTrue("the same filter everywhere", Reach.chip(a, "globeFilterRow", "added").isSelected());
+                assertFalse("the globe's filters are its own (owner, 2026-12-31)", Reach.chip(a, "globeFilterRow", "added").isSelected());
+                press(a, "globeFilterRow", "added");
                 assertTrue("its number is of new ones: " + text(a, "globeMeta"), text(a, "globeMeta").matches("[0-9]+ new channels?"));
                 Map<String, Integer> expected = new java.util.HashMap<>();
                 for (Channel c : ((TvRepository) Reach.field(a, "tv")).data().all) if (c.added) expected.merge(c.country, 1, Integer::sum);
@@ -582,6 +589,7 @@ public class RecentlyAddedDeviceTest {
     /** Radio Browser's own new stations, with the number in each country, on the globe too. */
     @Test
     public void radiosNewStationsComeFromTheDirectory() {
+        putBack.add(Reach.keep(Reach.prefs("worldtv_state"), "globeFilters"));
         try (ActivityScenario<MainActivity> scenario = launch()) {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
             assertTrue("no stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && Reach.chip(a, "recentSearchRow", "added") != null, 60_000));
@@ -589,7 +597,7 @@ public class RecentlyAddedDeviceTest {
                 assertEquals(Arrays.asList("country", "category", "lang", "added", "prime"), Reach.chipTags((ViewGroup) Reach.field(a, "recentSearchRow")).subList(0, 5));
                 press(a, "recentSearchRow", "added");
             });
-            assertTrue("no new stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && allAdded(Reach.shown(a)), 90_000));
+            assertTrue("no new stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && allAdded(Reach.shown(a)), NEW_STATIONS_MS));
             // Their rows say so where the stations' own badge has it, whatever the channels' has (owner, 2026-12-30: "can it be separated").
             scenario.onActivity(a -> {
                 SettingsModel details = (SettingsModel) Reach.field(a, "settingsModel");
@@ -624,12 +632,15 @@ public class RecentlyAddedDeviceTest {
                 @SuppressWarnings("unchecked")
                 Map<String, Integer> counts = (Map<String, Integer>) Reach.call(a, "addedCounts", "");
                 assertEquals("the number in the country filter", (int) counts.get(country), Reach.shown(a).size());
+                // The globe's filters are its own (owner, 2026-12-31): Recently added on there too.
+                Reach.prefs("worldtv_state").edit().putString("globeFilters", "{\"addedOnly\":\"on\"}").commit();
                 Reach.call(a, "showGlobe", country);
             });
             assertTrue("the globe never came", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing"), 60_000));
             scenario.onActivity(a -> {
                 @SuppressWarnings("unchecked")
                 Map<String, Integer> counts = (Map<String, Integer>) Reach.call(a, "addedCounts", "");
+                assertFalse("no country is lit", ((Map<String, Group>) Reach.field(a, "globeLit")).isEmpty());
                 for (Group g : ((Map<String, Group>) Reach.field(a, "globeLit")).values()) assertTrue(g.label, counts.containsKey(g.id));
                 Reach.call(a, "hideGlobe");
                 Reach.call(a, "switchMode", false);
@@ -650,7 +661,7 @@ public class RecentlyAddedDeviceTest {
                 Reach.call(a, "runSearch", "an"); // in the names of many countries
                 assertEquals("countries before it is known which have any", 0, countryRows(a).size());
             });
-            assertTrue("no new stations", Reach.waitFor(scenario, a -> !countryRows(a).isEmpty(), 90_000));
+            assertTrue("no new stations", Reach.waitFor(scenario, a -> !countryRows(a).isEmpty(), NEW_STATIONS_MS));
             scenario.onActivity(a -> {
                 @SuppressWarnings("unchecked")
                 Map<String, Integer> counts = (Map<String, Integer>) Reach.call(a, "addedCounts", "");
@@ -753,7 +764,7 @@ public class RecentlyAddedDeviceTest {
                     Reach.call(a, "filtersChanged");
                 });
                 assertTrue("nothing to filter", Reach.waitFor(scenario, a -> !Reach.shown(a).isEmpty() && !(boolean) Reach.field(a, "loadingMore")
-                        && allAdded(Reach.shown(a)) == on[1], 90_000));
+                        && allAdded(Reach.shown(a)) == on[1], NEW_STATIONS_MS));
                 for (String tag : order) follows(scenario, row, tag);
                 // With every filter chosen, the country's own row says what is listed, with its category and language.
                 scenario.onActivity(a -> {
@@ -801,7 +812,7 @@ public class RecentlyAddedDeviceTest {
                 Reach.call(a, "filtersChanged");
             });
             assertTrue("no new stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && allAdded(Reach.shown(a))
-                    && !(boolean) Reach.field(a, "loadingMore"), 90_000));
+                    && !(boolean) Reach.field(a, "loadingMore"), NEW_STATIONS_MS));
             String[] country = new String[1], genre = new String[1];
             int[] most = {0}, fewer = {0};
             scenario.onActivity(a -> {
@@ -859,10 +870,30 @@ public class RecentlyAddedDeviceTest {
                 Reach.call(a, "changeRadioFilter", false);
             });
             assertTrue("no Swiss stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 50 && "CH".equals(Reach.shown(a).get(0).country)
-                    && !(boolean) Reach.field(a, "loadingMore"), 90_000));
+                    && !(boolean) Reach.field(a, "loadingMore"), NEW_STATIONS_MS));
             follows(scenario, "recentSearchRow", "lang");
             follows(scenario, "recentSearchRow", "category");
             scenario.onActivity(a -> Reach.call(a, "switchMode", false));
+        }
+    }
+
+    /** With only stations without a country new, which have no place on it, the globe lights every country as with nothing new: it went dark, or said the list still loaded (review of 2026-12-31). */
+    @Test
+    public void newStationsWithoutACountryDontDarkenTheGlobe() {
+        Reach.prefs("worldtv_state").edit().putString("addedOnly", "on").commit();
+        try (ActivityScenario<MainActivity> scenario = launch()) {
+            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
+            assertTrue("the directory's new stations never came", Reach.waitFor(scenario, a -> ((List<?>) Reach.field(a, "radioCountries")).size() > 100
+                    && Reach.call(a, "addedCounts", "") != null, NEW_STATIONS_MS));
+            scenario.onActivity(a -> {
+                int some = ((java.util.Map<?, ?>) Reach.call(a, "globeGroups")).size(), countries = ((List<?>) Reach.field(a, "radioCountries")).size();
+                java.util.Map<String, Integer> none = new java.util.HashMap<>();
+                none.put("*", 3);
+                none.put(TvRepository.UNSORTED, 3);
+                Reach.set(a, "addedCounts", none); // kept until something else is counted
+                java.util.Map<?, ?> lit = (java.util.Map<?, ?>) Reach.call(a, "globeGroups");
+                assertTrue("lit: " + lit.keySet(), lit.size() > some && lit.size() > countries / 2);
+            });
         }
     }
 
@@ -1006,6 +1037,13 @@ public class RecentlyAddedDeviceTest {
         return r.groupStream() >= 0 ? newStreams.contains(r.sources.get(r.groupStream()).url) : r.added;
     }
 
+    /** The Guide's first row tied to an older stream of a channel the update gave another one; -1 for none. */
+    private int olderInGuide(MainActivity a) {
+        List<Channel> rows = Reach.guideChannels(a);
+        for (int i = 0; i < rows.size(); i++) if (rows.get(i).added && !newInGuide(rows.get(i))) return i;
+        return -1;
+    }
+
     @Test
     public void whatTheUpdateAddedHasItsIconAtTheEndOfItsLine() throws IOException {
         noteSome();
@@ -1085,15 +1123,12 @@ public class RecentlyAddedDeviceTest {
                 assertTrue("new and other channels in the Guide: " + yes + " " + no, yes > 0 && no > 0);
             });
             // A channel the update gave a stream, on a row tied to one of its older ones: that row isn't new.
-            int[] older = {-1};
-            scenario.onActivity(a -> {
-                List<Channel> rows = Reach.guideChannels(a);
-                for (int i = 0; i < rows.size() && older[0] < 0; i++) if (rows.get(i).added && !newInGuide(rows.get(i))) older[0] = i;
-                if (older[0] >= 0) ((android.widget.ListView) Reach.field(a, "guideList")).setSelection(older[0]);
-            });
-            // Found and read at once: the Guide can lay its rows out again in between (more programs coming in).
+            int[] older = {Reach.read(scenario, this::olderInGuide)};
+            // Found and read at once, and looked for anew each time: more programs coming in lay the Guide out again, and can move its rows.
             String[] read = {null};
             if (older[0] >= 0) assertTrue("the row with an older stream never showed", Reach.waitFor(scenario, a -> {
+                older[0] = olderInGuide(a);
+                if (older[0] < 0) return false;
                 android.widget.ListView list = (android.widget.ListView) Reach.field(a, "guideList");
                 View row = list.getChildAt(older[0] - list.getFirstVisiblePosition());
                 if (row == null || row.getTag() == null || !row.getTag().getClass().getSimpleName().equals("GuideHolder")) {
@@ -1102,7 +1137,7 @@ public class RecentlyAddedDeviceTest {
                 }
                 read[0] = Reach.guideChannels(a).get(older[0]).name + ": " + Reach.rowLine(row.getTag());
                 return true;
-            }, 5_000));
+            }, 20_000));
             if (read[0] != null) assertFalse(read[0] + ", by its older stream", marked(read[0]));
             // Recently added on in the Guide goes by the same: such a row isn't listed (Codex, 2026-12-20).
             Channel olderRow = older[0] < 0 ? null : Reach.read(scenario, a -> Reach.guideChannels(a).get(older[0]));
@@ -1130,7 +1165,7 @@ public class RecentlyAddedDeviceTest {
             });
             // Its rows laid out too: the list can have them a frame after it has the stations.
             assertTrue("no new stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 5 && allAdded(Reach.shown(a))
-                    && !(boolean) Reach.field(a, "loadingMore") && !Reach.channelHolders(a).isEmpty(), 120_000));
+                    && !(boolean) Reach.field(a, "loadingMore") && !Reach.channelHolders(a).isEmpty(), NEW_STATIONS_MS));
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             scenario.onActivity(a -> {
                 for (Map.Entry<Integer, Object> e : Reach.channelHolders(a).entrySet()) {
@@ -1224,6 +1259,7 @@ public class RecentlyAddedDeviceTest {
     public void theGlobesFiltersFollowTheCountry() throws IOException {
         noteSome();
         Reach.prefs("worldtv_state").edit().putString("addedOnly", "on").commit();
+        putBack.add(Reach.keep(Reach.prefs("worldtv_state"), "globeFilters"));
         try (ActivityScenario<MainActivity> scenario = launch()) {
             for (boolean radio : new boolean[]{false, true}) {
                 if (radio) {
@@ -1232,8 +1268,9 @@ public class RecentlyAddedDeviceTest {
                         Reach.call(a, "setAddedOnly", true);
                         Reach.call(a, "switchMode", true);
                     });
-                    assertTrue("no new stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && allAdded(Reach.shown(a)), 90_000));
+                    assertTrue("no new stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && allAdded(Reach.shown(a)), NEW_STATIONS_MS));
                 }
+                Reach.prefs("worldtv_state").edit().putString("globeFilters", "{\"addedOnly\":\"on\"}").commit(); // the globe has its own
                 scenario.onActivity(a -> Reach.call(a, "showGlobe", "US"));
                 assertTrue("the globe never showed the US", Reach.waitFor(scenario, a -> (boolean) Reach.call(a, "globeShowing")
                         && Reach.call(a, "globeCountry") != null && ((Group) Reach.call(a, "globeCountry")).id.equals("US"), 60_000));

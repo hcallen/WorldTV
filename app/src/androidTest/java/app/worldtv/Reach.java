@@ -75,14 +75,19 @@ final class Reach {
         }));
     }
 
+    /** For a test that leaves WorldTV and comes back to a preview that plays on, which it does only with the setting on; {@link #keepPlays} puts it back. */
+    static void previewPlaysOnReturn() {
+        prefs("worldtv").edit().putString("set_startPreview", "on").commit();
+    }
+
     /**
      * For a test that plays real channels: what playing changes (Recent, Stats, the last channel, the streams
      * chosen and the multi-view streams kept for next time) and what {@link #startOnTheMenu} forgets, to put back once the test's activity has closed (from an @After).
      */
     static Runnable keepPlays() {
         Runnable played = keep(prefs("worldtv"), "recents"), stats = keep(statsPrefs(), Stores.STATS);
-        Runnable state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff", "browseCountry", "browseCategory", "quality");
-        Runnable filter = keep(prefs("worldtv"), "set_broadcastLang");
+        Runnable state = keep(prefs("worldtv_state"), "last", "streamChoices", "leftOff", "browseCountry", "browseCategory", "quality", "globeFilters", "ownFilters", "globeLang", "globePage");
+        Runnable filter = keep(prefs("worldtv"), "set_broadcastLang", "set_startPreview");
         return () -> {
             played.run();
             stats.run();
@@ -166,7 +171,9 @@ final class Reach {
      * so a test's looks at the screen come many seconds late (found 2026-12-28, in three tests).
      */
     static void startOnTheMenu() {
-        prefs("worldtv_state").edit().remove("leftOff").remove("last").putString("browseCountry", "").remove("browseCategory").commit();
+        prefs("worldtv_state").edit().remove("leftOff").remove("last").putString("browseCountry", "").remove("browseCategory")
+                .remove("globeFilters").remove("ownFilters").remove("globeLang").remove("globePage")
+                .putLong("startUpdate", System.currentTimeMillis()).commit(); // no start waits for new lists: FirstPictureDeviceTest has those that do
         prefs("worldtv").edit().remove("set_broadcastLang").commit();
     }
 
@@ -311,7 +318,7 @@ final class Reach {
     /**
      * Holds a key the way a remote does: a key down, after half a second repeats every 50 ms. Returns the time
      * from the key down and the highlighted row of the list after each; every ▲ or ▼ but one must be handled within 250 ms.
-     * One: just after a start the Bedroom Fire TV stalls for a moment now and then, whatever the key does (2026-12-30).
+     * One: just after a start a slow Fire TV stalls for a moment now and then, whatever the key does (2026-12-30).
      * OK isn't timed: the press that opens a pop-up takes as long as that does (298 ms on the TiVo, 2026-12-30).
      */
     static List<int[]> hold(ActivityScenario<MainActivity> scenario, int key, long ms, Function<MainActivity, ListView> list) {
@@ -468,6 +475,17 @@ final class Reach {
         return channels;
     }
 
+    /**
+     * What was chosen counts as started in the preview, whatever its server does: until it has, OK and ▶ open no full screen. For a test
+     * of a real channel's row, whose stream can be slow or gone; that a stream starting does this is OnScreenKeysTest's.
+     */
+    static void started(ActivityScenario<MainActivity> scenario) {
+        scenario.onActivity(a -> {
+            set(call(a, "active"), "logPlayed", true);
+            set(call(a, "active"), "failed", false);
+        });
+    }
+
     static void exitFullScreen(ActivityScenario<MainActivity> scenario) {
         scenario.onActivity(a -> call(a, "exitFullscreen"));
     }
@@ -522,18 +540,13 @@ final class Reach {
                 && guideChannels(a).size() > 2 && !(boolean) field(a, "checkingGuides"), 300_000));
     }
 
-    /** Whether a setting under v shows its choices beside each other (ChoicesSpan) with the one of this name in use. */
-    static boolean showsInUse(View v, String choice) {
-        if (v instanceof android.widget.TextView) {
-            CharSequence t = ((android.widget.TextView) v).getText();
-            return t.toString().equals(choice) && t instanceof android.text.Spanned
-                    && ((android.text.Spanned) t).getSpans(0, t.length(), ChoicesSpan.class).length > 0;
+    /** What the setting of this name says at its right end; null when it isn't in Settings. */
+    static String settingSays(MainActivity a, String title) {
+        for (Object row : (List<?>) field(a, "settingsFocusRows")) {
+            List<String> texts = texts((View) row);
+            if (texts.get(0).equals(title)) return texts.get(texts.size() - 1);
         }
-        if (v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup g = (android.view.ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) if (showsInUse(g.getChildAt(i), choice)) return true;
-        }
-        return false;
+        return null;
     }
 
     /** The Guide's rows. */
@@ -645,8 +658,16 @@ final class Reach {
 
     /** A row's title (line 0) or what it says under it (line 1); "" while that line is hidden. */
     static String optionText(View row, int line) {
+        View end = ((android.view.ViewGroup) row).getChildAt(((android.view.ViewGroup) row).getChildCount() - 1);
+        if (line == 1 && isSwitch(end)) return ((TextView) end).getText().toString(); // "On" or "Off", drawn as a switch at the row's end
         TextView t = (TextView) ((android.view.ViewGroup) ((android.view.ViewGroup) row).getChildAt(0)).getChildAt(line);
         return t.getVisibility() == View.VISIBLE ? t.getText().toString() : "";
+    }
+
+    /** Whether this text is drawn as a switch (SwitchSpan). */
+    static boolean isSwitch(View v) {
+        CharSequence says = v instanceof TextView ? ((TextView) v).getText() : null;
+        return says instanceof android.text.Spanned && ((android.text.Spanned) says).getSpans(0, says.length(), SwitchSpan.class).length == 1;
     }
 
     static List<String> optionTitles(MainActivity a) {
@@ -878,8 +899,10 @@ final class Reach {
             View chip = row.getChildAt(i);
             if (chip.getVisibility() != View.VISIBLE) continue;
             last = chip;
+            int more = chip.getPaddingLeft() - search.getPaddingLeft();
+            // Short of room the icons close in first, and the one showing its name keeps its own.
             org.junit.Assert.assertTrue(when + ": chip " + i + " has " + chip.getPaddingLeft() + " px beside it, 🔍 " + search.getPaddingLeft(),
-                    Math.abs(chip.getPaddingLeft() - search.getPaddingLeft()) <= 1);
+                    more >= -1 && (more <= 1 || chip.isFocused()));
         }
         int left = scroll.getWidth() - last.getRight() - ((android.view.ViewGroup.MarginLayoutParams) last.getLayoutParams()).rightMargin;
         org.junit.Assert.assertTrue(when + ": the filters end " + left + " px before their row does", left >= 0 && left <= 2);

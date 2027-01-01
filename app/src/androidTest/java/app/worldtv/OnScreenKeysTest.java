@@ -39,7 +39,7 @@ import java.util.List;
 @RunWith(AndroidJUnit4.class)
 public class OnScreenKeysTest {
     /** The keys of the Guide's rows (owner, 2026-12-29: without the obvious ones, the arrows' and BACK's). */
-    private static final String GUIDE_KEYS = "Hold OK Add or remove from group Hold ◀ Jump to filters";
+    private static final String GUIDE_KEYS = "Hold OK Add or remove from group Hold ◀ Jump to search & filters";
 
     private Runnable putBack;
 
@@ -107,11 +107,8 @@ public class OnScreenKeysTest {
 
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER); // into the channel list
             assertTrue("OK should go to the list", on(scenario, "channelList"));
-            Reach.press(KeyEvent.KEYCODE_DPAD_UP); // lands on the lit Country filter chip (or searchBox if none lit)
-            boolean onFilter = Reach.read(scenario, a -> a.getCurrentFocus() != null
-                    && a.getCurrentFocus().getParent() == Reach.field(a, "browseCountryRow"));
-            if (onFilter) Reach.press(KeyEvent.KEYCODE_DPAD_LEFT); // expands 🔍 onto search box on the same row
-            assertTrue("◀ from first filter should expand the search box", on(scenario, "searchBox"));
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue("▲ should go to the leftmost, the search box, whichever filter is lit", on(scenario, "searchBox"));
             // Its keys alone: no remark about typing a name after OK (owner, 2026-12-26).
             assertEquals("the keys", "no box", Reach.read(scenario, a -> boxed(a, "hintsView"))); // owner, 2026-12-30: ▼ to the list is obvious
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -1190,7 +1187,7 @@ public class OnScreenKeysTest {
      * opened and closed over the globe (found in a run through the remote's keys, 2026-12-18: BACK left WorldTV).
      */
     @Test
-    public void backInAListOpenedFromTheGlobeOpensTheMenu() {
+    public void backInAListOpenedFromTheGlobeGoesBackToIt() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openMenu(scenario);
             choose(scenario, Group.GLOBE);
@@ -1202,21 +1199,26 @@ public class OnScreenKeysTest {
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK on the globe never opened the list", on(scenario, "channelList"));
             assertTrue("the keys: " + hints(scenario), hints(scenario).startsWith("Hold OK Add or remove from group"));
+            assertTrue("the keys: " + hints(scenario), hints(scenario).endsWith("BACK Go to globe"));
             Reach.press(KeyEvent.KEYCODE_BACK);
             assertEquals("BACK must not leave WorldTV", Lifecycle.State.RESUMED, scenario.getState());
-            assertTrue("BACK should open the menu", on(scenario, "leftList"));
+            assertTrue("BACK should go back to the globe", on(scenario, "globe"));
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("OK on the globe never opened the list again", on(scenario, "channelList"));
+            Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue("◀ should open the menu", on(scenario, "leftList"));
         }
     }
 
     /**
      * Owner (2026-12-18): the globe's country filter starts with All countries, as everywhere else. Chosen, the globe
      * zooms out to the whole earth with no country picked, Search & browse's country is All countries too, an arrow
-     * picks a country again, and OK opens Search & browse with every country.
+     * picks a country again, and OK opens the globe's page with every country.
      */
     @Test
     public void theGlobesCountryFilterHasAllCountries() {
         android.content.SharedPreferences state = Reach.prefs("worldtv_state");
-        Runnable putBack = Reach.keep(state, "browseCountry", "browseCategory"), language = Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang");
+        Runnable putBack = Reach.keep(state, "browseCountry", "browseCategory", "globeFilters", "ownFilters", "globeLang"), language = Reach.keep(Reach.prefs("worldtv"), "set_broadcastLang");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openMenu(scenario);
             choose(scenario, Group.GLOBE);
@@ -1259,13 +1261,15 @@ public class OnScreenKeysTest {
             assertTrue("the card's count: " + says, says.matches("[0-9]+ channels in all countries"));
             String total = says.substring(0, says.indexOf(' '));
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
-            assertTrue("OK should open Search & browse with every country", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "globeShowing")
+            assertTrue("OK should open the globe's page with every country", Reach.waitFor(scenario, a -> !(boolean) Reach.call(a, "globeShowing")
                     && ((View) Reach.field(a, "browse")).isShown() && Reach.field(a, "browseCountry") == null, 5_000));
             // The list has the highlight there, on its first row: "1 of 12469".
-            assertTrue("All countries' count should be Search & browse's: " + total + " vs " + keys(scenario, "middleCount"),
+            assertTrue("All countries' count should be its page's: " + total + " vs " + keys(scenario, "middleCount"),
                     Reach.waitFor(scenario, a -> ("1 of " + total + " channels").equals(((TextView) Reach.field(a, "middleCount")).getText().toString()), 5_000));
-            // Search & browse shows every country: the globe opens on the country the TV is in (owner, 2026-12-30: "automatically just
-            // select the country you are in"), and that chooses nothing in Search & browse.
+            // Left for another page and opened anew, the globe is on the country the TV is in (owner, 2026-12-30: "automatically just
+            // select the country you are in"), and that chooses nothing in Search & browse. (Right from its page it is as it was left.)
+            openMenu(scenario);
+            choose(scenario, Group.SEARCH);
             openMenu(scenario);
             choose(scenario, Group.GLOBE);
             assertTrue("the globe never opened again", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "globe")).hasFocus(), 30_000));
@@ -1302,6 +1306,7 @@ public class OnScreenKeysTest {
                     }
                 }
                 assertNotNull("the test needs news in a language that is only broadcast elsewhere: " + tried, none);
+                Reach.prefs("worldtv_state").edit().putString("globeFilters", "{\"browseCategory\":\"news\",\"lang\":\"" + none + "\"}").commit(); // the globe's own
                 Reach.call(a, "showGlobe");
                 assertNull("another country in place of the TV's", ((GlobeView) Reach.field(a, "globe")).selected());
             });
@@ -1960,41 +1965,67 @@ public class OnScreenKeysTest {
         }
     }
 
+    /** Puts this one in the Guide in place of a row with a program on now and one after it, with that row's programs, and the highlight on it. */
+    private static void inTheGuide(ActivityScenario<MainActivity> scenario, Channel c) {
+        openMenu(scenario);
+        Reach.openGuide(scenario);
+        againInTheGuide(scenario, c);
+    }
+
+    /** The same after full screen, from which the Guide comes back with its own rows alone. */
+    private static void againInTheGuide(ActivityScenario<MainActivity> scenario, Channel c) {
+        assertTrue("no row with a program on now and one after it", Reach.waitFor(scenario, a -> rowWithNext(a) >= 0, 60_000));
+        scenario.onActivity(a -> {
+            int row = rowWithNext(a);
+            List<Channel> before = Reach.guideChannels(a), rows = new java.util.ArrayList<>(before);
+            @SuppressWarnings("unchecked")
+            java.util.Map<Channel, Object> refs = (java.util.Map<Channel, Object>) Reach.field(a, "guideRefs");
+            refs.put(c, refs.get(before.get(row)));
+            rows.set(row, c);
+            Reach.set(a, "guideChannels", rows);
+            android.widget.ListView list = (android.widget.ListView) Reach.field(a, "guideList");
+            list.requestFocus();
+            list.setSelection(row);
+            Reach.call(a, "refreshVisibleGuideRows");
+        });
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    /** That one is being opened still: neither started nor given up. */
+    private static void stillLoads(MainActivity a) {
+        assertTrue("it doesn't load any more, so this checks nothing", (boolean) Reach.call(a, "loading"));
+    }
+
     /**
      * Owner (2026-12-30): "add a hint to the guide that when you are on a program that is current playing in preview, you can
-     * press ok to open in full screen": on that program alone, and only while OK does so. Paused it plays on, failed it tries again.
+     * press ok to open in full screen": on that program alone, and only while OK does so. Paused it plays on.
+     * Anywhere else Hold ▶ opens what plays (owner, 2026-12-31), told of only while something does.
      */
     @Test
-    public void theGuideTellsOfFullScreenOnTheProgramThatPlays() {
-        String full = GUIDE_KEYS + " OK Open full screen";
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            openMenu(scenario);
-            Reach.openGuide(scenario);
-            // A row with a program on now and another after it, its programs loaded.
-            assertTrue("no row with a program on now and one after it", Reach.waitFor(scenario, a -> rowWithNext(a) >= 0, 60_000));
-            scenario.onActivity(a -> {
-                android.widget.ListView rows = (android.widget.ListView) Reach.field(a, "guideList");
-                rows.requestFocus();
-                rows.setSelection(rowWithNext(a));
-            });
+    public void theGuideTellsOfFullScreenOnTheProgramThatPlays() throws Exception {
+        String full = GUIDE_KEYS + " OK or Hold ▶ Show preview in full screen", other = GUIDE_KEYS + " Hold ▶ Show preview in full screen";
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Channel c = PanePlayers.channel(server, "guide-hint-test", "Plays in the Guide", "live.m3u8");
+            inTheGuide(scenario, c);
             assertTrue("before anything plays: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
             int height = Reach.read(scenario, a -> ((View) Reach.field(a, "guideKeys")).getHeight());
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("on the program that plays: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
+            assertTrue("told of before it played", Reach.read(scenario, PanePlayers::playing));
             assertEquals("the keys' height", height, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "guideKeys")).getHeight()));
 
             Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
-            assertTrue("on a later program: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            assertTrue("on a later program: " + keys(scenario, "guideKeys"), guideSays(scenario, other));
             Reach.press(KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue("back on it: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
             Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
-            assertTrue("on another channel: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            assertTrue("on another channel: " + keys(scenario, "guideKeys"), guideSays(scenario, other));
             Reach.press(KeyEvent.KEYCODE_DPAD_UP);
             assertTrue("back on its channel: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
 
             Reach.press(KeyEvent.KEYCODE_MEDIA_PAUSE);
-            scenario.onActivity(a -> { if (!(boolean) Reach.field(a, "paused")) Reach.call(a, "pause"); }); // nothing to pause while it still connects
-            assertTrue("paused, OK plays on: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            assertTrue("paused, OK plays on: " + keys(scenario, "guideKeys"), guideSays(scenario, other));
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("playing again: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
             assertFalse("OK after a pause opened full screen", (boolean) Reach.read(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
@@ -2002,47 +2033,279 @@ public class OnScreenKeysTest {
             assertTrue("OK never opened full screen, as its hint says", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
             Reach.press(KeyEvent.KEYCODE_BACK); // the channel's info first, if it is up
             if (Reach.read(scenario, a -> (boolean) Reach.field(a, "fullscreen"))) Reach.press(KeyEvent.KEYCODE_BACK);
+            againInTheGuide(scenario, c);
             assertTrue("back in the Guide: " + keys(scenario, "guideKeys"), guideSays(scenario, full));
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            workers.shutdownNow();
         }
     }
 
-    /** In a list too, OK is told of on the row that plays only while it opens full screen: not once the channel has failed, nor paused. */
+    /**
+     * Owner (2026-12-31): "only show the "Show preview in full screen" if something is successfully playing", "for the guide, it instantly
+     * shows when selecting a program too": not while it loads nor once it has failed, on its row or another; held, ▶ goes on through the time then.
+     * What failed has no ▶ mark.
+     */
     @Test
-    public void okIsNotToldOfOnAPausedOrFailedRow() {
-        Channel station = new Channel(true, "failed-row-test", "Failed row");
-        station.sources.add(new Channel.Source("http://127.0.0.1:9/x.mp3", null, null, null, null, false));
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+    public void theGuideDoesntTellOfFullScreenWhileItLoadsNorOnceItFailed() throws Exception {
+        try (java.net.ServerSocket server = PanePlayers.silent(); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Channel c = PanePlayers.channel(server, "failed-guide-test", "Failed in the Guide", "x.m3u8");
+            inTheGuide(scenario, c);
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            scenario.onActivity(a -> {
+                stillLoads(a);
+                assertEquals("while it loads", GUIDE_KEYS, text(a, "guideKeys"));
+                assertEquals("its circle doesn't turn while it loads", "1 turns", guideMark(a));
+            });
+            server.close();
+            assertTrue("it never failed", Reach.waitFor(scenario, a -> (boolean) Reach.field(Reach.call(a, "active"), "failed"), 40_000));
+            assertTrue("on its row: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            assertEquals("▶ on a channel that failed", 0, (int) Reach.read(scenario, OnScreenKeysTest::guideMarks));
+            Reach.press(KeyEvent.KEYCODE_DPAD_DOWN);
+            assertTrue("on another row: " + keys(scenario, "guideKeys"), guideSays(scenario, GUIDE_KEYS));
+            Reach.press(KeyEvent.KEYCODE_DPAD_UP);
+            Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, 12);
+            assertFalse("▶ held opened what failed", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen"), 1_000));
+            assertTrue("▶ held didn't go on through the time", Reach.read(scenario, a -> (long) Reach.field(a, "guideCursor") > System.currentTimeMillis()));
+            scenario.onActivity(a -> {
+                // Nor beside another stream, nor left alone by the sleep timer (review of 2026-12-31: its ▶ stayed).
+                Channel other = new Channel(false, "failed-guide-test-2", "Another");
+                other.sources.add(new Channel.Source("http://127.0.0.1:9/y.m3u8", null, null, null, null, false));
+                Reach.call(a, "addMultiViewStream", Collections.singletonList(other), 0);
+                Reach.call(a, "refreshVisibleGuideRows");
+                assertEquals("beside another stream", 0, guideMarks(a));
+                Reach.set(a, "sleepEndAt", android.os.SystemClock.elapsedRealtime() - 1);
+                ((Runnable) Reach.field(a, "sleepTick")).run();
+                assertEquals(1, (int) Reach.field(a, "splitCount"));
+                assertEquals("▶ stayed", 0, guideMarks(a));
+            });
+        }
+    }
+
+    /** Paused before it started, nothing is on its way: ▶ held goes on through the Guide's time, as where nothing plays (review of 2026-12-31: it did nothing). */
+    @Test
+    public void heldRightGoesThroughTheTimeWhilePausedBeforeTheStart() throws Exception {
+        try (java.net.ServerSocket server = PanePlayers.silent(); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            inTheGuide(scenario, PanePlayers.channel(server, "paused-guide-test", "Paused in the Guide", "x.m3u8"));
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            scenario.onActivity(a -> {
+                stillLoads(a);
+                Reach.call(a, "pause");
+            });
+            Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, 12);
+            scenario.onActivity(a -> {
+                assertTrue("it isn't paused, so this checks nothing", (boolean) Reach.field(a, "paused"));
+                assertFalse("full screen with nothing playing", (boolean) Reach.field(a, "fullscreen"));
+                assertTrue("▶ held did nothing", (long) Reach.field(a, "guideCursor") > System.currentTimeMillis());
+            });
+        }
+    }
+
+    /**
+     * A long list lies over the whole Guide: neither the circle of the channel that loads nor the preview's own spinner turns under it, where
+     * nobody sees them (review of 2026-12-31); both are back once it closes.
+     */
+    @Test
+    public void nothingTurnsUnderALongListOverTheGuide() throws Exception {
+        try (java.net.ServerSocket server = PanePlayers.silent(); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            inTheGuide(scenario, PanePlayers.channel(server, "covered-guide-test", "Covered in the Guide", "x.m3u8"));
+            Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+            assertTrue("nothing turns while it loads: " + turning(scenario), Reach.waitFor(scenario, a -> turning(a).equals("circle spinner "), 5_000));
+            scenario.onActivity(a -> Reach.call(a, "showGuideCountries", Reach.field(a, "guideList")));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                stillLoads(a);
+                assertTrue("not a long list, so this checks nothing", (boolean) Reach.call(a, "longListShowing"));
+                assertEquals("under the list", "", turning(a));
+                Reach.call(a, "hideListPicker");
+                stillLoads(a);
+                assertEquals("after the list", "circle spinner ", turning(a));
+            });
+        }
+    }
+
+    private static String turning(ActivityScenario<MainActivity> scenario) {
+        return Reach.read(scenario, a -> turning(a));
+    }
+
+    /** What turns on the Guide: its row's circle, the preview's spinner. */
+    private static String turning(MainActivity a) {
+        return (guideMark(a).endsWith("turns") ? "circle " : "") + (((View) Reach.field(Reach.call(a, "active"), "spinner")).isShown() ? "spinner " : "");
+    }
+
+    /**
+     * Owner (2026-12-31): "if you click to start a stream and immediately press ok or right or hold right, it takes you to full screen
+     * before the stream has finished loading": none of them does until it has started, in a list and in the Guide, nor does it open by
+     * itself then; pressed after that it opens.
+     */
+    @Test
+    public void fullScreenWaitsUntilTheStreamHasStarted() throws Exception {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        java.util.concurrent.CountDownLatch list = new java.util.concurrent.CountDownLatch(1), guide = new java.util.concurrent.CountDownLatch(1);
+        try (java.net.ServerSocket first = PanePlayers.serveLive(workers, list); java.net.ServerSocket second = PanePlayers.serveLive(workers, guide);
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openMenu(scenario);
+            Channel station = new Channel(true, "waits-list-test", "Waits in the list");
+            station.sources.add(PanePlayers.channel(first, "x", "x", "live.m3u8").sources.get(0));
+            scenario.onActivity(a -> {
+                Reach.call(a, "setChannels", new ArrayList<>(Collections.singletonList(station)), "");
+                Reach.channelList(a).requestFocus();
+                Reach.channelList(a).setSelection(0);
+            });
+            waitsToOpen(scenario, station, list, () -> Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT));
+            waitsNoMore(scenario, () -> Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT));
+            waitsNoMore(scenario, () -> Reach.press(KeyEvent.KEYCODE_DPAD_CENTER));
+
+            Channel c = PanePlayers.channel(second, "waits-guide-test", "Waits in the Guide", "live.m3u8");
+            inTheGuide(scenario, c);
+            waitsToOpen(scenario, c, guide, () -> { });
+            waitsNoMore(scenario, () -> Reach.press(KeyEvent.KEYCODE_DPAD_CENTER));
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    /** OK on the highlighted row plays it in the preview; OK again, {@code more} and a held ▶ open nothing until {@code starts} lets it start, nor does that. */
+    private static void waitsToOpen(ActivityScenario<MainActivity> scenario, Channel c, java.util.concurrent.CountDownLatch starts, Runnable more) {
+        Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+        assertTrue("OK never chose it", Reach.waitFor(scenario, a -> c.equals(Reach.call(a, "current")), 5_000));
+        Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
+        more.run();
+        Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, 12);
+        scenario.onActivity(a -> {
+            stillLoads(a);
+            assertFalse("full screen before it started", (boolean) Reach.field(a, "fullscreen"));
+        });
+        starts.countDown();
+        assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 30_000));
+        assertFalse("it opened by itself", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen"), 1_000));
+    }
+
+    private static void waitsNoMore(ActivityScenario<MainActivity> scenario, Runnable key) {
+        key.run();
+        assertTrue("it plays, and full screen didn't open", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen"), 5_000));
+        Reach.exitFullScreen(scenario);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    /** How many of the Guide's rows have a mark, and whether it is the circle of what loads. */
+    private static String guideMark(MainActivity a) {
+        android.widget.ListView rows = (android.widget.ListView) Reach.field(a, "guideList");
+        boolean turns = false;
+        for (int i = 0; i < rows.getChildCount(); i++) turns |= PlayingMark.turns((TextView) Reach.field(rows.getChildAt(i).getTag(), "name"));
+        return guideMarks(a) + (turns ? " turns" : " stands");
+    }
+
+    /** How many of the Guide's rows on screen have the ▶ of the one that plays. */
+    private static int guideMarks(MainActivity a) {
+        android.widget.ListView rows = (android.widget.ListView) Reach.field(a, "guideList");
+        int marks = 0;
+        for (int i = 0; i < rows.getChildCount(); i++) if (PlayingMark.on((TextView) Reach.field(rows.getChildAt(i).getTag(), "name"))) marks++;
+        return marks;
+    }
+
+    /**
+     * In a list too: OK is told of on the row that plays only while it opens full screen, not paused, when ▶ alone does. Neither is while a
+     * station loads, when the box of the keys stays as high, nor once it has failed, when ▶ opens nothing (owner,
+     * the same day: "if a stream fails to load in preview, i can still load it in full screen using right").
+     */
+    @Test
+    public void aListTellsOfFullScreenOnlyWhileSomethingPlays() throws Exception {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers); java.net.ServerSocket silent = PanePlayers.silent();
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            List<Channel> two = new java.util.ArrayList<>();
+            for (boolean plays : new boolean[]{true, false}) {
+                Channel c = new Channel(true, "row-test-" + plays, plays ? "A station that plays" : "B station that never answers"); // the list is A to Z
+                c.sources.add(PanePlayers.channel(plays ? server : silent, "x", "x", "live.m3u8").sources.get(0));
+                two.add(c);
+            }
             openMenu(scenario);
             scenario.onActivity(a -> {
-                Reach.call(a, "setChannels", new java.util.ArrayList<>(Collections.singletonList(station)), "");
+                Reach.call(a, "setChannels", new java.util.ArrayList<>(two), "");
                 Reach.channelList(a).requestFocus();
                 Reach.channelList(a).setSelection(0);
                 Reach.call(a, "play", Reach.shown(a), 0, false);
-                assertTrue("while it is tried: " + text(a, "hintsView"), text(a, "hintsView").endsWith("OK or ▶ Open full screen"));
+            });
+            assertTrue("once it plays: " + keys(scenario, "hintsView"), listSays(scenario, "OK or ▶ Show preview in full screen"));
+            scenario.onActivity(a -> {
                 Reach.call(a, "pause");
-                assertTrue("paused: " + text(a, "hintsView"), text(a, "hintsView").endsWith("▶ Open full screen") && !text(a, "hintsView").contains("OK or"));
-                Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PLAY); // as the Play key: the player goes on too, and fails
-                assertTrue("played on: " + text(a, "hintsView"), text(a, "hintsView").endsWith("OK or ▶ Open full screen"));
-            });
-            assertTrue("it never failed", Reach.waitFor(scenario, a -> (boolean) Reach.field(Reach.call(a, "active"), "failed"), 40_000));
-            String told = Reach.read(scenario, a -> text(a, "hintsView"));
-            assertTrue("failed: " + told, told.endsWith("▶ Open full screen") && !told.contains("OK or"));
-            // The Play key tries it again, as a network that is back does.
-            told = Reach.read(scenario, a -> {
+                assertTrue("paused: " + text(a, "hintsView"), text(a, "hintsView").endsWith(" ▶ Show preview in full screen") && !text(a, "hintsView").contains("OK or"));
                 Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PLAY);
-                return text(a, "hintsView");
             });
-            assertTrue("tried again: " + told, told.endsWith("OK or ▶ Open full screen"));
+            assertTrue("played on: " + keys(scenario, "hintsView"), listSays(scenario, "OK or ▶ Show preview in full screen"));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            int high = Reach.read(scenario, a -> ((View) Reach.field(a, "hintsView")).getHeight());
+            scenario.onActivity(a -> {
+                Reach.channelList(a).setSelection(1);
+                Reach.call(a, "play", Reach.shown(a), 1, false);
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                stillLoads(a);
+                assertFalse("while it loads: " + text(a, "hintsView"), text(a, "hintsView").contains("Show preview in full screen"));
+                assertEquals("the keys' box jumps", high, ((View) Reach.field(a, "hintsView")).getHeight());
+                Reach.call(a, "pause");
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            scenario.onActivity(a -> {
+                assertEquals("paused meanwhile, it jumps", high, ((View) Reach.field(a, "hintsView")).getHeight());
+                Reach.call(a, "togglePause", KeyEvent.KEYCODE_MEDIA_PLAY);
+            });
+            silent.close();
+            assertTrue("it never failed", Reach.waitFor(scenario, a -> (boolean) Reach.field(Reach.call(a, "active"), "failed"), 40_000));
+            assertFalse("failed: " + keys(scenario, "hintsView"), keys(scenario, "hintsView").contains("Show preview in full screen"));
+            assertTrue("room for a key that isn't there", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "hintsView")).getHeight() < high, 5_000));
+            Reach.press(KeyEvent.KEYCODE_DPAD_RIGHT);
+            Reach.hold(KeyEvent.KEYCODE_DPAD_RIGHT, 12);
+            assertFalse("▶ opened what failed", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen"), 1_000));
+        } finally {
+            workers.shutdownNow();
         }
+    }
+
+    /** A channel that starts while a filter's list is open leaves the keys of the page under it as they were: none, on a filter (review of 2026-12-31). */
+    @Test
+    public void aChannelThatStartsUnderAPopUpShowsNoKeysBehindIt() throws Exception {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Keys.open(scenario, Group.SEARCH);
+            Channel c = PanePlayers.channel(server, "under-pop-up-test", "Plays", "live.m3u8");
+            scenario.onActivity(a -> {
+                View filter = ((ViewGroup) Reach.field(a, "browseCountryRow")).getChildAt(1);
+                filter.requestFocus();
+                Reach.call(a, "play", Collections.singletonList(c), 0, false);
+                filter.performClick();
+                assertTrue("no list opened", (boolean) Reach.call(a, "overlayOverPage"));
+            });
+            assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 30_000));
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals("behind the list", "", keys(scenario, "hintsView"));
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            assertEquals("back on the filter", "", keys(scenario, "hintsView"));
+            scenario.onActivity(a -> Reach.channelList(a).requestFocus());
+            assertTrue("in the list: " + keys(scenario, "hintsView"), listSays(scenario, "▶ Show preview in full screen"));
+            scenario.onActivity(PanePlayers::stop);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    private static boolean listSays(ActivityScenario<MainActivity> scenario, String end) {
+        return Reach.waitFor(scenario, a -> text(a, "hintsView").endsWith(end), 30_000);
     }
 
     /** A group's row of another stream than the one playing: OK plays that stream in the preview, so only ▶ is told of (found by the review of 2026-12-30). */
     @Test
-    public void okIsNotToldOfOnAnotherStreamOfTheChannelThatPlays() {
+    public void okIsNotToldOfOnAnotherStreamOfTheChannelThatPlays() throws Exception {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        java.net.ServerSocket server = PanePlayers.serveLive(workers);
         List<Channel> rows = new java.util.ArrayList<>();
         for (int stream = 0; stream < 2; stream++) {
             Channel c = new Channel(true, "two-streams-test", "Two streams");
-            for (int i = 0; i < 2; i++) c.sources.add(new Channel.Source("http://127.0.0.1:9/" + i + ".mp3", null, null, null, null, false));
+            for (int i = 0; i < 2; i++) c.sources.add(PanePlayers.channel(server, "x", "x", i + "-live.m3u8").sources.get(0));
             rows.add(c.withStream(c.sources.get(stream).url));
         }
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -2052,18 +2315,23 @@ public class OnScreenKeysTest {
                 Reach.channelList(a).requestFocus();
                 Reach.channelList(a).setSelection(0);
                 Reach.call(a, "play", Reach.shown(a), 0, false);
-                assertTrue("on the stream that plays: " + text(a, "hintsView"), text(a, "hintsView").endsWith("OK or ▶ Open full screen"));
+            });
+            assertTrue("on the stream that plays: " + keys(scenario, "hintsView"), listSays(scenario, "OK or ▶ Show preview in full screen"));
+            scenario.onActivity(a -> {
                 Reach.channelList(a).setSelection(1);
                 Reach.call(a, "updateHints", Reach.channelList(a));
-                assertTrue("on the other: " + text(a, "hintsView"), text(a, "hintsView").endsWith("▶ Open full screen") && !text(a, "hintsView").contains("OK or"));
+                assertTrue("on the other: " + text(a, "hintsView"), text(a, "hintsView").endsWith(" ▶ Show preview in full screen") && !text(a, "hintsView").contains("OK or"));
                 Reach.call(a, "onChannelClicked", 1);
                 assertFalse("OK there opened full screen", (boolean) Reach.field(a, "fullscreen"));
             });
+        } finally {
+            server.close();
+            workers.shutdownNow();
         }
     }
 
     private static boolean guideSays(ActivityScenario<MainActivity> scenario, String keys) {
-        return Reach.waitFor(scenario, a -> text(a, "guideKeys").equals(keys), 5_000);
+        return Reach.waitFor(scenario, a -> text(a, "guideKeys").equals(keys), 30_000);
     }
 
     /** The first row of the Guide, but for the last, that has a program on now and one in view after it, and doesn't play yet; -1 for none yet. */
@@ -2141,6 +2409,7 @@ public class OnScreenKeysTest {
             Channel ch = Reach.read(scenario, a -> (Channel) Reach.channelList(a).getSelectedItem());
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK never played it in the preview", Reach.waitFor(scenario, a -> ch.equals(Reach.call(a, "current"))));
+            Reach.started(scenario);
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("OK again never opened full screen", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen")));
             Reach.press(KeyEvent.KEYCODE_BACK); // the first hides the channel's info when it is up
@@ -2292,8 +2561,8 @@ public class OnScreenKeysTest {
             assertEquals("the bar stayed without its keys", View.GONE, (int) Reach.read(scenario, a -> ((View) Reach.field(a, "infoBar")).getVisibility()));
             Reach.exitFullScreen(scenario);
             hintsTo(scenario, "on");
-            assertEquals("back at once, with full screen's now that the station plays in the preview", GUIDE_KEYS + " ▶ Open full screen", Reach.read(scenario, a -> boxed(a, "hintsView")));
-            assertEquals("the Guide's too", GUIDE_KEYS, keys(scenario, "guideKeys"));
+            assertEquals("back at once", GUIDE_KEYS, Reach.read(scenario, a -> boxed(a, "hintsView")));
+            assertTrue("the Guide's too: " + keys(scenario, "guideKeys"), keys(scenario, "guideKeys").startsWith(GUIDE_KEYS));
         } finally {
             set.run();
         }
@@ -2325,5 +2594,29 @@ public class OnScreenKeysTest {
     /** The channel of the Guide's highlighted row. */
     private static String guideRow(MainActivity a) {
         return Reach.guideChannels(a).get(((ListView) Reach.field(a, "guideList")).getSelectedItemPosition()).key();
+    }
+
+    /** A filter's list says at its bottom, under its keys, what its first choice includes (owner, 2026-12-31): also with the hints off, and no other list has it. */
+    @Test
+    public void aFiltersListSaysWhatItsFirstChoiceIncludes() {
+        Runnable hints = Reach.keep(Reach.prefs("worldtv"), "set_keyHints");
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario);
+            Keys.open(scenario, Group.SEARCH);
+            String says = "All countries includes channels without a listed country";
+            hintsTo(scenario, "on");
+            scenario.onActivity(a -> Reach.call(a, "showBrowseCountries", Reach.field(a, "searchBox"), false));
+            String told = Reach.read(scenario, a -> boxed(a, "listPickerHint"));
+            assertTrue("under its keys: " + told, told.endsWith("Jump by letter " + says));
+            hintsTo(scenario, "off");
+            assertEquals("it is no key's hint", says, Reach.read(scenario, a -> boxed(a, "listPickerHint")));
+            Reach.press(KeyEvent.KEYCODE_BACK);
+            hintsTo(scenario, "on");
+            scenario.onActivity(a -> Reach.call(a, "showSleepTimerList", Reach.field(a, "searchBox")));
+            told = Reach.read(scenario, a -> boxed(a, "listPickerHint"));
+            assertFalse("another list: " + told, told.contains("includes"));
+        } finally {
+            hints.run();
+        }
     }
 }

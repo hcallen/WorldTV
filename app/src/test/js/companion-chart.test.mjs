@@ -22,6 +22,18 @@ test('the charts have a time scale in the step the app sends', () => {
     assert.deepEqual(find(hours, 'scale').children.map(s => s.textContent), ['3 h', '2 h', '1 h', '0']);
 });
 
+// Owner (2026-12-31): "it is missing all labels on the x axis for the bar charts". Dates for the days, counted back from
+// the one the TV sends, whatever day it is here; the months' names for the year.
+test('every bar has its date or month under it', () => {
+    const labels = box => find(box, 'axis').children.map(s => s.textContent), bars = n => Array.from({length: n}, () => [60000, 0]);
+    const days = page_().chart('Last 14 days', {bars: bars(14), step: 60000, last: '2027-01-03'}, false);
+    assert.deepEqual(labels(days), ['Dec 21', 'Dec 22', 'Dec 23', 'Dec 24', 'Dec 25', 'Dec 26', 'Dec 27', 'Dec 28', 'Dec 29', 'Dec 30', 'Dec 31', 'Jan 1', 'Jan 2', 'Jan 3']);
+    assert.deepEqual(find(days, 'axis').children.map(s => s.className === 'now'), [...Array(13).fill(false), true], 'today\'s is lit');
+    assert.equal(find(days, 'chart').children[0].attributes['aria-label'], 'Dec 21 · TV 1 min · Radio 0 min');
+    const months = page_().chart('Month by month', {bars: bars(12), step: 60000}, true);
+    assert.deepEqual(labels(months), ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+});
+
 // Found while testing (2026-12-17): Habits said "1 days". One day is "1 day", as in the app.
 test('streaks of one day say "1 day"', () => {
     const browser = page_();

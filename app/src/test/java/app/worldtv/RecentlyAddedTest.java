@@ -358,6 +358,10 @@ public class RecentlyAddedTest {
         assertEquals("Stations updated\nNothing new · 150 stations", MainActivity.radioUpdated(before, before));
         assertEquals("as many, but France has 10 more and Germany 10 fewer: not nothing new", "Stations updated\n150 stations",
                 MainActivity.radioUpdated(before, Arrays.asList(stations("FR", 110), stations("DE", 40))));
+        List<Group> all = Arrays.asList(stations("FR", 100), stations("DE", 57), stations("ZZ", 3600));
+        assertEquals("the row for those without a country is new, its stations aren't", "Stations updated\n3757 stations (+7)", MainActivity.radioUpdated(before, all));
+        assertEquals("from then on it counts as any", "Stations updated\n3757 stations (+100)",
+                MainActivity.radioUpdated(Arrays.asList(stations("FR", 100), stations("DE", 57), stations("ZZ", 3500)), all));
         assertEquals("Radio wasn't opened yet: nothing to compare with", "Stations updated\n150 stations", MainActivity.radioUpdated(Collections.emptyList(), before));
     }
 
@@ -1041,5 +1045,18 @@ public class RecentlyAddedTest {
         assertTrue(marks.prune(ahead + 100 * DAY));
         assertEquals("from 20 days after it on", 9, marks.size());
         assertEquals(0, marks.at("before 0"));
+    }
+
+    /** What has no country has no place on the globe: alone it lights nothing there, so all countries stay lit. */
+    @Test
+    public void whatHasNoCountryIsntOnTheGlobe() {
+        java.util.Set<String> countries = new java.util.HashSet<>();
+        assertFalse(MainActivity.anyOnTheGlobe(countries));
+        countries.add("ZZ");
+        assertFalse("alone", MainActivity.anyOnTheGlobe(countries));
+        countries.add("FR");
+        assertTrue(MainActivity.anyOnTheGlobe(countries));
+        countries.remove("ZZ");
+        assertTrue(MainActivity.anyOnTheGlobe(countries));
     }
 }

@@ -13,8 +13,8 @@ import android.text.style.ReplacementSpan;
  */
 final class SwitchSpan extends ReplacementSpan {
     /**
-     * The switch's width and height, the room around its knob, and how round the two are, for text of size 1: squarish, as
-     * the choices beside each other are (ChoicesSpan; owner, 2026-12-29).
+     * The switch's width and height, the room around its knob, and how round the two are, for text of size 1: squarish
+     * (owner, 2026-12-29).
      */
     private static final float WIDTH = 2.7f, HEIGHT = 1.44f, ROOM = 0.15f, ROUND = 0.45f, KNOB_ROUND = 0.32f;
     /** Filled in by each draw rather than made anew: only used on the UI thread. */

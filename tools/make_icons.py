@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the app's icon and its TV banner (app/src/main/res) from the lines of LogoDrawable.java, with headless Chrome.
+"""Draws the app's icon and its TV banner (app/src/main/res), and the README's logo (docs/logo.svg), from the lines of LogoDrawable.java, with headless Chrome.
 
 Usage: tools/make_icons.py [path to a Roboto font file, for the banner, if the computer has none installed]
 """
@@ -23,6 +23,8 @@ GRADIENT = (f'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop off
 MARK = (f'<g fill="none" stroke-linecap="round" stroke-width="7"><path d="{GLOBE}" stroke="{WHITE}"/>'
         f'<path d="{SIGNAL}" stroke="{ICE}"/></g>')
 ICON = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">{GRADIENT}<rect width="192" height="192" fill="url(#g)"/>{MARK}</svg>'
+# The README's, round. GitHub levels a picture with a title's small letters: the empty room under the circle lifts it to the capitals.
+README_LOGO = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 220.8">{GRADIENT}<circle cx="96" cy="96" r="96" fill="url(#g)"/>{MARK}</svg>\n'
 BANNER = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">{GRADIENT}<rect width="320" height="180" fill="url(#g)"/>'
           f'<g transform="translate(14 28) scale(.65)">{MARK}</g><text x="146" y="92" font-family="Roboto,sans-serif" font-size="37" '
           f'font-weight="700" fill="{WHITE}">WorldTV</text><text x="148" y="118" font-family="Roboto,sans-serif" font-size="16.5" '
@@ -55,14 +57,14 @@ SIZES = [(f'mipmap-{d}/ic_launcher.png', ICON, n, n) for d, n in
 SIZES += [('drawable-xhdpi/banner.png', BANNER, 320, 180), ('drawable-xxhdpi/banner.png', BANNER, 480, 270)]
 
 
-def start():
-    for name, text in (('drawable/start_logo.xml', START), ('values/colors.xml', COLOURS)):
-        with open(os.path.join(RES, name), 'w', encoding='utf-8') as f:
+def write_texts():
+    for path, text in ((f'{RES}/drawable/start_logo.xml', START), (f'{RES}/values/colors.xml', COLOURS), (f'{ROOT}/docs/logo.svg', README_LOGO)):
+        with open(path, 'w', encoding='utf-8') as f:
             f.write(text)
 
 
 def main():
-    start()
+    write_texts()
     font = f'@font-face{{font-family:Roboto;font-weight:100 900;src:url("file://{os.path.abspath(sys.argv[1])}")}}' if len(sys.argv) > 1 else ''
     from PIL import Image
     with tempfile.TemporaryDirectory() as tmp:

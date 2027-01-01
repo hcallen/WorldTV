@@ -519,7 +519,11 @@ public class AuditWiringTest {
      */
     @Test
     public void aSleepTimerThatEndsWhileWorldTvIsAwayLeavesItAsItWas() {
+        Reach.previewPlaysOnReturn();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            Reach.tv(scenario); // something plays: else the timer has nothing to pause (StartPreviewDeviceTest)
+            assertTrue("no channels", Reach.waitFor(scenario, a -> !Reach.channels(a, c -> true, 1).isEmpty()));
+            scenario.onActivity(a -> Reach.call(a, "play", Reach.channels(a, c -> true, 1), 0, false));
             scenario.onActivity(a -> {
                 assertFalse((Boolean) Reach.field(a, "paused"));
                 // Long enough from now for a slow TV to be off screen by then.

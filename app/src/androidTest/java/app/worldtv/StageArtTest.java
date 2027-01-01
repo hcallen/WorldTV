@@ -75,8 +75,10 @@ public class StageArtTest {
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
             String first = null;
             boolean came = false;
-            // The other one has its turn when the first plays nothing but ads and its own spots for a while.
-            for (Channel station : new Channel[]{station("kiis-fm", "102.7 KIIS FM Los Angeles", "zc185"), station("z100", "Z100 New York", "zc1469")}) {
+            // The next one has its turn when a station plays nothing but ads and its own spots for a while: two of them did for
+            // four minutes and more on New Year's Eve (2026-12-31), so there are four, of different kinds.
+            for (Channel station : new Channel[]{station("kiis-fm", "102.7 KIIS FM Los Angeles", "zc185"), station("art-hits", "Hits", "zc1289"),
+                    station("art-classics", "Classics", "zc1465"), station("z100", "Z100 New York", "zc1469")}) {
                 scenario.onActivity(a -> Reach.call(a, "play", Collections.singletonList(station), 0, true));
                 // The page as it first settles, with the station's picture, before any song's art.
                 assertTrue("the radio page never showed", Reach.waitFor(scenario, a -> {
@@ -84,10 +86,10 @@ public class StageArtTest {
                     return card.isShown() && card.getHeight() > 0 && !card.isLayoutRequested();
                 }));
                 first = Reach.read(scenario, StageArtTest::places);
-                came = Reach.waitFor(scenario, StageArtTest::artShown, 120_000);
+                came = Reach.waitFor(scenario, StageArtTest::artShown, 75_000);
                 if (came) break;
             }
-            assertTrue("no album art came from either station", came);
+            assertTrue("no album art came from any of the stations", came);
             String settled = first;
             scenario.onActivity(a -> {
                 assertEquals("the radio page moved when the song's art came", settled, places(a));

@@ -163,15 +163,6 @@ public class CompanionHeaderTest {
         assertTrue("the choices' and the file chooser's: " + names, names.contains("opts") && names.contains("pick"));
     }
 
-    /** Squeezed to half the row by the rule for a setting's text, they ran out of their card on a narrow window (review, 2026-12-29). */
-    @Test
-    public void theChoicesKeepTheirWidthAndGoUnderTheirNameWhereThereIsNoRoom() {
-        String page = CompanionPage.html();
-        int text = page.indexOf(".set>div{flex:1"), choices = page.indexOf(".set>.opts{flex:none");
-        assertTrue("the setting's text rule comes first: " + text + ", " + choices, text >= 0 && choices > text);
-        assertTrue("no room for them below", page.contains(".set.wide{flex-wrap:wrap}") && page.contains("'set one wide'"));
-    }
-
     /** A length in pixels out of a rule of the page: the first number after this in the rule's body. */
     private static int px(String selector, String what) {
         for (String[] rule : rules()) {

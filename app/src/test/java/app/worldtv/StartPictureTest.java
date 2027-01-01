@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** What Android shows until WorldTV's first picture is there (owner, 2026-12-29): it is made by tools/make_icons.py, and goes with the app's look. */
+/** What Android shows until WorldTV's first picture is there (owner, 2026-12-29): it is made by tools/make_icons.py, and goes with the app's look. The README's logo, made there too, does as well. */
 public class StartPictureTest {
     @Test
     public void itsLogoAndColoursAreTheApps() throws Exception {
@@ -50,6 +50,18 @@ public class StartPictureTest {
         assertTrue(splash, splash.contains("windowSplashScreenBackground\">@color/start<") && splash.contains("windowSplashScreenAnimatedIcon\">@drawable/start_logo<"));
         String start = read("res/drawable/start.xml");
         assertTrue(start, start.contains("@color/start\"") && start.contains("@drawable/start_logo\""));
+    }
+
+    /** The README's logo (owner, 2026-12-31): the app's lines in a circle, with empty room under it, which lifts it level with the name. */
+    @Test
+    public void theReadmesLogoIsTheAppsInACircle() throws Exception {
+        String title = read("../../../README.md").split("\n")[0], logo = read("../../../docs/logo.svg");
+        assertTrue(title, title.matches("# <img src=\"docs/logo\\.svg\" .*> WorldTV"));
+        assertEquals("run tools/make_icons.py", Arrays.asList(LogoDrawable.GLOBE, LogoDrawable.SIGNAL), all(logo, "<path d=\"([^\"]+)\""));
+        assertEquals("a square behind it", Arrays.asList(), all(logo, "(<rect)"));
+        float bottom = Float.parseFloat(all(logo, " cy=\"([^\"]+)\"").get(0)) + Float.parseFloat(all(logo, " r=\"([^\"]+)\"").get(0));
+        float high = Float.parseFloat(all(logo, "viewBox=\"0 0 192 ([^\"]+)\"").get(0));
+        assertTrue("no room under the circle: " + bottom + " of " + high, high - bottom > 20);
     }
 
     private static String hex(int colour) {

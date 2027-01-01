@@ -61,13 +61,16 @@ public class ModernLookTest {
         }
     }
 
-    /** The same with filters in use, which ✕ comes with: the globe's narrow card has the least room for them (owner, 2026-12-30: "behave differently than the others"). */
+    /**
+     * The same with filters in use, which ✕ comes with, and with every one there can be: the globe's narrow card has the least room for them
+     * (owner, 2026-12-30: "behave differently than the others").
+     */
     @Test
     public void withFiltersInUseTheyMoveAsMuchAlike() {
-        Runnable putBack = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory");
-        Reach.prefs("worldtv_state").edit().putString("browseCountry", "US").putString("browseCategory", "documentary").commit();
+        Runnable putBack = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "browseCategory", "recentSearchesTv");
+        Reach.prefs("worldtv_state").edit().putString("browseCountry", "US").putString("browseCategory", "documentary").putString("recentSearchesTv", "[\"nature\"]").commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Reach.tv(scenario);
+            everyFilter(scenario);
             Keys.open(scenario, Group.SEARCH);
             assertTrue("no channels", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 0));
             steady(scenario, "browseCountryRow", "Search & browse");
@@ -82,10 +85,10 @@ public class ModernLookTest {
     /** Beside the open search box every filter is still whole, ✕ and Random too, and ▶ goes on to them, however quick it is. */
     @Test
     public void theOpenSearchBoxLeavesEveryFilterItsRoom() {
-        Runnable putBack = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry");
-        Reach.prefs("worldtv_state").edit().putString("browseCountry", "US").commit(); // a filter in use: ✕ is there too
+        Runnable putBack = Reach.keep(Reach.prefs("worldtv_state"), "browseCountry", "recentSearchesTv");
+        Reach.prefs("worldtv_state").edit().putString("browseCountry", "US").putString("recentSearchesTv", "[\"nature\"]").commit(); // a filter in use: ✕ is there too
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Reach.tv(scenario);
+            everyFilter(scenario);
             Keys.open(scenario, Group.SEARCH);
             assertTrue("no channels", Reach.waitFor(scenario, a -> Reach.channelList(a).getCount() > 0));
             for (int round = 0; round < 3; round++) {
@@ -94,7 +97,7 @@ public class ModernLookTest {
                     assertTrue("the box never opened", Reach.waitFor(scenario, a -> ((View) Reach.field(a, "searchBox")).isShown() && settled(a, "browseCountryRow")));
                     scenario.onActivity(a -> {
                         ViewGroup row = (ViewGroup) Reach.field(a, "browseCountryRow");
-                        assertTrue("✕ isn't among them", Reach.chipTags(row).contains("clear"));
+                        assertTrue("not all of them: " + Reach.chipTags(row), Reach.chipTags(row).containsAll(java.util.Arrays.asList("clear", "quality", "added", "recent", "random")));
                         View seen = (View) row.getParent();
                         assertTrue("the last icon is cut: " + row.getWidth() + " in " + seen.getWidth(), row.getWidth() <= seen.getWidth());
                     });
@@ -107,6 +110,12 @@ public class ModernLookTest {
         } finally {
             putBack.run();
         }
+    }
+
+    /** Recently added is among TV's filters, as after any update that added something. */
+    private static void everyFilter(ActivityScenario<MainActivity> scenario) {
+        Reach.tv(scenario);
+        scenario.onActivity(a -> Reach.set(((TvRepository) Reach.field(a, "tv")).data(), "anyAdded", true));
     }
 
     private static void steady(ActivityScenario<MainActivity> scenario, String field, String where) {
@@ -459,6 +468,42 @@ public class ModernLookTest {
 
     private static LinearLayout tabs(MainActivity a) {
         return (LinearLayout) Reach.field(a, "splitPickerTabs");
+    }
+
+    /**
+     * Found 2026-12-31 on a Fire TV with Android 9: with four keys under the preview, the lines after the first began with the gap that
+     * belongs between two keys on one line. However wide its box is, every line of keys begins with a key.
+     */
+    @Test
+    public void noLineOfKeysBeginsWithAGap() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(a -> {
+                CharSequence keys = KeyHints.row(I18n.t("Hold OK  ·  add or remove from group"), I18n.t("Hold ◀  ·  jump to search & filters"),
+                        "OK or ▶  ·  Show preview in full screen", I18n.t("BACK  ·  go to globe"));
+                for (String box : new String[]{"hintsView", "guideKeys", "infoHint", "splitHint"}) {
+                    TextView view = (TextView) Reach.field(a, box);
+                    if (view == null) {
+                        assertEquals("only the Guide is made when it is opened", "guideKeys", box);
+                        continue;
+                    }
+                    CharSequence before = view.getText();
+                    view.setText(keys);
+                    int wrapped = 0;
+                    for (int dp = 260; dp <= 700; dp += 10) {
+                        view.measure(View.MeasureSpec.makeMeasureSpec((int) (dp * a.getResources().getDisplayMetrics().density), View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                        Layout l = view.getLayout();
+                        for (int i = 1; i < l.getLineCount(); i++) {
+                            char first = keys.charAt(l.getLineStart(i));
+                            assertFalse(box + ", " + dp + " dp wide: line " + (i + 1) + " begins with a gap", Character.isSpaceChar(first));
+                            wrapped++;
+                        }
+                    }
+                    assertTrue(box + " never had two lines", wrapped > 10);
+                    view.setText(before);
+                }
+            });
+        }
     }
 
     /**

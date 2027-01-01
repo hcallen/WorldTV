@@ -133,6 +133,37 @@ public class ExtraCatalogTest {
         assertFalse(got.containsKey("Only this"));
     }
 
+    private void streams(int n) throws IOException {
+        StringBuilder b = new StringBuilder("[");
+        for (int i = 0; i < n; i++) b.append(i == 0 ? "" : ",").append("{\"title\":\"Channel ").append(i).append("\",\"url\":\"https://s.example/").append(i).append("\"}");
+        write("streams.json", b.append("]").toString());
+    }
+
+    /**
+     * Lists published empty, or nearly so, by an accident of their makers' never take the place of the channels there
+     * (audit, 2026-12-31: most were gone until the next update, a week later), and are asked for in full the next time.
+     */
+    @Test
+    public void listsPublishedNearlyEmptyDontReplaceTheChannels() throws IOException {
+        streams(400);
+        int had = load().size();
+        assertTrue("400 and the extra lists' own: " + had, had >= 400);
+        File catalog = new File(dir, "catalog.bin"), streams = new File(dir, "streams.json");
+        for (int left : new int[]{0, 40}) {
+            long kept = catalog.lastModified();
+            streams(left);
+            IOException told = org.junit.Assert.assertThrows(left + " streams", IOException.class, () -> new TvRepository().refresh(dir, NOWHERE));
+            assertTrue(told.toString(), told.getMessage().contains("channels"));
+            assertEquals("the catalog was written over", kept, catalog.lastModified());
+            assertEquals("it isn't due again", 0, streams.lastModified());
+            assertEquals("the next start, with " + left + " streams", had, load().size());
+        }
+        // Fewer, but most of them: taken as they are.
+        streams(300);
+        assertNotNull(new TvRepository().refresh(dir, NOWHERE));
+        assertEquals(had - 100, load().size());
+    }
+
     @Test
     public void withoutIptvOrgsBlocklistNothingIsAdded() throws IOException {
         assertTrue(new File(dir, "blocklist.json").delete()); // and it can't be downloaded

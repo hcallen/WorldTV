@@ -1,6 +1,7 @@
 package app.worldtv;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -204,7 +205,29 @@ public class FirstPictureDeviceTest {
 
     /** No secure connection comes about, as without a network. Not a proxy that refuses: Android goes on without it. */
     private static final class Refused extends javax.net.ssl.SSLSocketFactory {
-        private static java.net.Socket refuse() throws java.io.IOException {
+        final java.util.concurrent.CountDownLatch until;
+
+        Refused() {
+            this(new java.util.concurrent.CountDownLatch(0));
+        }
+
+        /** @param until nothing is said before this, as by a server that hangs */
+        Refused(java.util.concurrent.CountDownLatch until) {
+            this.until = until;
+        }
+
+        /** How many connections hang right now. */
+        final java.util.concurrent.atomic.AtomicInteger waiting = new java.util.concurrent.atomic.AtomicInteger();
+
+        private java.net.Socket refuse() throws java.io.IOException {
+            waiting.incrementAndGet();
+            try {
+                until.await();
+            } catch (InterruptedException e) {
+                throw new java.io.InterruptedIOException();
+            } finally {
+                waiting.decrementAndGet();
+            }
             throw new java.net.ConnectException("no network in this test");
         }
 
@@ -359,6 +382,201 @@ public class FirstPictureDeviceTest {
             assertTrue("drawn with an empty list " + (drawn[0] - created[0]) + " ms after it was made", drawn[1] > 0 || drawn[0] - created[0] > 2_500);
         } finally {
             app.unregisterActivityLifecycleCallbacks(watch);
+        }
+    }
+
+    /**
+     * Owner (2026-12-31, of the note over the page that the list was being updated): "is it possible to just hide the channel
+     * refresh with the splash screen", "give the user some note that it's downloading the latest channel and station list". Lists
+     * that are due are downloaded under the cover, which says so, and WorldTV opens with them.
+     */
+    @Test
+    public void listsThatAreDueComeUnderTheCover() {
+        Due due = new Due(null);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            assertTrue("the cover doesn't say it", waits(scenario));
+            scenario.onActivity(a -> assertEquals("a list is there already", 0, Reach.channelList(a).getCount()));
+            boolean[] noted = new boolean[1];
+            assertTrue("it never opened", Reach.waitFor(scenario, a -> {
+                noted[0] |= !((java.util.Map<?, ?>) Reach.field(Reach.field(a, "busy"), "jobs")).isEmpty();
+                return opened(a);
+            }, 120_000));
+            assertFalse("a note over the page says it as well", noted[0]);
+            scenario.onActivity(a -> {
+                assertFalse("the lists are still due", TvRepository.due(a.getFilesDir()));
+                assertFalse("it opened with the old list", (boolean) Reach.field(Reach.field(a, "tv"), "notShownYet"));
+            });
+        } finally {
+            due.putBack();
+        }
+    }
+
+    /** Owner (2026-12-31): "make sure it advances if channel list refresh fails": with the list there is; the next start, the same day, doesn't wait for it again. */
+    @Test
+    public void listsThatCantBeHadDontHoldUpTheStart() {
+        Due due = new Due(new Refused());
+        try {
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                assertTrue("it is held up", Reach.waitFor(scenario, FirstPictureDeviceTest::opened, 60_000));
+                assertTrue("they weren't asked for", due.askedAt() > 0);
+                scenario.onActivity(a -> {
+                    assertTrue("they came after all", TvRepository.due(a.getFilesDir()));
+                    assertFalse("another list was made of the old ones", (boolean) Reach.field(Reach.field(a, "tv"), "notShownYet"));
+                });
+            }
+            long asked = due.askedAt();
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                assertTrue("the next one is held up", Reach.waitFor(scenario, FirstPictureDeviceTest::opened, 60_000));
+                assertEquals("it waited for them again", asked, due.askedAt());
+            }
+        } finally {
+            due.putBack();
+        }
+    }
+
+    /**
+     * The same when the server takes the connection and never says anything: after a while the list there is will do. Closed before
+     * that, WorldTV still opens where it was left (review of 2026-12-31).
+     */
+    @Test
+    public void aDownloadThatHangsDoesntHoldUpTheStart() {
+        Refused hangs = new Refused(new java.util.concurrent.CountDownLatch(1));
+        Due due = new Due(hangs);
+        String left = "{\"list\":\"search\",\"radio\":false,\"row\":\"none\"}";
+        Reach.prefs("worldtv_state").edit().putString("leftOff", left).commit();
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            assertTrue("it doesn't wait", waits(scenario));
+            assertTrue("nothing hangs", Reach.waitFor(scenario, a -> hangs.waiting.get() > 0, 10_000));
+            assertEquals("closed now, where it was left is forgotten", left, Reach.prefs("worldtv_state").getString("leftOff", null));
+            SystemClock.sleep(1_000);
+            scenario.onActivity(a -> {
+                assertFalse("it opened by itself", opened(a));
+                View root = (View) Reach.field(a, "root");
+                Runnable open = (Runnable) Reach.field(a, "openNow");
+                root.removeCallbacks(open);
+                root.postDelayed(open, 1); // the time is up
+            });
+            assertTrue("it is held up", Reach.waitFor(scenario, FirstPictureDeviceTest::opened, 30_000));
+            assertTrue("the download was over already", hangs.waiting.get() > 0);
+            assertEquals("where it was left would be used twice", null, Reach.prefs("worldtv_state").getString("leftOff", null));
+        } finally {
+            hangs.until.countDown();
+            due.putBack();
+        }
+    }
+
+    /** The time is set going with the wait: nobody has to do anything for it. */
+    @Test
+    public void theWaitEndsByItself() {
+        Refused hangs = new Refused(new java.util.concurrent.CountDownLatch(1));
+        Due due = new Due(hangs);
+        MainActivity.startUpdateMs = 3_000;
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            assertTrue("it is held up", Reach.waitFor(scenario, FirstPictureDeviceTest::opened, 30_000));
+            assertTrue("nothing hung", hangs.waiting.get() > 0);
+        } finally {
+            hangs.until.countDown();
+            due.putBack();
+        }
+    }
+
+    /**
+     * Review of 2026-12-31: an app update on offer came over the cover, which went for good, and the list came under the person's hands
+     * when the download ended. The offer waits; a question from another TV, which can't, has the page with its list under it at once.
+     */
+    @Test
+    public void whatComesOverTheCoverEndsTheWait() {
+        Refused hangs = new Refused(new java.util.concurrent.CountDownLatch(1));
+        Due due = new Due(hangs);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            assertTrue("it doesn't wait", waits(scenario));
+            scenario.onActivity(a -> {
+                Reach.set(a, "updateRelease", Reach.release("2999.1.1", "Test"));
+                Reach.set(a, "updateState", Reach.field(a, "UPDATE_AVAILABLE"));
+                Reach.set(a, "updateOffered", false);
+                Reach.call(a, "offerUpdate");
+                assertFalse("the update is offered over the cover", (boolean) Reach.call(a, "anyOverlayShowing"));
+                Reach.set(a, "updateState", Reach.field(a, "UPDATE_IDLE"));
+                Reach.set(a, "updateRelease", null);
+                Reach.call(a, "showSettings"); // any page or pop-up will do
+            });
+            assertTrue("no list under it", Reach.waitFor(scenario, a -> !(boolean) Reach.field(a, "updatingAtStart") && Reach.channelList(a).getCount() > 5000, 20_000));
+            assertTrue("the download was over already", hangs.waiting.get() > 0);
+            Object shown = Reach.read(scenario, Reach::shown);
+            hangs.until.countDown();
+            assertTrue("the download never ended", Reach.waitFor(scenario, a -> hangs.waiting.get() == 0, 20_000));
+            SystemClock.sleep(3_000);
+            scenario.onActivity(a -> org.junit.Assert.assertSame("the list was made again after it opened", shown, Reach.shown(a)));
+        } finally {
+            hangs.until.countDown();
+            due.putBack();
+        }
+    }
+
+    /** The cover is there and says what is downloaded. */
+    private static boolean waits(ActivityScenario<MainActivity> scenario) {
+        return Reach.waitFor(scenario, a -> {
+            View cover = (View) Reach.field(a, "startCover");
+            ArrayList<View> says = new ArrayList<>();
+            if (cover != null) cover.findViewsWithText(says, I18n.t("Downloading the latest channel and station lists…"), View.FIND_VIEWS_WITH_TEXT);
+            return !says.isEmpty() && says.get(0).isShown() && says.get(0).getHeight() > 0;
+        }, 20_000);
+    }
+
+    private static boolean opened(MainActivity a) {
+        return Reach.field(a, "startCover") == null && !(boolean) Reach.field(a, "updatingAtStart")
+                && Reach.channelList(a).isShown() && Reach.channelList(a).getCount() > 5000;
+    }
+
+    /** A TV whose saved lists are a year old, and which hasn't waited for new ones today. Only the download ends the wait, unless a test says otherwise. */
+    private final class Due {
+        private final javax.net.ssl.SSLSocketFactory before = javax.net.ssl.HttpsURLConnection.getDefaultSSLSocketFactory();
+        private final java.util.Map<java.io.File, Long> times = new java.util.HashMap<>();
+        private final long old = System.currentTimeMillis() - 365 * 24 * 3_600_000L, waits = MainActivity.startUpdateMs;
+
+        /** @param network what every connection is made with from now on, or null for the real one */
+        Due(Refused network) {
+            java.io.File dir;
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                browse(scenario); // so that a list is saved
+                dir = Reach.read(scenario, MainActivity::getFilesDir);
+            }
+            for (java.io.File f : dir.listFiles(java.io.File::isFile)) times.put(f, f.lastModified());
+            try {
+                age(dir, network);
+            } catch (RuntimeException | Error e) { // no test has it yet, to put it back
+                putBack();
+                throw e;
+            }
+        }
+
+        private void age(java.io.File dir, Refused network) {
+            for (java.io.File f : times.keySet()) assertTrue(f.getName(), f.setLastModified(old));
+            if (network != null) { // merged again from the files with their new times, as they would be: else there is always something new
+                javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(new Refused());
+                try {
+                    new TvRepository().refresh(dir);
+                } catch (java.io.IOException e) {
+                    throw new AssertionError(e);
+                }
+                assertTrue("not due", TvRepository.due(dir));
+                javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(network);
+            }
+            MainActivity.startUpdateMs = 600_000;
+            Reach.prefs("worldtv_state").edit().remove("startUpdate").commit();
+        }
+
+        long askedAt() {
+            return Reach.prefs("worldtv_state").getLong("startUpdate", 0);
+        }
+
+        void putBack() {
+            javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(before);
+            MainActivity.startUpdateMs = waits;
+            Reach.startOnTheMenu();
+            times.forEach((f, at) -> { // those that came meanwhile have their own
+                if (f.lastModified() / 1000 == old / 1000) assertTrue(f.getName(), f.setLastModified(at));
+            });
         }
     }
 

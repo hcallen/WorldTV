@@ -278,14 +278,15 @@ public class AuditScreenTest {
 
     /** OK on a group's row whose stream failed goes to the pane playing its backup, and leaves multi-view as it is. */
     @Test
-    public void okOnAGroupsRowGoesToThePanePlayingItsBackup() {
+    public void okOnAGroupsRowGoesToThePanePlayingItsBackup() throws java.io.IOException {
         Runnable groups = Reach.keep(Reach.prefs("worldtv"), "groups"), stats = Reach.keep(Reach.statsPrefs(), Stores.STATS);
         Runnable open = Reach.keep(Reach.prefs("worldtv_state"), "group");
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newCachedThreadPool();
+        try (java.net.ServerSocket server = PanePlayers.serveLive(workers); ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
-            List<Channel> two = Reach.read(scenario, a -> withStreams(a, 3, 2));
-            Channel c = two.get(0), other = two.get(1);
+            Channel c = Reach.read(scenario, a -> withStreams(a, 3, 1)).get(0), other = PanePlayers.channel(server, "audit-other", "Plays beside it", "live.m3u8");
             Reach.playFullScreen(scenario, Collections.singletonList(other));
+            assertTrue("it never played", Reach.waitFor(scenario, PanePlayers::playing, 30_000)); // until something does, OK opens nothing
             scenario.onActivity(a -> {
                 ((ChannelGroups) Reach.field(a, "channelGroups")).add("Audit", false);
                 ((ChannelGroups) Reach.field(a, "channelGroups")).toggle("Audit", c, 0);
@@ -309,6 +310,7 @@ public class AuditScreenTest {
                 ((ChannelGroups) Reach.field(a, "channelGroups")).delete("Audit", false);
             });
         } finally {
+            workers.shutdownNow();
             groups.run();
             stats.run();
             open.run();
@@ -568,6 +570,7 @@ public class AuditScreenTest {
     /** With Start in TV, changing the language in Radio (or a restore, or a sync) came back in TV, with nothing playing. */
     @Test
     public void aScreenBuiltAnewStaysInItsModeWhateverStartInSays() {
+        Reach.previewPlaysOnReturn(); // the screen is built anew while it still starts, which plays nothing with that off
         Reach.prefs("worldtv").edit().putString("set_startMode", "tv").commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Reach.tv(scenario);
@@ -577,13 +580,10 @@ public class AuditScreenTest {
             kiis.sources.add(new Channel.Source("https://stream.revma.ihrhls.com/zc185", null, null, null, null, false));
             scenario.onActivity(a -> {
                 Reach.call(a, "play", Collections.singletonList(kiis), 0, false);
-                Reach.call(a, "switchMode", false); // the preview plays on
             });
             scenario.recreate();
             assertTrue("the station in the preview didn't come back", Reach.waitFor(scenario, a -> Reach.call(a, "current") != null
                     && ((Channel) Reach.call(a, "current")).key().equals(kiis.key())));
-            scenario.onActivity(a -> Reach.call(a, "switchMode", true));
-            scenario.recreate();
             assertTrue("it went back to TV", Reach.read(scenario, a -> (boolean) Reach.field(a, "radioMode")));
             scenario.onActivity(a -> Reach.call(a, "switchMode", true));
         }

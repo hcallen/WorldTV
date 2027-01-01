@@ -220,11 +220,13 @@ public class QualityFilterDeviceTest {
     public void aChannelOverRadiosPageNeverGetsItsStations() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             browse(scenario);
-            scenario.onActivity(a -> {
-                Reach.call(a, "play", Reach.shown(a), 0, false);
+            List<Channel> channels = Reach.read(scenario, a -> {
+                List<Channel> listed = Reach.shown(a);
                 Reach.call(a, "switchMode", true);
+                return listed;
             });
             assertTrue("no stations", Reach.waitFor(scenario, a -> Reach.shown(a).size() > 20 && Reach.shown(a).get(0).radio, 60_000));
+            scenario.onActivity(a -> Reach.call(a, "play", channels, 0, false)); // the switch itself stops what plays
             Object before = Reach.read(scenario, a -> Reach.shown(a));
             scenario.onActivity(a -> {
                 Reach.call(a, "enterFullscreen");
@@ -351,7 +353,11 @@ public class QualityFilterDeviceTest {
 
     /** Opens the pill's list, goes to a choice and presses OK. @return the number on its row */
     private static int choose(ActivityScenario<MainActivity> scenario, String row, String choice) {
-        scenario.onActivity(a -> Reach.chip(a, row, "quality").requestFocus());
+        return choose(scenario, row, "quality", choice);
+    }
+
+    static int choose(ActivityScenario<MainActivity> scenario, String row, String pill, String choice) {
+        scenario.onActivity(a -> Reach.chip(a, row, pill).requestFocus());
         Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
         assertTrue("the list never opened", Reach.waitFor(scenario, a -> ((ListView) Reach.field(a, "listPickerList")).hasFocus()
                 && ((ListView) Reach.field(a, "listPickerList")).getChildCount() > 1, 5_000));

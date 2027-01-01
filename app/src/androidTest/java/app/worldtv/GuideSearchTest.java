@@ -318,6 +318,7 @@ public class GuideSearchTest {
             int listed = Reach.read(scenario, a -> Reach.guideChannels(a).size());
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER); // plays in the corner
             assertTrue("never played", Reach.waitFor(scenario, a -> Reach.call(a, "current") != null, 5_000));
+            Reach.started(scenario);
             Reach.press(KeyEvent.KEYCODE_DPAD_CENTER);
             assertTrue("never full screen", Reach.waitFor(scenario, a -> (boolean) Reach.field(a, "fullscreen"), 5_000));
             Reach.exitFullScreen(scenario);

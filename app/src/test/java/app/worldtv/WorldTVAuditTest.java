@@ -1963,6 +1963,7 @@ public class WorldTVAuditTest {
         assertEquals(2, data.getJSONObject("tv").getJSONArray("yearTop").length());
         assertEquals("Demo · West", data.getJSONObject("tv").getJSONArray("top").getJSONArray(0).getString(0));
         assertEquals(10 * Stats.MINUTE, data.getJSONObject("days").getJSONArray("bars").getJSONArray(13).getLong(0));
+        assertEquals("the last bar's date, for the website's labels", java.time.LocalDate.now().toString(), data.getJSONObject("days").getString("last"));
         assertEquals(Stats.MINUTE, data.getJSONObject("radio").getLong("week"));
         assertEquals(12, data.getJSONObject("months").getJSONArray("bars").length());
         assertEquals(1, data.getJSONArray("countries").length());

@@ -28,7 +28,7 @@ final class SettingsModel {
         private Supplier<Boolean> work;
         private Supplier<Boolean> onTv = () -> false;
         private Supplier<Boolean> shown = () -> true;
-        private boolean confirm, appOnly, beside, ordered;
+        private boolean confirm, appOnly, ordered;
         private String link, page;
         private Supplier<String[]> notes; // title, text, title, text…: read as they are now
 
@@ -58,12 +58,6 @@ final class SettingsModel {
         /** They have an order that can be changed: one is put "up" or "down" as it is put "on" or "off". */
         void ordered() {
             ordered = true;
-        }
-
-        /** Few and short choices: shown beside each other rather than in a list. */
-        Row beside() {
-            beside = true;
-            return this;
         }
 
         /** What the website runs instead, away from the screen's thread. @param work tells whether it was done */
@@ -129,7 +123,6 @@ final class SettingsModel {
                 return o.put("type", "switches").put("ordered", ordered).put("options", a);
             }
             for (String[] i : options.get()) a.put(new JSONArray().put(i[0]).put(i[1]));
-            if (beside) o.put("beside", true);
             return o.put("type", "choice").put("options", a).put("now", get.get());
         }
 

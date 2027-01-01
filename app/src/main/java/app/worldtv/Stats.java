@@ -898,7 +898,8 @@ final class Stats {
     synchronized JSONObject summary(int year) throws JSONException { // the website asks through the UI thread
         JSONObject result = new JSONObject().put("year", year).put("streak", currentStreak())
                 .put("best", longestStreak(0)).put("average", averagePerActiveDay(30))
-                .put("days", chart(dailySeries(14))).put("months", chart(monthlySeries(year)))
+                .put("days", chart(dailySeries(14)).put("last", day(now().getTime()))) // the last bar's date, by the TV's clock
+                .put("months", chart(monthlySeries(year)))
                 .put("active", activeDays(year)).put("yearBest", longestStreak(year));
         String busiest = busiestDay(year);
         if (busiest != null) result.put("busiest", busiest).put("peak", dayTotal(busiest));
